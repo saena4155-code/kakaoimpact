@@ -2,9 +2,6 @@
 
 지원자(복지사)가 전시 후보를 고르고 쉬운 설명을 붙여 보내면, 당사자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
 
-
-
-
 ## 실행
 
 1. **Node.js 22 이상** 설치 (SQLite는 Node 내장 `node:sqlite`를 씁니다. 별도 DB 설치 없음)
@@ -18,6 +15,7 @@
    - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
 5. 확인: `npm test`(테스트 30개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
+6. 관리자 명령줄(선택): `npm run admin -- <명령>` — `reviews`, `show <id>`, `approve <id>`, `reject <id>`, `approve-many`, `institutions`, `jobs`, `sync`(수집 작업 등록), `work`(대기 작업 바로 처리), `retry <id>`, `rediscover`, `history culture:<번호>`
 
 ### 휴대폰·카톡으로 테스트할 때 (HTTPS 필요)
 카톡 인앱 브라우저, 서비스워커, `Secure` 쿠키는 HTTPS 주소가 필요합니다. 개발 PC를 잠깐 공개하려면 터널을 씁니다.
@@ -36,6 +34,10 @@ PUBLIC_ORIGINS=http://localhost:3001,https://xxxx.trycloudflare.com
 server/
   backend/
     server.js            라우트 연결·정적 파일
+    config.js            .env 읽기(Node 내장 loadEnvFile)·설정값 범위 검사
+    core.js              공용 도우미(시각·ID·필드 정의)
+    admin.js             관리자 명령줄(npm run admin)
+    recommend.js, regions.js   주제 분류·지역 이름 정리
     http.js              응답·쿠키·JSON·속도 제한 도우미
     events.js            전시 목록·상세·상태
     cards.js             쉬운 카드 데이터(투표 열 때 설명·사진 복사)
@@ -52,14 +54,22 @@ server/
     ut.html, ut.js, ut.css        지원자·참여자 앱
     ut-play.js                    [B] 결과 화면 아래 패널(참여자 링크·응답 현황·조율·방문 결정)
     play.html, play.js, play.css  [B] 당사자 화면(스티커 고르기)
-    index.html, app.js, …         일반 탐색 화면(/explore)
+    index.html, app.js, styles.css  일반 탐색 화면(/explore)
+    auth.html, auth-client.js, auth.css   이메일·소셜 로그인 화면
+    pwa.js, sw.js, ut-sw.js, offline.html, *.webmanifest, icons/   PWA(설치·오프라인)
   tools/                 공식 소개 원문 검사·가져오기 스크립트(Python, 서버와 별개로 손으로 실행)
     enrich_sources.py    전시 공식 페이지 검사 → reports/
     review_split.py      검사 결과를 일치·불일치·오류 CSV로 나누기
     source_prepare.py    검토용 후보 CSV 만들기
     import_verified.py   사람이 확인한 원문만 DB에 넣기(넣기 전 백업)
   data/museum.sqlite3    전시·사용자 데이터
-admin/                   관리자(네이버 검색 후보 검토·자동 수집)
+admin/
+  backend/
+    routes.js            /api/super-admin/* (일반 라우트와 분리)
+    super-admin.js       관리자 로그인·세션(계정은 admin-credentials.json, 가입 경로 없음)
+    naver-search.js      네이버 웹문서 검색
+    naver-auto.js        공식 페이지 후보 자동 찾기(연도·회차 확인 후 보수적으로 추출)
+  frontend/              admin-console.html·js·css (/admin)
 ```
 
 ## 코드 규칙
@@ -76,9 +86,11 @@ admin/                   관리자(네이버 검색 후보 검토·자동 수집
 |---|---|---|
 | 공공데이터포털 · 한국문화정보원 「한눈에보는문화정보조회서비스」 (`apis.data.go.kr/B553457/cultureinfo`, `realm2`·`detail2`) | 전시·공연 목록과 상세 수집 | `DATA_SERVICE_KEY` |
 | 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차·안내견·점자·오디오가이드) | `ACCESSIBILITY_SERVICE_KEY` |
-| Google Gemini API (`generativelanguage.googleapis.com`) | 검증된 공식 소개를 쉬운 말로 바꾸기 | `GEMINI_API_KEY`, `AI_MODEL`, `AI_DAILY_LIMIT` |
-| 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| Google OAuth, 카카오 로그인 | /explore 소셜 로그인(선택) | `GOOGLE_*`, `KAKAO_*` |
+| Google Gemini API (`generativelanguage.googleapis.com`) | 검증된 공식 소개를 쉬운 말로 바꾸기 | `GEMINI_API_KEY`, `AI_PROVIDER`, `AI_MODEL`(기본 `gemini-3.5-flash-lite`), `AI_DAILY_LIMIT`, `AI_REQUEST_INTERVAL_MS` |
+| 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`, `NAVER_DAILY_LIMIT` |
+| Google OAuth, 카카오 로그인 | /explore 소셜 로그인(선택) | `GOOGLE_CLIENT_ID`·`SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
+
+예전 이름 `GEMINI_MODEL`, `DAILY_AI_LIMIT`도 읽지만 새 이름이 우선합니다. 수집 관련 값(`DAILY_API_LIMIT`, `LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요.
 
 네이버 지도·네이버 검색 **링크**(API 아님)는 화면에서 위치 확인용으로만 씁니다.
 
@@ -114,7 +126,16 @@ admin/                   관리자(네이버 검색 후보 검토·자동 수집
 | `POST /api/play/rounds/:id/confirm` `{answers:[{eventId, value}]}` | 당사자 | 선택 완료·고치기(전체 필수, 새 제출로 추가) |
 | `POST /api/play/logout` | 당사자 | 이 기기에서 나가기 |
 
-**쿠키 (/explore, 관리자)**: `/api/auth/*`, `/api/oauth/*`, `/api/super-admin/*`, `GET /api/status`, `GET /api/events`, `GET /api/events/:id`, `POST /api/search`
+**쿠키 (/explore)**: `/api/auth/*`, `/api/oauth/*`, `GET /api/status`, `GET /api/events`, `GET /api/events/:id`, `POST /api/search`
+
+**관리자 쿠키** (`admin/backend/routes.js`)
+
+| 메서드·경로 | 설명 |
+|---|---|
+| `POST /api/super-admin/login` · `logout`, `GET me` | 관리자 로그인 |
+| `GET /api/super-admin/events`, `GET·PUT event/:id` | 전시 목록·상세 확인·수정 |
+| `GET /api/super-admin/naver/status` | 네이버 키 설정 여부·오늘 사용량/한도·검색·승인·자동 찾기 집계 |
+| `GET naver/event/:id`, `POST naver/search/:id`, `POST naver/approve/:id` | 공식 페이지 후보 검색·승인 |
 
 ## 응답·결정 규칙 (B)
 
