@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>귀뜸 | 로그인·회원가입</title>
+    <meta name="theme-color" content="#f8f5ef" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="귀뜸" />
+    <link rel="stylesheet" href="/auth.css" />
+    <script src="/auth-client.js" defer></script>
+    <script src="/pwa.js" defer></script>
+  </head>
+  <body>
+    <main class="slider">
+      <div class="slides">
+        <div class="slide intro">
+          <section class="art">
+            <div class="brand">귀뜸 <span>✳</span></div>
+            <div class="gallery">
+              <div class="painting">
+                <div class="sun"></div>
+                <div class="mountain"></div>
+                <div class="hill"></div>
+              </div>
+            </div>
+            <div class="art-caption">예술과 일상 사이, 작은 발견</div>
+            <h1>오늘, 어떤 전시를<br />만나볼까요?</h1>
+            <p>당신의 취향에 어울리는 문화의 순간을 발견하세요.</p>
+          </section>
+          <div class="intro-actions">
+            <button type="button" class="primary" id="enterLogin">로그인하기 →</button
+            ><a href="/explore" class="guest">로그인 없이 둘러보기</a>
+          </div>
+        </div>
+        <div class="slide auth-slide">
+          <section class="panel">
+            <button type="button" id="backIntro" class="back-intro">← 처음으로</button>
+            <div class="top"><span class="eyebrow">WELCOME TO GWITTUM</span><a href="/explore">둘러보기 ↗</a></div>
+            <div id="loginView">
+              <h2>다시 만나 반가워요</h2>
+              <p class="hint">귀뜸에서 새로운 전시를 발견해 보세요.</p>
+              <form id="loginForm">
+                <label
+                  >이메일<input
+                    type="email"
+                    name="email"
+                    autocomplete="email"
+                    placeholder="example@email.com"
+                    required /></label
+                ><label
+                  >비밀번호<input
+                    type="password"
+                    name="password"
+                    autocomplete="current-password"
+                    placeholder="비밀번호 입력"
+                    required /></label
+                ><button class="primary" type="submit">로그인</button>
+              </form>
+              <p class="switch">아직 계정이 없나요? <button class="text-button" data-view="signup">회원가입</button></p>
+            </div>
+            <div id="signupView" hidden>
+              <h2>귀뜸과 함께 시작해요</h2>
+              <p class="hint">간단한 정보로 계정을 만들 수 있어요.</p>
+              <form id="signupForm">
+                <label
+                  >이메일<input
+                    type="email"
+                    name="email"
+                    autocomplete="email"
+                    placeholder="example@email.com"
+                    required /></label
+                ><label
+                  >비밀번호<input
+                    type="password"
+                    name="password"
+                    autocomplete="new-password"
+                    minlength="10"
+                    maxlength="128"
+                    placeholder="10자 이상"
+                    required /></label
+                ><label
+                  >비밀번호 확인<input type="password" name="confirm" autocomplete="new-password" required /></label
+                ><label
+                  >닉네임<input
+                    type="text"
+                    name="nickname"
+                    minlength="2"
+                    maxlength="24"
+                    placeholder="2~24자"
+                    required /></label
+                ><label class="agree"
+                  ><input type="checkbox" name="terms" required />
+                  <span
+                    >서비스 이용약관 및 개인정보 처리 안내에 동의합니다. (필수)<small
+                      >정식 서비스에서는 약관·개인정보 처리방침 문서를 연결해야 합니다.</small
+                    ></span
+                  ></label
+                ><button class="primary" type="submit">회원가입</button>
+              </form>
+              <p class="switch">이미 계정이 있나요? <button class="text-button" data-view="login">로그인</button></p>
+            </div>
+            <div id="successView" hidden>
+              <div class="check">✓</div>
+              <h2>가입이 완료되었어요!</h2>
+              <p class="hint">이제 귀뜸에서 전시를 둘러보세요.</p>
+              <a class="primary linkbutton" id="startLink" href="/explore#results">귀뜸 시작하기</a>
+            </div>
+            <div id="signedView" hidden>
+              <h2 id="hello"></h2>
+              <p class="hint">다시 방문해 주셔서 반가워요.</p>
+              <a class="primary linkbutton" href="/explore#results">전시 둘러보기</a
+              ><button id="logout" class="outline">로그아웃</button>
+            </div>
+            <div id="authExtra">
+              <div class="separator"><span>또는 간편하게 시작하기</span></div>
+              <button class="social" id="google" type="button"><span class="google">G</span> Google로 계속하기</button
+              ><button class="social" id="kakao" type="button"><span class="kakao">●</span> 카카오로 계속하기</button
+              ><a class="guest" href="/explore">로그인 없이 둘러보기</a>
+              <p class="note">소셜 로그인은 OAuth 설정 후 사용할 수 있습니다.</p>
+            </div>
+            <p id="message" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

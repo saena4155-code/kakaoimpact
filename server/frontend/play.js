@@ -1,0 +1,607 @@
+"use strict";
+// ─────────────────────────────────────────────────────────────────────────────
+// [B 라인] 당사자 화면 /play — 와이어프레임 배치(2026-11-20) 기준
+//
+//   탭 화면(아래 네비게이션 바): 홈 · 내 기록 · 갈 곳
+//     머리: 프로필 사진(없으면 이름 첫 글자) + "내 친구 ○○와 함께하는 / 나만의 공간" + 알림 설정
+//     홈: 고를 것이 있으면 목록, 없으면 빈 화면(캐릭터 그림 자리 + 안내 문구)
+//   카드 화면: "어느 전시에 가고 싶어요?" + 카드 2열
+//     아래 고정 바: 스티커 트레이(좋아요·모르겠어요·싫어요) + 선택 완료
+//     스티커를 고르고 카드를 누르면 붙고, 스티커 없이 카드를 누르면 설명 카드가 뒤집혀 열린다.
+//   완료 화면: "다 골랐어요" + 고른 결과. 스티커를 누르고 다른 전시를 누르면 서로 자리를 바꾼다(바로 저장).
+//     홈으로 가기 / 다시 고르기
+//
+// 디자인이 나오기 전이라 색·모양은 지금 귀뜸 스타일을 쓰고, 그림 자리는 ART의 이모지로 채워 둔다.
+// 문구는 COPY, 그림은 ART 한곳에 모았다(UX 라이팅·디자인 단계에서 이 두 객체만 바꾸면 된다).
+// 세 스티커는 같은 크기·같은 모양으로 보여 주고, 평가하는 말("잘했어요", "축하")은 쓰지 않는다.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const COPY = {
+  friend: "귀뜸이", // 캐릭터 이름(캐릭터 선택·이름 짓기 기능이 생기면 바꾼다)
+  withFriend: (name) => `내 친구 ${name}와 함께하는`,
+  space: "나만의 공간",
+  tabs: { home: "홈", records: "내 기록", visits: "갈 곳" },
+  todoTitle: "함께 고를 전시가 왔어요",
+  todoItem: (n) => `전시 ${n}개 중에서 골라요`,
+  emptyTitle: "아직 함께 고를 전시가 없어요!",
+  emptyBody: "조금만 기다려요!\n곧 재미있는 활동이 찾아올 거예요.",
+  recordsTitle: "내가 고른 것",
+  recordsEmpty: "아직 고른 것이 없어요.",
+  visitsTitle: "가기로 한 곳",
+  visitsEmpty: "아직 가기로 한 곳이 없어요.\n담당자와 함께 정하면 여기에 보여요.",
+  question: "어느 전시에 가고 싶어요?",
+  howTo: "스티커를 고르고 카드를 눌러요. 카드만 누르면 설명이 나와요.",
+  trayLabel: "붙일 스티커",
+  finish: "선택 완료",
+  progress: (done, total) => `${done}/${total}`,
+  finishHint: "모든 카드에 스티커를 붙이면 누를 수 있어요.",
+  detailRows: { period: "기간", hours: "시간", venue: "장소" },
+  noInfo: "정보 없음",
+  listen: "🔈 읽어 주기",
+  stopListen: "■ 그만 읽기",
+  close: "닫기",
+  doneTop: "투표 결과",
+  doneTitle: "다 골랐어요",
+  doneBody: "담당자와 함께 확인해 볼게요",
+  moveHint: "스티커는 누르면 옮길 수 있어요",
+  movePicked: "어디로 옮길까요? 다른 전시를 눌러요.",
+  moved: "스티커를 옮겼어요.",
+  toHome: "홈으로 가기",
+  again: "다시 고르기",
+  closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
+  restored: "전에 붙이던 스티커를 다시 가져왔어요.",
+  settingsTitle: "알림 설정",
+  notifyLabel: "새로 고를 전시가 오면 알려 주기",
+  notifySoon: "알림은 준비 중이에요.",
+  leaveDevice: "이 기기에서 나가기",
+  leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
+  backToApp: "귀뜸 앱으로",
+  noStory: "아직 설명이 없어요. 담당자에게 물어봐 주세요.",
+  linkExpired: "링크를 쓸 수 있는 기간이 지났어요.",
+  linkExpiredHelp: "담당자에게 새 링크를 받아 주세요.",
+  needLink: "담당자에게 받은 링크로 들어와 주세요.",
+  photoFail: "사진을 불러오지 못했어요",
+  back: "뒤로",
+};
+// 디자인 에셋이 오면 이미지로 바꿀 자리
+const ART = {
+  empty: "✉️", // 캐릭터가 닫힌 봉투를 들고 있는 그림
+  character: "🌼", // 완료 화면 캐릭터
+};
+const STICKERS = [
+  { key: "like", emoji: "❤️", label: "좋아요" },
+  { key: "unsure", emoji: "❓", label: "모르겠어요" },
+  { key: "dislike", emoji: "❌", label: "싫어요" },
+];
+const stickerOf = (key) => STICKERS.find((s) => s.key === key);
+
+const app = document.getElementById("play");
+const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const P = {
+  view: "loading", // loading | tabs | round | done | message
+  tab: "home", // home | records | visits
+  home: null,
+  round: null,
+  draft: {}, // eventId → 스티커 (선택 완료 전, 이 기기에만 저장)
+  active: null, // 트레이에서 고른 스티커
+  detail: null, // 설명 카드가 열린 eventId
+  photoIdx: {},
+  picked: null, // 완료 화면에서 옮기려고 누른 eventId
+  settings: false,
+  sending: false,
+  error: "",
+  notice: "",
+  message: null,
+  speaking: null,
+};
+
+// ── 도우미 ──────────────────────────────────────────────────────────────────
+const h = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+const safeImg = (v) => (/^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(String(v || "")) ? v : "");
+const lines = (text) => h(text).replace(/\n/g, "<br>");
+const store = {
+  key: (roundId) => "gw_play_draft:" + roundId,
+  load(roundId) {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.key(roundId)) || "{}");
+      return v && typeof v === "object" ? v : {};
+    } catch {
+      return {};
+    }
+  },
+  save(roundId, draft) {
+    try {
+      localStorage.setItem(this.key(roundId), JSON.stringify(draft));
+    } catch {}
+  },
+  clear(roundId) {
+    try {
+      localStorage.removeItem(this.key(roundId));
+    } catch {}
+  },
+};
+function bearer() {
+  try {
+    const t = sessionStorage.getItem("gw_token");
+    return t ? { Authorization: "Bearer " + t } : {};
+  } catch {
+    return {};
+  }
+}
+async function api(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(path, {
+      ...opts,
+      credentials: "same-origin",
+      headers: { ...(opts.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...(opts.headers || {}) },
+    });
+  } catch {
+    throw Object.assign(Error("인터넷 연결을 확인해 주세요."), { status: 0 });
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(Error(d.error || `잠시 후 다시 해 주세요. (${r.status})`), { status: r.status });
+  return d;
+}
+const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
+const photoOrEmpty = (src, alt = "") =>
+  safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+const stickerChip = (key, cls = "") => {
+  const s = stickerOf(key);
+  return s ? `<span class="pl-sticker ${cls}" data-sticker="${s.key}" aria-hidden="true">${s.emoji}</span>` : "";
+};
+
+// ── 탭 화면 ─────────────────────────────────────────────────────────────────
+function headerView() {
+  const alias = P.home?.alias || "";
+  return `<header class="pl-top">
+    <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
+    <div class="pl-top-text"><small>${h(COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
+    <button class="pl-icon-btn" data-act="settings" aria-label="${h(COPY.settingsTitle)}">🔔</button>
+  </header>`;
+}
+
+function homeTab() {
+  const d = P.home;
+  if (!d.todo.length)
+    return `<section class="pl-empty-state">
+      <div class="pl-art" role="img" aria-label="빈 봉투를 든 캐릭터 그림 자리">${ART.empty}</div>
+      <h1>${h(COPY.emptyTitle)}</h1>
+      <p>${lines(COPY.emptyBody)}</p>
+    </section>`;
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.todoTitle)}</h1>${d.todo
+    .map(
+      (t) => `<button class="pl-todo" data-act="open-round" data-id="${h(t.roundId)}">
+        <span class="pl-todo-thumbs">${t.events
+          .slice(0, 4)
+          .map((e) => photoOrEmpty(e.image))
+          .join("")}</span>
+        <span class="pl-todo-text">${h(COPY.todoItem(t.count))}</span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
+    )
+    .join("")}</section>`;
+}
+
+function recordsTab() {
+  const done = P.home.done;
+  if (!done.length) return `<section class="pl-empty-state small"><p>${h(COPY.recordsEmpty)}</p></section>`;
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done
+    .map(
+      (r) =>
+        `<button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
+          .map(
+            (e) =>
+              `<span class="pl-record-item">${stickerChip(r.answers[e.id], "pl-sticker-xs")}<span>${h(e.title)}<span class="pl-sr">: ${h(stickerOf(r.answers[e.id])?.label || "")}</span></span></span>`,
+          )
+          .join("")}</button>`,
+    )
+    .join("")}</section>`;
+}
+
+function visitsTab() {
+  const visits = P.home.visits;
+  if (!visits.length) return `<section class="pl-empty-state small"><p>${lines(COPY.visitsEmpty)}</p></section>`;
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><ul class="pl-list">${visits
+    .map((v) => `<li class="pl-visit">${photoOrEmpty(v.event.image)}<strong>${h(v.event.title)}</strong></li>`)
+    .join("")}</ul></section>`;
+}
+
+function navView() {
+  const icons = { home: "🏠", records: "🗂️", visits: "📍" };
+  return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(COPY.tabs)
+    .map(
+      ([k, t]) =>
+        `<button data-act="tab" data-id="${k}" class="${P.tab === k ? "is-on" : ""}" ${P.tab === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${icons[k]}</span>${h(t)}</button>`,
+    )
+    .join("")}</nav>`;
+}
+
+function settingsSheet() {
+  const leave =
+    P.home?.mode === "link"
+      ? `<button class="pl-secondary pl-wide" data-act="leave">${h(COPY.leaveDevice)}</button>`
+      : `<a class="pl-secondary pl-wide" href="/ut">${h(COPY.backToApp)}</a>`;
+  return `<div class="pl-sheet-backdrop" data-act="settings-close"><section class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-settings-title">
+    <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
+    <label class="pl-toggle"><input type="checkbox" disabled> ${h(COPY.notifyLabel)}</label>
+    <p class="pl-sub">${h(COPY.notifySoon)}</p>
+    ${leave}
+    <button class="pl-primary pl-wide" data-act="settings-close">${h(COPY.close)}</button>
+  </section></div>`;
+}
+
+function tabsView() {
+  const body = { home: homeTab, records: recordsTab, visits: visitsTab }[P.tab]();
+  return `<div class="pl-page with-nav">${headerView()}${body}</div>${navView()}${P.settings ? settingsSheet() : ""}`;
+}
+
+// ── 카드 화면 ───────────────────────────────────────────────────────────────
+function roundView() {
+  const r = P.round;
+  const total = r.cards.length;
+  const done = r.cards.filter((c) => P.draft[c.id]).length;
+  const ready = done === total && !P.sending;
+  const cards = r.cards
+    .map((c) => {
+      const s = P.draft[c.id];
+      const label = `${c.title}. ${s ? stickerOf(s).label + " 스티커가 붙어 있어요. " : ""}${P.active ? stickerOf(P.active).label + " 스티커 붙이기" : "설명 보기"}`;
+      return `<button class="pl-card ${s ? "has-sticker" : ""} ${P.active ? "is-target" : ""}" data-act="card" data-id="${h(c.id)}" data-card="${h(c.id)}" aria-label="${h(label)}">
+        <span class="pl-card-photo">${photoOrEmpty(c.photos[0])}${stickerChip(s, "pl-sticker-on")}</span>
+        <span class="pl-card-title">${h(c.title)}</span></button>`;
+    })
+    .join("");
+  const tray = STICKERS.map(
+    (s) =>
+      `<button class="pl-tray-btn ${P.active === s.key ? "is-on" : ""}" data-act="tray" data-id="${s.key}" aria-pressed="${P.active === s.key}" aria-label="${s.label}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
+  ).join("");
+  return `<div class="pl-page with-bar">
+    <button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button>
+    <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
+    <p class="pl-howto">${h(COPY.howTo)}</p>
+    ${P.notice ? `<p class="pl-note" role="status">${h(P.notice)}</p>` : ""}
+    <div class="pl-grid">${cards}</div>
+  </div>
+  <div class="pl-bar" role="region" aria-label="스티커와 선택 완료">
+    <div class="pl-tray" role="group" aria-label="${h(COPY.trayLabel)}">${tray}</div>
+    <button class="pl-done-btn" data-act="finish" ${ready ? "" : "disabled"} aria-describedby="pl-finish-hint"><span aria-hidden="true">✓</span>${h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
+    ${ready ? "" : `<span id="pl-finish-hint" class="pl-sr">${h(COPY.finishHint)}</span>`}
+  </div>
+  ${P.detail ? detailView() : ""}`;
+}
+
+// 카드를 누르면 열리는 설명 카드(뒤집히는 연출)
+function detailView() {
+  const c = P.round.cards.find((x) => x.id === P.detail);
+  const photos = c.photos.map(safeImg).filter(Boolean);
+  const idx = Math.min(P.photoIdx[c.id] || 0, Math.max(0, photos.length - 1));
+  const rows = Object.entries(COPY.detailRows)
+    .map(([k, label]) => `<div class="pl-info-row"><span>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
+    .join("");
+  const speaking = P.speaking === c.id;
+  return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><section class="pl-detail" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
+    <h2 id="pl-detail-title">${h(c.title)}</h2>
+    <div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${stickerChip(P.draft[c.id], "pl-sticker-on")}</div>
+    ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}
+    <p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>
+    <div class="pl-info">${rows}</div>
+    <div class="pl-detail-actions">
+      ${"speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
+      <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
+    </div>
+  </section></div>`;
+}
+
+// ── 완료 화면 ───────────────────────────────────────────────────────────────
+function doneView() {
+  const r = P.round;
+  const answers = r.confirmed?.answers || {};
+  const editable = r.open;
+  const tiles = r.cards
+    .map((c) => {
+      const s = stickerOf(answers[c.id]);
+      return `<div class="pl-result ${P.picked === c.id ? "is-picked" : ""} ${P.picked && P.picked !== c.id ? "is-target" : ""}" data-card="${h(c.id)}">
+        ${
+          editable
+            ? `<button class="pl-result-hit" data-act="move" data-id="${h(c.id)}" aria-pressed="${P.picked === c.id}" aria-label="${h(`${c.title}: ${s?.label || ""} 스티커. ${P.picked && P.picked !== c.id ? "여기로 옮기기" : "눌러서 옮기기"}`)}"></button>`
+            : ""
+        }
+        <span class="pl-result-photo">${photoOrEmpty(c.photos[0])}${stickerChip(answers[c.id], "pl-sticker-sm")}</span>
+        <strong>${h(c.title)}</strong>${editable ? "" : `<span class="pl-sr">: ${h(s?.label || "")}</span>`}
+      </div>`;
+    })
+    .join("");
+  return `<div class="pl-page">
+    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button><strong>${h(COPY.doneTop)}</strong><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}">✕</button></div>
+    <div class="pl-character" aria-hidden="true"><span>${ART.character}</span></div>
+    <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
+    <p class="pl-done-sub">${h(COPY.doneBody)}</p>
+    <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
+    <p class="pl-hint" role="status">${h(editable ? (P.picked ? COPY.movePicked : P.notice || COPY.moveHint) : COPY.closedNote)}</p>
+    <div class="pl-done-actions">
+      <button class="pl-secondary pl-wide" data-act="home">${h(COPY.toHome)}</button>
+      ${editable ? `<button class="pl-primary pl-wide" data-act="again">${h(COPY.again)}</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function messageView() {
+  const m = P.message;
+  return `<div class="pl-page"><section class="pl-empty-state"><div class="pl-art" aria-hidden="true">${ART.empty}</div><h1>${h(m.title)}</h1>${m.body ? `<p>${h(m.body)}</p>` : ""}</section></div>`;
+}
+
+function render() {
+  const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView }[P.view];
+  app.innerHTML =
+    (P.error ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
+    (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
+}
+
+// ── 연출 ────────────────────────────────────────────────────────────────────
+const stickerEl = (eventId) => app.querySelector(`[data-card="${CSS.escape(eventId)}"] .pl-sticker`);
+// 트레이(또는 다른 자리)에서 카드 위로 날아가 붙는다
+function flyFrom(eventId, fromRect, duration = 420) {
+  const target = stickerEl(eventId);
+  if (!target || !fromRect || reduceMotion() || !target.animate) return;
+  const to = target.getBoundingClientRect();
+  const dx = fromRect.left + fromRect.width / 2 - (to.left + to.width / 2);
+  const dy = fromRect.top + fromRect.height / 2 - (to.top + to.height / 2);
+  target.animate(
+    [
+      { transform: `translate(${dx}px, ${dy}px) scale(0.7)`, opacity: 0.7 },
+      { transform: "translate(0, 0) scale(1.2) rotate(-12deg)", opacity: 1, offset: 0.75 },
+      { transform: "translate(0, 0) scale(1) rotate(-8deg)", opacity: 1 },
+    ],
+    { duration, easing: "cubic-bezier(.2,.8,.3,1.2)" },
+  );
+}
+
+// ── 데이터 ──────────────────────────────────────────────────────────────────
+async function loadHome() {
+  P.home = await api("/api/play/me");
+  P.view = "tabs";
+  P.round = null;
+}
+
+async function openRound(roundId, { edit = false } = {}) {
+  const r = await api("/api/play/rounds/" + encodeURIComponent(roundId));
+  if (!P.home) P.home = await api("/api/play/me").catch(() => null);
+  Object.assign(P, { round: r, active: null, detail: null, picked: null, notice: "" });
+  if (r.confirmed && !edit) {
+    P.view = "done";
+    store.clear(r.roundId);
+    return;
+  }
+  const ids = new Set(r.cards.map((c) => c.id));
+  const saved = store.load(r.roundId);
+  const base = Object.keys(saved).length ? saved : r.confirmed?.answers || {};
+  P.draft = Object.fromEntries(Object.entries(base).filter(([id, v]) => ids.has(id) && stickerOf(v)));
+  if (Object.keys(saved).length) P.notice = COPY.restored;
+  P.view = "round";
+}
+
+async function submit(answersMap) {
+  const answers = P.round.cards.map((c) => ({ eventId: c.id, value: answersMap[c.id] }));
+  const res = await post(`/api/play/rounds/${encodeURIComponent(P.round.roundId)}/confirm`, { answers });
+  P.round.confirmed = { at: res.confirmedAt, edits: res.edits, answers: { ...answersMap } };
+  store.clear(P.round.roundId);
+  P.home = null; // 홈 목록은 다음에 다시 받는다
+}
+
+function showError(e) {
+  if (e.status === 401) {
+    P.message = { title: COPY.needLink, body: "" };
+    P.view = "message";
+    P.error = "";
+  } else P.error = e.message || String(e);
+  render();
+}
+
+function stopSpeaking() {
+  try {
+    speechSynthesis.cancel();
+  } catch {}
+  P.speaking = null;
+}
+
+// ── 동작 ────────────────────────────────────────────────────────────────────
+async function act(name, el, event) {
+  const id = el.dataset.id;
+  P.error = "";
+  try {
+    switch (name) {
+      case "tab":
+        P.tab = id;
+        render();
+        break;
+      case "settings":
+        P.settings = true;
+        render();
+        app.querySelector(".pl-sheet .pl-primary")?.focus();
+        break;
+      case "settings-close":
+        if (event && el.classList.contains("pl-sheet-backdrop") && event.target !== el) break; // 시트 안쪽 클릭은 무시
+        P.settings = false;
+        render();
+        break;
+      case "open-round":
+        location.hash = "round=" + id;
+        break;
+      case "home":
+        stopSpeaking();
+        if (location.hash.length > 1)
+          location.hash = ""; // hashchange → route()
+        else {
+          await loadHome();
+          render();
+        }
+        break;
+      case "tray":
+        P.active = P.active === id ? null : id;
+        P.notice = "";
+        render();
+        break;
+      case "card": {
+        if (!P.active) {
+          P.detail = id;
+          render();
+          app.querySelector(".pl-detail .pl-primary")?.focus();
+          break;
+        }
+        const from = app.querySelector(`.pl-tray-btn[data-id="${P.active}"]`)?.getBoundingClientRect();
+        P.draft[id] = P.active;
+        P.active = null; // 한 번 붙이면 트레이는 비운다(다음에 카드를 누르면 설명이 열린다)
+        P.notice = "";
+        store.save(P.round.roundId, P.draft);
+        render();
+        flyFrom(id, from);
+        break;
+      }
+      case "detail-close":
+        if (event && el.classList.contains("pl-sheet-backdrop") && event.target !== el) break;
+        stopSpeaking();
+        P.detail = null;
+        render();
+        break;
+      case "photo-prev":
+      case "photo-next": {
+        const c = P.round.cards.find((x) => x.id === id);
+        const n = Math.max(1, c.photos.length);
+        P.photoIdx[id] = ((P.photoIdx[id] || 0) + (name === "photo-next" ? 1 : -1) + n) % n;
+        render();
+        break;
+      }
+      case "listen": {
+        const speaking = P.speaking === id;
+        stopSpeaking();
+        if (!speaking) {
+          const c = P.round.cards.find((x) => x.id === id);
+          const u = new SpeechSynthesisUtterance(c.title + ". " + c.easyExplanation);
+          u.lang = "ko-KR";
+          u.rate = 0.9;
+          u.onend = () => {
+            P.speaking = null;
+            render();
+          };
+          P.speaking = id;
+          speechSynthesis.speak(u);
+        }
+        render();
+        break;
+      }
+      case "finish": {
+        if (P.sending || !P.round.cards.every((c) => P.draft[c.id])) break;
+        P.sending = true;
+        render();
+        try {
+          await submit(P.draft);
+          P.view = "done";
+          P.notice = "";
+        } catch (e) {
+          if (e.status === 409 || e.status === 410) await openRound(P.round.roundId).catch(() => {});
+          throw e;
+        } finally {
+          P.sending = false;
+        }
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case "move": {
+        // 완료 화면: 스티커를 누르고 → 다른 전시를 누르면 두 스티커가 자리를 바꾼다
+        if (!P.picked || P.picked === id) {
+          P.picked = P.picked === id ? null : id;
+          P.notice = "";
+          render();
+          break;
+        }
+        const a = P.picked;
+        const before = { [a]: stickerEl(a)?.getBoundingClientRect(), [id]: stickerEl(id)?.getBoundingClientRect() };
+        const next = {
+          ...P.round.confirmed.answers,
+          [a]: P.round.confirmed.answers[id],
+          [id]: P.round.confirmed.answers[a],
+        };
+        P.picked = null;
+        try {
+          await submit(next);
+          P.notice = COPY.moved;
+        } catch (e) {
+          if (e.status === 409 || e.status === 410) await openRound(P.round.roundId).catch(() => {});
+          throw e;
+        }
+        render();
+        flyFrom(a, before[id], 380);
+        flyFrom(id, before[a], 380);
+        break;
+      }
+      case "again":
+        await openRound(P.round.roundId, { edit: true });
+        render();
+        window.scrollTo(0, 0);
+        break;
+      case "leave":
+        if (!confirm(COPY.leaveConfirm)) break;
+        await post("/api/play/logout", {});
+        location.replace("/ut");
+        break;
+    }
+  } catch (e) {
+    showError(e);
+  }
+}
+
+app.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (b && !b.disabled) act(b.dataset.act, b, e);
+});
+app.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (P.detail) act("detail-close", app);
+  else if (P.settings) act("settings-close", app);
+  else if (P.picked) {
+    P.picked = null;
+    render();
+  } else if (P.active) {
+    P.active = null;
+    render();
+  }
+});
+app.addEventListener(
+  "error",
+  (e) => {
+    const el = e.target;
+    if (el?.tagName === "IMG" && !el.dataset.fallback) {
+      el.dataset.fallback = "1";
+      el.removeAttribute("src");
+      el.alt = COPY.photoFail;
+      el.classList.add("pl-img-failed");
+    }
+  },
+  true,
+);
+
+async function route() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("link") === "expired" || params.get("link") === "busy") {
+    P.message = { title: COPY.linkExpired, body: COPY.linkExpiredHelp };
+    P.view = "message";
+    history.replaceState(null, "", location.pathname);
+    return render();
+  }
+  const m = /^#round=([0-9a-f-]{36})$/.exec(location.hash);
+  try {
+    stopSpeaking();
+    P.settings = false;
+    if (m) await openRound(m[1]);
+    else await loadHome();
+    render();
+    window.scrollTo(0, 0);
+  } catch (e) {
+    showError(e);
+  }
+}
+window.addEventListener("hashchange", route);
+route();

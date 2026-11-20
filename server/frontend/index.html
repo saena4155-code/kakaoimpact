@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko" class="interest-start">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="description" content="공공 전시 데이터와 공식 출처로 찾는 박물관·미술관 전시." />
+    <title>귀뜸 | 오늘, 어떤 전시·공연을 만날까요?</title>
+    <meta name="theme-color" content="#f8f8f5" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="귀뜸" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script defer src="/app.js"></script>
+    <script defer src="/pwa.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap header">
+        <a class="brand" href="/explore" aria-label="귀뜸 홈"
+          ><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span>귀뜸</a
+        >
+        <nav aria-label="주요 메뉴">
+          <a href="/auth" class="auth-link">로그인·내 계정</a>
+          <button id="explore" class="active">문화예술 둘러보기</button
+          ><button id="savednav">관심 전시 <span id="savecount">0</span></button>
+        </nav>
+        <label class="font-control"
+          >글자 크기
+          <select id="fontSize">
+            <option value="normal">기본</option>
+            <option value="large">크게</option>
+            <option value="largest">더 크게</option>
+          </select></label
+        ><span class="smallnote headernote">예술과 일상 사이, 작은 발견</span>
+      </div>
+    </header>
+    <main class="wrap" id="maincontent">
+      <section class="hero">
+        <div class="herotext">
+          <span class="eyebrow">A LITTLE CULTURE, A BETTER DAY</span>
+          <h1>오늘, 어떤 전시·공연을<br />만나볼까요?</h1>
+          <p>가보고 싶은 공간을 찾고, 전시의 이야기를 만나세요.<br />일정부터 관람 정보까지, 한곳에서 간편하게.</p>
+        </div>
+        <div class="herovisual" aria-hidden="true">
+          <div class="frame f1"></div>
+          <div class="frame f2"></div>
+          <div class="star">✳</div>
+        </div>
+      </section>
+      <section aria-label="전시 검색">
+        <div class="search-panel">
+          <form class="searchform" id="searchform">
+            <div class="input-wrap">
+              <span aria-hidden="true">⌕</span
+              ><input
+                type="search"
+                id="query"
+                maxlength="100"
+                placeholder="박물관·미술관 이름, 전시명, 지역을 검색해 보세요"
+                aria-label="박물관, 전시명 또는 지역"
+              />
+            </div>
+            <button class="primary" type="submit">검색</button>
+          </form>
+          <div class="suggestions">
+            <span>추천 검색어</span><button data-query="청주">#청주</button
+            ><button data-query="국립현대미술관">#국립현대미술관</button><button data-query="서도호">#서도호</button
+            ><button data-query="회화">#회화</button>
+          </div>
+          <p class="scope">공공 API의 전시를 우선 표시하고, 누락 정보는 승인된 공식 홈페이지 원문으로 보완합니다.</p>
+        </div>
+        <div class="filters">
+          <div class="chips" id="regions" aria-label="지역 필터">
+            <button class="chip active" data-region="">전체 지역</button>
+          </div>
+          <div class="chips">
+            <label><input type="checkbox" id="ongoing" />진행 중인 전시만</label
+            ><label
+              ><span class="smallnote">방문일</span
+              ><input type="date" id="visitdate" class="date-filter" aria-label="방문일로 전시 기간 필터"
+            /></label>
+          </div>
+        </div>
+      </section>
+      <section aria-label="검색 결과">
+        <div class="resulthead">
+          <h2 id="resulttitle">발견을 기다리는 전시</h2>
+          <select id="sort" aria-label="전시 정렬">
+            <option value="">최근 발견순</option>
+            <option value="ending">종료 임박순</option>
+            <option value="new">최신 시작순</option>
+          </select>
+        </div>
+        <p id="searchstatus" class="statusbox" role="status">연결 상태를 확인하고 있습니다.</p>
+        <div class="results" id="results" aria-live="polite"></div>
+        <div class="livebar">
+          <span id="pageinfo"></span>
+          <div>
+            <button class="textbtn" id="online">새로운 전시·공연 찾기 ↗</button>
+            <button class="textbtn" id="reset">검색 조건 초기화</button>
+          </div>
+        </div>
+        <div class="pagination">
+          <button class="secondary" id="prev">이전</button><button class="secondary" id="next">다음</button>
+        </div>
+      </section>
+      <aside class="bottominfo">
+        <span class="symbol" aria-hidden="true">◎</span>
+        <div>
+          <strong>방문 전, 믿을 수 있는 정보로 한 번 더 확인하세요.</strong>사진과 기본 전시 정보는 공공 API 자료입니다.
+          공식 홈페이지의 보완 정보에는 원문 근거와 확인 시각을 표시합니다.<br />날짜·장소·요금 등의 중요한 변경은 승인
+          전까지 기존 값을 유지합니다. 휴관·예약·이미지 이용조건은 공식 안내를 확인하세요.
+        </div>
+      </aside>
+    </main>
+    <nav class="mobile-bottom-nav" aria-label="모바일 빠른 메뉴">
+      <a href="#start" data-mobile-nav="home">⌂<span>홈</span></a
+      ><a href="#results" data-mobile-nav="discover">⌕<span>전시 추천</span></a
+      ><button type="button" id="mobileSaved">♡<span>저장 목록</span></button
+      ><button type="button" id="mobileFont">가<span>글자 크기</span></button
+      ><a href="/auth" id="mobileAccount">나<span>내 계정</span></a>
+    </nav>
+    <footer>
+      <div class="wrap footer">
+        <a class="brand" href="/explore">귀뜸</a>
+        <p>당신의 일상에, 전시 한 페이지.<br />공공 전시 데이터 · 공식 원문 근거 · 정보 변경 이력</p>
+      </div>
+    </footer>
+    <dialog id="detail" aria-labelledby="detailtitle">
+      <div class="modal-top">
+        <span>EXHIBITION NOTE / 전시 상세</span><button class="close" id="close" aria-label="상세 화면 닫기">×</button>
+      </div>
+      <div class="modalbody" id="modalbody"></div>
+    </dialog>
+    <div id="toast" class="toast hidden" role="status"></div>
+  </body>
+</html>

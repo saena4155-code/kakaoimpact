@@ -1,0 +1,319 @@
+// B 라인: 링크 진입 → 스티커 일괄 확정 → 결과 요약·조율 → 방문 결정 → 새 라운드
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const { openDatabase } = require("../database");
+const { createCore } = require("../core");
+const { handler } = require("../server");
+const { config } = require("../config");
+
+const ORIGIN = "http://localhost:" + config.port;
+
+async function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-play-"));
+  const db = openDatabase(path.join(dir, "t.sqlite3"));
+  const ids = ["ev-a", "ev-b", "ev-c", "ev-d"];
+  ids.forEach((id, i) =>
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)", [
+      id,
+      "seq-" + i,
+      JSON.stringify({
+        title: { value: "전시 " + id },
+        genre: { value: "전시" },
+        venue: { value: "미술관" },
+        image: { value: "https://example.com/" + id + ".jpg" },
+      }),
+      new Date().toISOString(),
+    ]),
+  );
+  const server = http.createServer(handler(createCore(db), { schedule() {} }, { diagnostics: () => ({}) }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const call = (method, p, { token, cookie, body, origin = ORIGIN } = {}) =>
+    new Promise((resolve, reject) => {
+      const headers = { Host: "localhost:" + config.port, Origin: origin };
+      if (token) headers.Authorization = "Bearer " + token;
+      if (cookie) headers.Cookie = cookie;
+      if (body) headers["Content-Type"] = "application/json";
+      const r = http.request({ port, method, path: p, headers }, (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () => {
+          let json = null;
+          try {
+            json = JSON.parse(data);
+          } catch {}
+          resolve({ status: res.statusCode, headers: res.headers, json });
+        });
+      });
+      r.on("error", reject);
+      if (body) r.write(JSON.stringify(body));
+      r.end();
+    });
+  const done = async () => {
+    await new Promise((r) => server.close(r));
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  return { db, ids, call, done };
+}
+
+async function workerWithSession(t, eventIds = t.ids.slice(0, 3)) {
+  const reg = await t.call("POST", "/api/mobile/register", {
+    body: { username: "worker1", password: "password123", nickname: "복지사", role: "worker" },
+  });
+  const token = reg.json.token;
+  for (const id of t.ids)
+    await t.call("POST", "/api/worker/explanations/" + id, { token, body: { text: id + " 쉬운 설명" } });
+  const s = await t.call("POST", "/api/ut/sessions", { token, body: { eventIds, durationMinutes: 1440 } });
+  assert.equal(s.status, 201);
+  return { token, session: s.json };
+}
+
+const enter = async (t, url) => {
+  const r = await t.call("GET", new URL(url).pathname);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, "/play");
+  const c = r.headers["set-cookie"][0];
+  assert.match(c, /^gw_play=[A-Za-z0-9_-]+; HttpOnly; SameSite=Lax; Path=\//);
+  return c.split(";")[0];
+};
+
+test("링크 진입 → 스티커 일괄 확정(전체 필수, 한 번만) → 홈", async () => {
+  const t = await setup();
+  try {
+    const { token, session } = await workerWithSession(t);
+    const add = await t.call("POST", `/api/play/sessions/${session.id}/participants`, {
+      token,
+      body: { alias: "민지" },
+    });
+    assert.equal(add.status, 201);
+    assert.match(add.json.link.url, /^http:\/\/localhost:\d+\/j\/[A-Za-z0-9_-]{30,}$/);
+    // DB에는 코드 원문이 없다
+    const code = add.json.link.url.split("/j/")[1];
+    assert.equal(t.db.get("SELECT count(*) AS n FROM client_links WHERE token_hash=?", [code]).n, 0);
+
+    // 링크는 여러 번 쓸 수 있다(카톡 인앱 → 기본 브라우저)
+    const cookie = await enter(t, add.json.link.url);
+    const cookie2 = await enter(t, add.json.link.url);
+    assert.notEqual(cookie, cookie2);
+
+    const me = await t.call("GET", "/api/play/me", { cookie });
+    assert.equal(me.json.alias, "민지");
+    assert.equal(me.json.todo.length, 1);
+    const roundId = me.json.todo[0].roundId;
+
+    const round = await t.call("GET", "/api/play/rounds/" + roundId, { cookie });
+    assert.equal(round.json.cards.length, 3);
+    assert.equal(round.json.cards[0].easyExplanation, "ev-a 쉬운 설명");
+    assert.equal(round.json.open, true);
+    assert.equal(round.json.confirmed, null);
+
+    // 일부만 붙이면 거부
+    const partial = await t.call("POST", `/api/play/rounds/${roundId}/confirm`, {
+      cookie,
+      body: { answers: [{ eventId: "ev-a", value: "like" }] },
+    });
+    assert.equal(partial.status, 400);
+    // 같은 전시 두 번 → 거부
+    const dup = await t.call("POST", `/api/play/rounds/${roundId}/confirm`, {
+      cookie,
+      body: {
+        answers: [
+          { eventId: "ev-a", value: "like" },
+          { eventId: "ev-a", value: "like" },
+          { eventId: "ev-b", value: "like" },
+        ],
+      },
+    });
+    assert.equal(dup.status, 400);
+    // 다른 사이트에서 → 거부
+    const evil = await t.call("POST", `/api/play/rounds/${roundId}/confirm`, {
+      cookie,
+      origin: "https://evil.example",
+      body: { answers: [] },
+    });
+    assert.equal(evil.status, 403);
+
+    // 좋아요 여러 개도 허용(사진 사이 제한 없음)
+    const answers = [
+      { eventId: "ev-a", value: "like" },
+      { eventId: "ev-b", value: "like" },
+      { eventId: "ev-c", value: "unsure" },
+    ];
+    const ok = await t.call("POST", `/api/play/rounds/${roundId}/confirm`, { cookie, body: { answers } });
+    assert.equal(ok.status, 200);
+    // 완료 화면에서 스티커를 옮기면 새 제출로 쌓이고, 최신 제출이 유효하다(다른 기기에서도 이어짐)
+    const moved = [
+      { eventId: "ev-a", value: "unsure" },
+      { eventId: "ev-b", value: "like" },
+      { eventId: "ev-c", value: "like" },
+    ];
+    const again = await t.call("POST", `/api/play/rounds/${roundId}/confirm`, {
+      cookie: cookie2,
+      body: { answers: moved },
+    });
+    assert.equal(again.status, 200);
+    assert.equal(again.json.edits, 1);
+    const view = await t.call("GET", "/api/play/rounds/" + roundId, { cookie });
+    assert.equal(view.json.confirmed.answers["ev-a"], "unsure");
+    assert.equal(view.json.confirmed.edits, 1);
+    assert.equal(t.db.get("SELECT count(*) AS n FROM play_responses").n, 6); // 이전 제출도 기록으로 남는다
+
+    // 응답은 추가만: UPDATE·DELETE 금지
+    assert.throws(() => t.db.run("UPDATE play_responses SET value='dislike'"), /append-only/);
+    assert.throws(() => t.db.run("DELETE FROM play_responses"), /append-only/);
+
+    const after = await t.call("GET", "/api/play/me", { cookie });
+    assert.equal(after.json.todo.length, 0);
+    assert.equal(after.json.done[0].answers["ev-a"], "unsure");
+    assert.equal(after.json.done[0].editable, true);
+
+    // 기기 돌려주기
+    const out = await t.call("POST", "/api/play/logout", { cookie });
+    assert.match(out.headers["set-cookie"][0], /Max-Age=0/);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).status, 401);
+  } finally {
+    await t.done();
+  }
+});
+
+test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새 라운드", async () => {
+  const t = await setup();
+  try {
+    const { token, session } = await workerWithSession(t);
+    const people = {};
+    for (const alias of ["가람", "나래", "다온"]) {
+      const add = await t.call("POST", `/api/play/sessions/${session.id}/participants`, { token, body: { alias } });
+      people[alias] = await enter(t, add.json.link.url);
+    }
+    const roundId = (await t.call("GET", "/api/play/me", { cookie: people["가람"] })).json.todo[0].roundId;
+    const send = (alias, values) =>
+      t.call("POST", `/api/play/rounds/${roundId}/confirm`, {
+        cookie: people[alias],
+        body: { answers: ["ev-a", "ev-b", "ev-c"].map((eventId, i) => ({ eventId, value: values[i] })) },
+      });
+    assert.equal((await send("가람", ["like", "like", "dislike"])).status, 200);
+    assert.equal((await send("나래", ["unsure", "dislike", "dislike"])).status, 200);
+
+    const sum = await t.call("GET", "/api/play/sessions/" + session.id, { token });
+    assert.equal(sum.status, 200);
+    assert.equal(sum.json.cases.invited, 3);
+    assert.equal(sum.json.cases.responded, 2);
+    assert.deepEqual(sum.json.cases.waiting, ["다온"]);
+    assert.deepEqual(sum.json.cases.noLike, ["나래"]);
+    assert.deepEqual(
+      sum.json.cases.multiLike.map((x) => x.alias),
+      ["가람"],
+    );
+    assert.deepEqual(sum.json.cases.likedByAll, []);
+
+    // 예전 결과 화면에도 새 응답이 합쳐져 보인다
+    const legacy = await t.call("GET", "/api/ut/results/" + session.id, { token });
+    assert.equal(legacy.json.votes.filter((v) => v.nickname === "가람").length, 3);
+
+    // 다른 지원자는 볼 수 없다
+    const other = await t.call("POST", "/api/mobile/register", {
+      body: { username: "worker2", password: "password123", nickname: "다른", role: "worker" },
+    });
+    assert.equal((await t.call("GET", "/api/play/sessions/" + session.id, { token: other.json.token })).status, 404);
+
+    // 결정: 보류는 이유 필수, 방문은 후보 중 하나
+    assert.equal(
+      (await t.call("POST", `/api/play/sessions/${session.id}/decisions`, { token, body: { decision: "hold" } }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await t.call("POST", `/api/play/sessions/${session.id}/decisions`, {
+          token,
+          body: { decision: "visit", eventId: "ev-d" },
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await t.call("POST", `/api/play/sessions/${session.id}/decisions`, {
+          token,
+          body: { decision: "hold", reason: "나래님 의견을 더 들어요" },
+        })
+      ).status,
+      200,
+    );
+
+    // 조율: 기존 후보 1개 + 새 후보 1개로 새 라운드
+    const nr = await t.call("POST", `/api/play/sessions/${session.id}/rounds`, {
+      token,
+      body: { eventIds: ["ev-a", "ev-d"], reason: "다른 후보와 섞어서" },
+    });
+    assert.equal(nr.status, 201);
+    assert.equal(nr.json.roundNo, 2);
+    // 이전 라운드는 더 이상 보내거나 고칠 수 없고, 새 라운드가 할 일로 다시 뜬다
+    assert.equal((await send("다온", ["like", "like", "like"])).status, 409);
+    const home = (await t.call("GET", "/api/play/me", { cookie: people["가람"] })).json;
+    assert.equal(home.todo[0].roundId, nr.json.roundId);
+    assert.equal(home.done.length, 0);
+    const card = (
+      await t.call("GET", "/api/play/rounds/" + nr.json.roundId, { cookie: people["가람"] })
+    ).json.cards.find((c) => c.id === "ev-d");
+    assert.equal(card.easyExplanation, "ev-d 쉬운 설명");
+
+    // 방문 결정 → 당사자 홈 '가기로 한 곳'
+    assert.equal(
+      (
+        await t.call("POST", `/api/play/sessions/${session.id}/decisions`, {
+          token,
+          body: { decision: "visit", eventId: "ev-d", reason: "" },
+        })
+      ).status,
+      200,
+    );
+    const visits = (await t.call("GET", "/api/play/me", { cookie: people["나래"] })).json.visits;
+    assert.equal(visits[0].event.id, "ev-d");
+    assert.throws(() => t.db.run("DELETE FROM play_decisions"), /append-only/);
+  } finally {
+    await t.done();
+  }
+});
+
+test("만료·잘못된 링크, 참여자 계정 코드 입력도 같은 흐름", async () => {
+  const t = await setup();
+  try {
+    const { token, session } = await workerWithSession(t);
+    assert.equal((await t.call("GET", "/j/not-a-real-code-aaaaaaaaaaaa")).headers.location, "/play?link=expired");
+    const add = await t.call("POST", `/api/play/sessions/${session.id}/participants`, {
+      token,
+      body: { alias: "라온" },
+    });
+    t.db.run("UPDATE client_links SET expires_at=?", [new Date(Date.now() - 1000).toISOString()]);
+    assert.equal((await t.call("GET", new URL(add.json.link.url).pathname)).headers.location, "/play?link=expired");
+    // 새 링크 다시 발급
+    const again = await t.call("POST", `/api/play/clients/${add.json.client.id}/links`, {
+      token,
+      body: { sessionId: session.id },
+    });
+    assert.equal(again.status, 201);
+    await enter(t, again.json.link.url);
+
+    // 참여자 계정
+    const p = await t.call("POST", "/api/mobile/register", {
+      body: { username: "part1", password: "password123", nickname: "바다", role: "participant" },
+    });
+    const join = await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: session.code } });
+    assert.equal(join.status, 200);
+    assert.equal(join.json.events.length, 3); // 예전 응답 모양 유지
+    assert.ok(join.json.play.roundId);
+    const me = await t.call("GET", "/api/play/me", { token: p.json.token });
+    assert.equal(me.json.alias, "바다");
+    assert.equal(me.json.todo[0].roundId, join.json.play.roundId);
+    // 지원자 토큰으로는 당사자 API를 쓸 수 없다
+    assert.equal((await t.call("GET", "/api/play/me", { token })).status, 401);
+  } finally {
+    await t.done();
+  }
+});

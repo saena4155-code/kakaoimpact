@@ -1,0 +1,92 @@
+
+CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,seq TEXT UNIQUE NOT NULL,fields TEXT NOT NULL,created TEXT,last_seen TEXT,api_checked TEXT,official_checked TEXT);
+CREATE TABLE IF NOT EXISTS institutions(id TEXT PRIMARY KEY,name TEXT,api_place_url TEXT,api_address TEXT,api_phone TEXT,official_url TEXT,approved_hosts TEXT DEFAULT '[]',status TEXT DEFAULT 'pending',evidence TEXT DEFAULT '{}',updated TEXT);
+CREATE TABLE IF NOT EXISTS links(event_id TEXT PRIMARY KEY REFERENCES events(id),institution_id TEXT REFERENCES institutions(id));
+CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY,event_id TEXT,field TEXT,old_value TEXT,new_value TEXT,source TEXT,actor TEXT,created TEXT);
+CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,kind TEXT,target TEXT,field TEXT,base TEXT,proposed TEXT,evidence TEXT,status TEXT DEFAULT 'pending',created TEXT,decided TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS pending_unique ON reviews(kind,target,field,proposed) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,kind TEXT,payload TEXT,dedupe TEXT UNIQUE,status TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,next_at REAL DEFAULT 0,last_error TEXT,updated TEXT);
+CREATE TABLE IF NOT EXISTS usage(day TEXT,kind TEXT,count INTEGER,PRIMARY KEY(day,kind));
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+
+CREATE TABLE IF NOT EXISTS features(event_id TEXT PRIMARY KEY REFERENCES events(id), input_hash TEXT NOT NULL, tags TEXT NOT NULL, checked_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS auth_users(id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,nickname TEXT NOT NULL,password_hash TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS auth_social_accounts(provider TEXT NOT NULL,provider_id TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES auth_users(id),provider_email TEXT,PRIMARY KEY(provider,provider_id));
+
+-- 배리어프리(1.2.0)
+-- accessibility_facilities: 24시간마다 받아 오는 전국 배리어프리 시설 목록 원본(시설명 정규화 키로 조회).
+-- accessibility_results: 장소(이름+주소)별 판정 결과. 없으면 조회 시점에 DB 안에서 바로 계산한다.
+-- 이전 accessibility_cache(장소 이름만 키)는 계산해서 다시 만들 수 있는 캐시라 지운다.
+DROP TABLE IF EXISTS accessibility_cache;
+CREATE TABLE IF NOT EXISTS accessibility_facilities(id INTEGER PRIMARY KEY,name_key TEXT NOT NULL,record TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS accessibility_facilities_name ON accessibility_facilities(name_key);
+CREATE TABLE IF NOT EXISTS accessibility_results(place_key TEXT PRIMARY KEY,venue TEXT NOT NULL,address TEXT NOT NULL,result TEXT NOT NULL,checked_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+
+-- 조회·삭제 속도용 인덱스(만료 전시 정리 시 전시마다 전체 테이블을 훑지 않도록)
+CREATE INDEX IF NOT EXISTS changes_event ON changes(event_id);
+CREATE INDEX IF NOT EXISTS reviews_target ON reviews(target);
+CREATE INDEX IF NOT EXISTS auth_sessions_expires ON auth_sessions(expires_at);
+
+-- ── /ut 화면: 지원자·참여자 계정, 투표, 지원자별 설명·사진 (이전에는 server.js 안에서 만들던 테이블)
+CREATE TABLE IF NOT EXISTS mobile_users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,nickname TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('worker','participant')),created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mobile_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mobile_users(id),expires_at TEXT NOT NULL);
+-- expires_at·closed_at은 예전 DB에 없을 수 있어 database.js의 migrate()가 채운다.
+CREATE TABLE IF NOT EXISTS ut_sessions(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,worker_id TEXT NOT NULL,event_ids TEXT NOT NULL,created_at TEXT NOT NULL,expires_at TEXT,closed_at TEXT);
+CREATE TABLE IF NOT EXISTS ut_votes(session_id TEXT NOT NULL,participant_id TEXT NOT NULL,event_id TEXT NOT NULL,vote TEXT NOT NULL CHECK(vote IN ('like','dislike','unsure')),updated_at TEXT NOT NULL,PRIMARY KEY(session_id,participant_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_worker_explanations(event_id TEXT NOT NULL,worker_id TEXT NOT NULL,explanation TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(event_id,worker_id));
+CREATE TABLE IF NOT EXISTS gw_worker_photos(worker_id TEXT NOT NULL,event_id TEXT NOT NULL,image_data TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(worker_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_worker_photo_settings(worker_id TEXT NOT NULL,event_id TEXT NOT NULL,include_original INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(worker_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_worker_photo_gallery(worker_id TEXT NOT NULL,event_id TEXT NOT NULL,position INTEGER NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(worker_id,event_id,position));
+-- 투표를 열 때 복사해 두는 카드 내용(보낸 뒤 지원자가 고쳐도 바뀌지 않음)
+CREATE TABLE IF NOT EXISTS gw_session_explanations(session_id TEXT NOT NULL,event_id TEXT NOT NULL,explanation TEXT NOT NULL,PRIMARY KEY(session_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_session_photos(session_id TEXT NOT NULL,event_id TEXT NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(session_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_session_photo_settings(session_id TEXT NOT NULL,event_id TEXT NOT NULL,include_original INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(session_id,event_id));
+CREATE TABLE IF NOT EXISTS gw_session_photo_gallery(session_id TEXT NOT NULL,event_id TEXT NOT NULL,position INTEGER NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(session_id,event_id,position));
+CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id TEXT NOT NULL,model TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS mobile_sessions_expires ON mobile_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS ut_sessions_worker ON ut_sessions(worker_id);
+
+-- ── [A 라인 소유] 당사자. B 라인이 링크 발급에 필요한 최소 컬럼만 먼저 만든다.
+--    A가 프로필(안전 기준 등)을 붙일 때는 ALTER TABLE로 컬럼을 추가한다.
+--    user_id: 참여자 계정으로 참여 코드를 입력한 사람이면 그 계정 id.
+CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,alias TEXT NOT NULL,user_id TEXT,created_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS clients_worker_user ON clients(worker_id,user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS clients_user ON clients(user_id);
+
+-- ── [B 라인 소유] 링크 진입 · 응답 · 방문 결정 (backend/play.js)
+-- 당사자 링크: 코드는 해시만 저장. 유효 기간 안에서 여러 번 쓸 수 있다.
+CREATE TABLE IF NOT EXISTS client_links(token_hash TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),session_id TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL,expires_at TEXT NOT NULL,revoked_at TEXT);
+CREATE INDEX IF NOT EXISTS client_links_client ON client_links(client_id);
+-- 링크로 들어온 기기의 쿠키 세션
+CREATE TABLE IF NOT EXISTS client_sessions(token_hash TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS client_sessions_expires ON client_sessions(expires_at);
+-- 투표에 초대된 당사자
+CREATE TABLE IF NOT EXISTS play_invites(session_id TEXT NOT NULL,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,PRIMARY KEY(session_id,client_id));
+CREATE INDEX IF NOT EXISTS play_invites_client ON play_invites(client_id);
+-- 라운드: 1라운드는 투표를 열 때, 다음 라운드는 재선택·조율 때 만든다. 최신 라운드만 화면에 보인다.
+CREATE TABLE IF NOT EXISTS play_rounds(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,round_no INTEGER NOT NULL,event_ids TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(session_id,round_no));
+-- 확정된 응답(추가만). 선택 완료를 누를 때마다 submission 번호가 1씩 늘어난 묶음이 쌓이고, 가장 큰 번호가 유효하다.
+-- (submission 컬럼과 유일 인덱스는 database.js migrate()가 예전 DB에도 맞춰 준다)
+CREATE TABLE IF NOT EXISTS play_responses(id INTEGER PRIMARY KEY,round_id TEXT NOT NULL REFERENCES play_rounds(id),client_id TEXT NOT NULL REFERENCES clients(id),event_id TEXT NOT NULL,value TEXT NOT NULL CHECK(value IN ('like','unsure','dislike')),confirmed_at TEXT NOT NULL,submission INTEGER NOT NULL DEFAULT 1);
+CREATE TRIGGER IF NOT EXISTS play_responses_no_update BEFORE UPDATE ON play_responses BEGIN SELECT RAISE(ABORT,'play_responses is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS play_responses_no_delete BEFORE DELETE ON play_responses BEGIN SELECT RAISE(ABORT,'play_responses is append-only'); END;
+-- 방문 결정(추가만, 최신이 유효): visit=방문, hold=보류, skip=이번엔 안 감
+CREATE TABLE IF NOT EXISTS play_decisions(id INTEGER PRIMARY KEY,session_id TEXT NOT NULL,round_id TEXT,decision TEXT NOT NULL CHECK(decision IN ('visit','hold','skip')),event_id TEXT,reason TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS play_decisions_session ON play_decisions(session_id);
+CREATE TRIGGER IF NOT EXISTS play_decisions_no_update BEFORE UPDATE ON play_decisions BEGIN SELECT RAISE(ABORT,'play_decisions is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS play_decisions_no_delete BEFORE DELETE ON play_decisions BEGIN SELECT RAISE(ABORT,'play_decisions is append-only'); END;
+
+-- ── [관리자] 공식 소개 원문 검증·네이버 검색 (admin/backend). 이전에는 관리자 코드가 요청마다 만들었다.
+-- 검증된 공식 소개 원문: AI 쉬운 설명은 이 원문만 쓴다. verification = official_api | auto_matched_official_url | human_verified
+CREATE TABLE IF NOT EXISTS gw_verified_sources(event_id TEXT PRIMARY KEY,original TEXT NOT NULL,source_url TEXT NOT NULL,verification TEXT NOT NULL,verified_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gw_naver_search(event_id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,searched_at TEXT NOT NULL,status TEXT NOT NULL,candidates TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS gw_naver_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id TEXT NOT NULL,called_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gw_naver_auto(event_id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,checked_at TEXT NOT NULL,result TEXT NOT NULL,error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS gw_culture_detail_attempts(event_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS gw_source_facts(event_id TEXT NOT NULL,field TEXT NOT NULL,value TEXT NOT NULL,source_url TEXT NOT NULL,checked_at TEXT NOT NULL,PRIMARY KEY(event_id,field));
+CREATE TABLE IF NOT EXISTS gw_auto_migrations(name TEXT PRIMARY KEY);

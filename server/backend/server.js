@@ -1,0 +1,339 @@
+"use strict";
+// 귀뜸 HTTP 서버: 라우트 연결과 정적 파일만 담당한다. 기능별 처리는 각 모듈에 있다.
+//   http.js            응답·쿠키·JSON 도우미
+//   events.js          전시 목록·상세·상태
+//   mobile-auth.js     /api/mobile  지원자·참여자 계정(Bearer)
+//   ut-routes.js       /api/ut, /api/worker  투표·지원자 편집
+//   play.js            /j, /api/play  [B 라인] 링크 진입·스티커 응답·방문 결정
+//   easy-description.js /api/easy-description  AI 쉬운 설명
+//   auth.js, social-oauth.js  /api/auth, /api/oauth  이메일·소셜 로그인(/explore 화면)
+const http = require("node:http");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { config, redact } = require("./config");
+const { openDatabase } = require("./database");
+const { createCore } = require("./core");
+const { createCultureAPI } = require("./culture-api");
+const { createAccessibilityAPI, createAccessibilityStore } = require("./accessibility-api");
+const { createAI } = require("./ai");
+const { createWorker } = require("./worker");
+const { createAuth } = require("./auth");
+const { createSocial } = require("./social-oauth");
+const { startAccessibilityRefresh } = require("./accessibility-refresh");
+const { createEvents } = require("./events");
+const { createCards } = require("./cards");
+const { createMobileAuth } = require("./mobile-auth");
+const { createUtRoutes } = require("./ut-routes");
+const { createPlay } = require("./play");
+const { createEasyDescription } = require("./easy-description");
+const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder } = require("./http");
+const { createSuperAdmin } = require("../../admin/backend/super-admin");
+const { handleAdminRoute } = require("../../admin/backend/routes");
+
+// ── 로그인 후 이동할 화면(이메일·소셜 로그인, /explore 화면용)
+function afterLogin(/* user */) {
+  return "/explore#results";
+}
+
+const SESSION_COOKIE = "gw_session";
+const STATE_COOKIE = "gw_oauth_state";
+const ADMIN_FRONTEND = path.resolve(config.root, "..", "admin", "frontend");
+const FRONTEND = path.join(config.root, "frontend");
+
+// 정적 파일(화이트리스트)과 캐시 정책
+//   HTML·JS·CSS·매니페스트·서비스워커: no-cache + ETag → 안 바뀌었으면 304
+//   아이콘: 7일 캐시(바꿀 때는 파일 이름을 바꾼다) / API 응답: no-store(send 기본값)
+const STATIC = {
+  // 관리자
+  "/admin": "admin-console.html",
+  "/admin-console.html": "admin-console.html",
+  "/admin-console.js": "admin-console.js",
+  "/admin-console.css": "admin-console.css",
+  // 지원자·참여자 앱(/ut)
+  "/ut": "ut.html",
+  "/ut.html": "ut.html",
+  "/ut.css": "ut.css",
+  "/ut.js": "ut.js",
+  "/ut-play.js": "ut-play.js", // [B] 지원자 화면의 참여자 링크·방문 결정 패널
+  "/ut-manifest.webmanifest": "ut-manifest.webmanifest",
+  "/ut-sw.js": "ut-sw.js",
+  // [B] 당사자 화면(링크 진입 후)
+  "/play": "play.html",
+  "/play.html": "play.html",
+  "/play.js": "play.js",
+  "/play.css": "play.css",
+  // 일반 사용자 탐색 화면(이메일 로그인)
+  "/auth": "auth.html",
+  "/auth.html": "auth.html",
+  "/explore": "index.html",
+  "/index.html": "index.html",
+  "/offline.html": "offline.html",
+  "/app.js": "app.js",
+  "/auth-client.js": "auth-client.js",
+  "/pwa.js": "pwa.js",
+  "/sw.js": "sw.js",
+  "/styles.css": "styles.css",
+  "/auth.css": "auth.css",
+  "/manifest.webmanifest": "manifest.webmanifest",
+  "/favicon.ico": "icons/icon-192.png",
+  "/icons/icon-192.png": "icons/icon-192.png",
+  "/icons/icon-512.png": "icons/icon-512.png",
+  "/icons/icon-maskable-512.png": "icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png": "icons/apple-touch-icon.png",
+};
+const MIME = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  webmanifest: "application/manifest+json; charset=utf-8",
+  png: "image/png",
+};
+// Expo 개발 서버(같은 와이파이)에서 오는 /api/mobile 요청만 CORS 허용
+const EXPO_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|(?:10|192\.168)\.\d+\.\d+):\d+$/;
+
+function handler(
+  core,
+  worker,
+  accessibilityAPI,
+  auth = createAuth(core.db),
+  accessibility = createAccessibilityStore(core.db),
+) {
+  const db = core.db;
+  const social = createSocial(db, auth);
+  const superAdmin = createSuperAdmin(db);
+  const authLimit = rateLimiter(10, 15 * 60 * 1000); // 가입·로그인: 15분 10회
+  const searchLimit = rateLimiter(10, 60 * 1000); // 수집 요청: 1분 10회
+
+  const events = createEvents(db, accessibility);
+  const cards = createCards(db, events);
+  const mobile = createMobileAuth(db, { authLimit });
+  const play = createPlay(db, { events, cards, mobile });
+  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI });
+  const easy = createEasyDescription(core, events, mobile);
+
+  const sessionToken = (req) => {
+    const t = cookies(req)[SESSION_COOKIE];
+    return t && /^[A-Za-z0-9_-]{20,256}$/.test(t) ? t : null;
+  };
+
+  async function serveStatic(req, u, send, res) {
+    const file = STATIC[u.pathname];
+    if (!file) throw httpError(404, "NOT_FOUND");
+    const root = file.startsWith("admin-console.") ? ADMIN_FRONTEND : FRONTEND;
+    const content = await fs.readFile(path.join(root, file));
+    const ext = path.extname(file).slice(1);
+    const etag = etagOf(content);
+    const extra = {
+      "Cache-Control": ext === "png" ? "public, max-age=604800" : "no-cache",
+      ETag: etag,
+      ...(file === "sw.js" || file === "ut-sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+    };
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, extra);
+      return res.end();
+    }
+    send(content, 200, MIME[ext], extra);
+  }
+
+  return async (req, res) => {
+    const { send, redirect } = responder(res);
+    try {
+      const u = new URL(req.url, "http://localhost");
+      const reqOrigin = req.headers.origin || "";
+      if (EXPO_ORIGIN.test(reqOrigin)) {
+        res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      }
+      if (req.method === "OPTIONS" && u.pathname.startsWith("/api/mobile/")) {
+        res.writeHead(204);
+        return res.end();
+      }
+
+      // 서비스 주소(PUBLIC_ORIGINS 중 Host가 같은 것). Bearer API는 휴대폰의 LAN 주소 접속도 허용한다.
+      const origin = config.origins.find((x) => new URL(x).host === req.headers.host);
+      const sameOrigin = !!origin && reqOrigin === origin;
+      const secure = !!origin?.startsWith("https:");
+      const ip = req.socket.remoteAddress || "unknown";
+      const ctx = { req, res, u, send, redirect, origin, sameOrigin, secure, ip };
+
+      // ── Bearer 토큰 API(/ut 화면, Expo 앱)
+      if (await mobile.route(ctx)) return;
+      if (await ut.route(ctx)) return;
+      if (await easy.route(ctx)) return;
+
+      // ── 여기부터는 쿠키를 쓰므로 Host가 PUBLIC_ORIGINS에 있어야 한다
+      if (!origin) throw httpError(403, "허용되지 않은 Host입니다. PUBLIC_ORIGINS를 확인하세요.");
+      const sessionCookie = (token, expiresAt) => cookie(SESSION_COOKIE, token, secondsUntil(expiresAt), secure);
+      const clearSession = cookie(SESSION_COOKIE, "", 0, secure);
+      const stateCookie = (value, maxAge) => cookie(STATE_COOKIE, value, maxAge, secure, "/api/oauth");
+
+      // [B] 당사자 링크 진입·응답·방문 결정
+      if (await play.route(ctx)) return;
+
+      // 관리자 API는 별도 관리자 백엔드에서 처리
+      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
+
+      // ── 소셜 로그인 (OAuth): 시작 → 제공자 로그인 → 콜백에서 쿠키 발급 후 afterLogin()으로 이동
+      const oauth = /^\/api\/oauth\/(google|kakao)(\/callback)?$/.exec(u.pathname);
+      if (oauth) {
+        if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
+        const [, provider, callback] = oauth;
+        if (!callback) {
+          const started = social.begin(provider, origin);
+          if (started.error) throw httpError(503, started.error);
+          return redirect(started.url, stateCookie(started.state, 300));
+        }
+        const state = u.searchParams.get("state");
+        const expected = cookies(req)[STATE_COOKIE];
+        const failTo = (reason) => redirect("/auth?oauth_error=" + reason, stateCookie("", 0));
+        if (!expected || !/^[A-Za-z0-9_-]+$/.test(expected) || expected !== state || u.searchParams.has("error"))
+          return failTo("cancelled");
+        try {
+          const result = await social.complete(provider, u.searchParams.get("code"), state);
+          return redirect(afterLogin(result.user), [stateCookie("", 0), sessionCookie(result.token, result.expiresAt)]);
+        } catch (e) {
+          console.error("OAuth:", redact(e.message));
+          return failTo("failed");
+        }
+      }
+
+      // ── 이메일 인증 API. 세션은 HttpOnly 쿠키로만 주고받는다(응답 본문·URL에 토큰 없음).
+      if (u.pathname.startsWith("/api/auth/")) {
+        const action = u.pathname.slice("/api/auth/".length);
+        if (!["register", "login", "logout", "me"].includes(action)) throw httpError(404, "NOT_FOUND");
+        if (req.method !== (action === "me" ? "GET" : "POST")) throw httpError(405, "METHOD_NOT_ALLOWED");
+        const token = sessionToken(req);
+        if (action === "me") {
+          const s = auth.touch(token);
+          if (!s)
+            return send({ error: "로그인이 필요합니다." }, 401, undefined, token ? { "Set-Cookie": clearSession } : {});
+          return send(
+            { user: s.user },
+            200,
+            undefined,
+            s.renewedUntil ? { "Set-Cookie": sessionCookie(token, s.renewedUntil) } : {},
+          );
+        }
+        if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+        if (action === "logout") {
+          auth.logout(token);
+          return send({ ok: true }, 200, undefined, { "Set-Cookie": clearSession });
+        }
+        const input = await readJson(req, 4096);
+        if (!authLimit(`${ip}:${action}`)) throw httpError(429, "요청이 너무 많습니다. 잠시 후 다시 시도하세요.");
+        const result = action === "register" ? await auth.register(input) : await auth.login(input);
+        return send(
+          { user: result.user, next: afterLogin(result.user) },
+          action === "register" ? 201 : 200,
+          undefined,
+          {
+            "Set-Cookie": sessionCookie(result.token, result.expiresAt),
+          },
+        );
+      }
+
+      // ── 공공 API 수집 요청
+      if (req.method === "POST") {
+        if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+        if (u.pathname !== "/api/search") throw httpError(404, "NOT_FOUND");
+        if (!config.apiKey) throw httpError(503, ".env에 DATA_SERVICE_KEY를 설정하고 재시작하세요.");
+        if (!searchLimit(ip)) throw httpError(429, "1분에 최대 10번 검색할 수 있습니다.");
+        const input = await readJson(req, 2048, "입력이 너무 큽니다.");
+        const q = String(input.q || "").trim();
+        const region = String(input.region || "").trim();
+        if (q.length > 100 || region.length > 30) throw httpError(400, "검색 조건이 너무 깁니다.");
+        worker.schedule(q, region);
+        return send({ queued: true, message: "공공 API 수집 작업을 등록했습니다. 완료되면 목록에 반영됩니다." }, 202);
+      }
+      if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
+
+      // ── 조회 API (DB만 읽음)
+      if (u.pathname === "/api/status") return send(events.status(accessibilityAPI));
+      if (u.pathname === "/api/events") return send(events.list(u.searchParams));
+      if (u.pathname.startsWith("/api/events/"))
+        return send(events.detail(decodeURIComponent(u.pathname.slice("/api/events/".length))));
+
+      // ── 시작 주소: 이메일 로그인 상태면 탐색 화면, 아니면 지원자·참여자 앱(/ut)
+      if (u.pathname === "/") {
+        const token = sessionToken(req);
+        const s = auth.touch(token);
+        if (s) return redirect(afterLogin(s.user), s.renewedUntil && sessionCookie(token, s.renewedUntil));
+        return redirect("/ut");
+      }
+      return await serveStatic(req, u, send, res);
+    } catch (e) {
+      if (res.headersSent) return res.end();
+      if (e.status) return send({ error: e.message }, e.status); // 예상된 오류(검증 실패 등)
+      console.error(redact(e.message));
+      send({ error: "처리 오류입니다. 관리자 jobs 명령과 서버 로그를 확인하세요." }, 500);
+    }
+  };
+}
+
+async function main() {
+  const db = openDatabase(config.db);
+  const core = createCore(db);
+  const auth = createAuth(db);
+  const accessibility = createAccessibilityStore(db);
+  const accessibilityAPI = createAccessibilityAPI(config.accessibilityKey);
+  // 새 전시가 저장되면 그 장소의 배리어프리를 바로 판정해 둔다(24시간 갱신을 기다리지 않음).
+  const worker = createWorker(core, createCultureAPI(core), createAI(core), { onEventSaved: accessibility.forEvent });
+  const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility));
+  const naverAuto = require("../../admin/backend/naver-auto").createRunner(db);
+  server.requestTimeout = 30000;
+  server.headersTimeout = 10000;
+
+  // 만료된 로그인 세션 정리: 시작할 때 한 번, 이후 6시간마다
+  const cleanSessions = () => {
+    try {
+      auth.cleanup();
+      db.run("DELETE FROM mobile_sessions WHERE expires_at<=?", [new Date().toISOString()]);
+      db.run("DELETE FROM client_sessions WHERE expires_at<=?", [new Date().toISOString()]);
+    } catch (e) {
+      console.error("세션 정리 실패:", redact(e.message));
+    }
+  };
+  cleanSessions();
+  const sessionTimer = setInterval(cleanSessions, 6 * 60 * 60 * 1000).unref();
+
+  let stopAccessibility = null;
+  let closing = false;
+  async function shutdown() {
+    if (closing) return;
+    closing = true;
+    clearInterval(sessionTimer);
+    naverAuto.stop();
+    await stopAccessibility?.();
+    await worker.stop();
+    db.close();
+  }
+  server.on("error", async (e) => {
+    console.error(
+      e.code === "EADDRINUSE" ? `${config.port}번 포트가 사용 중입니다. 기존 서버를 종료하세요.` : redact(e.message),
+    );
+    await shutdown();
+    process.exitCode = 1;
+  });
+  const stop = () => {
+    console.log("종료 중");
+    server.close();
+    shutdown();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  server.listen(config.port, config.host, () => {
+    console.log(`귀뜸 http://localhost:${config.port}`);
+    worker.start();
+    if (config.accessibilityKey) stopAccessibility = startAccessibilityRefresh(db, accessibilityAPI, accessibility);
+  });
+}
+
+if (require.main === module)
+  main().catch((e) => {
+    console.error(redact(e.message));
+    process.exitCode = 1;
+  });
+
+module.exports = { handler, afterLogin };

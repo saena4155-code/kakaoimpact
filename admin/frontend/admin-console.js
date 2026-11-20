@@ -1,0 +1,575 @@
+"use strict";
+
+// ========================================
+// 1. 기본 설정
+// ========================================
+
+// HTML 요소 가져오기
+const $ = (id) => document.getElementById(id);
+
+// 현재 선택한 전시 ID
+let current = null;
+
+// 전시정보 필드 이름
+const names = {
+  title: "전시 제목",
+  description: "전시 소개 원문",
+  venue: "전시 장소",
+  address: "주소",
+  start: "시작일",
+  end: "종료일",
+  price: "가격",
+  image: "대표 이미지 URL",
+  poster: "포스터 URL",
+  thumbnail: "썸네일 URL",
+  url: "전시 홈페이지 URL",
+  placeUrl: "장소 홈페이지 URL",
+  genre: "분야",
+  region: "지역",
+};
+
+// ========================================
+// 2. 알림 메시지
+// ========================================
+
+function notice(message, error = false) {
+  const element = $("notice");
+
+  element.textContent = message;
+  element.hidden = !message;
+  element.classList.toggle("error", error);
+}
+
+// ========================================
+// 3. 관리자 API 요청
+// ========================================
+
+async function api(path, options = {}) {
+  const response = await fetch("/api/super-admin/" + path, {
+    credentials: "same-origin",
+    ...options,
+
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+
+      ...(options.headers || {}),
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw Error(data.error || "요청 실패");
+  }
+
+  return data;
+}
+
+// ========================================
+// 4. 관리자 로그인 상태 확인
+// ========================================
+
+async function refresh() {
+  try {
+    const me = await api("me");
+
+    $("login").hidden = me.authenticated;
+    $("panel").hidden = !me.authenticated;
+    $("logoutBtn").hidden = !me.authenticated;
+  } catch (error) {
+    notice(error.message);
+  }
+}
+
+// ========================================
+// 5. 관리자 로그인
+// ========================================
+
+$("loginBtn").onclick = async () => {
+  try {
+    await api("login", {
+      method: "POST",
+
+      body: JSON.stringify({
+        username: $("username").value,
+        password: $("password").value,
+      }),
+    });
+
+    // 로그인 성공 후 비밀번호 입력창 초기화
+    $("password").value = "";
+
+    await refresh();
+    await listEvents();
+  } catch (error) {
+    notice(error.message);
+  }
+};
+
+// ========================================
+// 6. 관리자 로그아웃
+// ========================================
+
+$("logoutBtn").onclick = async () => {
+  try {
+    await api("logout", {
+      method: "POST",
+      body: "{}",
+    });
+
+    current = null;
+
+    $("editor").hidden = true;
+
+    await refresh();
+
+    notice("로그아웃되었습니다.");
+  } catch (error) {
+    notice(error.message);
+  }
+};
+
+// ========================================
+// 7. 전시 목록 상태 관리
+// ========================================
+
+let page = 1;
+let total = 0;
+let query = "";
+
+// ========================================
+// 8. 이미지 URL 유효성 검사
+// ========================================
+
+function safeImage(src) {
+  try {
+    const url = new URL(src, location.href);
+
+    if (["http:", "https:"].includes(url.protocol)) {
+      return url.href;
+    }
+
+    return "";
+  } catch {
+    return "";
+  }
+}
+
+// ========================================
+// 9. 전시 목록 불러오기
+// ========================================
+
+async function listEvents() {
+  try {
+    const data = await api("events?q=" + encodeURIComponent(query) + "&page=" + page);
+
+    total = data.total;
+
+    // 기존 검색 결과 초기화
+    $("results").replaceChildren();
+
+    // 전체 검색 결과 수
+    $("resultCount").textContent = total + "건";
+
+    // 페이지 정보
+    $("pageInfo").textContent = page + " / " + Math.max(1, Math.ceil(total / data.pageSize));
+
+    // 이전 / 다음 버튼 활성화
+    $("prevBtn").disabled = page <= 1;
+    $("nextBtn").disabled = page * data.pageSize >= total;
+
+    // 전시 목록 생성
+    for (const item of data.items) {
+      const button = document.createElement("button");
+      button.className = "event-item";
+
+      // ----------------------------
+      // 전시 대표 이미지
+      // ----------------------------
+
+      const image = document.createElement("img");
+
+      image.className = "event-thumb";
+      image.alt = "";
+      image.loading = "lazy";
+
+      const imageUrl = safeImage(item.image);
+
+      const icon = document.createElement("span");
+      icon.className = "event-icon";
+      icon.textContent = "🖼️";
+
+      if (imageUrl) {
+        image.src = imageUrl;
+
+        image.onerror = () => {
+          image.replaceWith(document.createTextNode("🖼️"));
+        };
+
+        button.append(image);
+      } else {
+        button.append(icon);
+      }
+
+      // ----------------------------
+      // 전시 제목 및 ID
+      // ----------------------------
+
+      const copy = document.createElement("span");
+      copy.className = "event-copy";
+
+      const name = document.createElement("strong");
+      name.textContent = item.title;
+
+      const id = document.createElement("small");
+      id.textContent = item.id;
+
+      copy.append(name, id);
+      button.append(copy);
+
+      // ----------------------------
+      // 전시 선택
+      // ----------------------------
+
+      button.onclick = () => {
+        document.querySelectorAll(".event-item").forEach((element) => {
+          element.classList.remove("selected");
+        });
+
+        button.classList.add("selected");
+
+        openEvent(item.id);
+      };
+
+      $("results").append(button);
+    }
+
+    // 검색 결과가 없는 경우
+    if (!data.items.length) {
+      const empty = document.createElement("div");
+
+      empty.className = "empty";
+      empty.textContent = "표시할 전시가 없어요.";
+
+      $("results").append(empty);
+    }
+  } catch (error) {
+    notice(error.message, true);
+  }
+}
+
+// ========================================
+// 10. 전시 검색
+// ========================================
+
+$("searchBtn").onclick = () => {
+  query = $("search").value.trim();
+  page = 1;
+
+  listEvents();
+};
+
+// ========================================
+// 11. 전체 전시 보기
+// ========================================
+
+$("allBtn").onclick = () => {
+  $("search").value = "";
+
+  query = "";
+  page = 1;
+
+  listEvents();
+};
+
+// ========================================
+// 12. 페이지 이동
+// ========================================
+
+// 이전 페이지
+$("prevBtn").onclick = () => {
+  if (page > 1) {
+    page--;
+    listEvents();
+  }
+};
+
+// 다음 페이지
+$("nextBtn").onclick = () => {
+  if (page * 30 < total) {
+    page++;
+    listEvents();
+  }
+};
+
+// ========================================
+// 13. 전시정보 수정 화면 열기
+// ========================================
+
+async function openEvent(id) {
+  try {
+    const data = await api("event/" + encodeURIComponent(id));
+
+    current = id;
+    $("naverCandidates").replaceChildren();
+    $("officialUrl").value = "";
+    $("officialText").value = "";
+    $("officialConfirm").checked = false;
+    loadNaverStatus(id);
+
+    // 수정할 전시 제목
+    $("selected").textContent = "수정: " + (data.fields.title?.value || id);
+
+    // 기존 입력 필드 초기화
+    $("fields").replaceChildren();
+
+    // 전시정보 입력 필드 생성
+    for (const [key, label] of Object.entries(names)) {
+      const wrapper = document.createElement("div");
+      const fieldLabel = document.createElement("label");
+
+      fieldLabel.className = "field";
+
+      // 제목과 설명은 넓게 표시
+      if (key === "description" || key === "title") {
+        fieldLabel.classList.add("full");
+      }
+
+      fieldLabel.textContent = label;
+
+      // 설명은 textarea 사용
+      const input = key === "description" ? document.createElement("textarea") : document.createElement("input");
+
+      input.dataset.field = key;
+
+      input.value = String(data.fields[key]?.value || "");
+
+      fieldLabel.append(input);
+      wrapper.append(fieldLabel);
+
+      $("fields").append(wrapper);
+    }
+
+    // 사진 미리보기 갱신
+    updatePreview();
+
+    // 수정 화면 표시
+    $("editor").hidden = false;
+
+    notice("전시정보를 불러왔습니다.");
+
+    // 수정 화면으로 스크롤
+    $("editor").scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  } catch (error) {
+    notice(error.message);
+  }
+}
+
+// ========================================
+// 14. 전시 대표 사진 미리보기
+// ========================================
+
+function updatePreview() {
+  const fields = $("fields");
+
+  // 이미지 관련 필드에서 유효한 URL 찾기
+  const source = ["image", "poster", "thumbnail"]
+    .map((key) => {
+      return fields.querySelector('[data-field="' + key + '"]')?.value;
+    })
+    .find((value) => safeImage(value));
+
+  const image = $("previewImage");
+
+  image.hidden = !source;
+  $("previewEmpty").hidden = !!source;
+
+  if (source) {
+    image.src = safeImage(source);
+  } else {
+    image.removeAttribute("src");
+  }
+}
+
+// ========================================
+// 15. 이미지 URL 수정 시 미리보기 갱신
+// ========================================
+
+$("fields").addEventListener("input", (event) => {
+  const field = event.target.dataset.field;
+
+  if (["image", "poster", "thumbnail"].includes(field)) {
+    updatePreview();
+  }
+});
+
+// ========================================
+// 16. 전시정보 저장
+// ========================================
+
+$("saveBtn").onclick = async () => {
+  // 선택된 전시가 없으면 종료
+  if (!current) {
+    return;
+  }
+
+  // 저장 전 확인
+  if (!confirm("전시 기본정보를 수정하시겠습니까?")) {
+    return;
+  }
+
+  // 수정된 입력값 수집
+  const values = {};
+
+  for (const input of $("fields").querySelectorAll("[data-field]")) {
+    values[input.dataset.field] = input.value;
+  }
+
+  try {
+    await api("event/" + encodeURIComponent(current), {
+      method: "PUT",
+      body: JSON.stringify({ values }),
+    });
+
+    notice("저장되었습니다. 일반 전시 화면을 새로고침하여 확인하세요.");
+
+    // 목록 새로고침
+    await listEvents();
+  } catch (error) {
+    notice(error.message);
+  }
+};
+
+// ========================================
+// 17. 전시 수정 화면 닫기
+// ========================================
+
+$("cancelBtn").onclick = () => {
+  $("editor").hidden = true;
+  current = null;
+};
+
+// ========================================
+// 18. Enter 키 이벤트
+// ========================================
+
+// 검색창에서 Enter → 검색 실행
+$("search").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    $("searchBtn").click();
+  }
+});
+
+// 비밀번호 입력창에서 Enter → 로그인 실행
+$("password").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    $("loginBtn").click();
+  }
+});
+
+// ========================================
+// 19. 페이지 최초 실행
+// ========================================
+
+refresh().then(() => {
+  // 이미 로그인된 관리자라면 목록 불러오기
+  if (!$("panel").hidden) {
+    listEvents();
+  }
+});
+
+// 네이버 검색 후보와 사람이 검증한 공식 원문을 별도로 보관합니다.
+async function loadNaverStatus(id) {
+  try {
+    const [status, detail] = await Promise.all([api("naver/status"), api("naver/event/" + encodeURIComponent(id))]);
+    if (current !== id) return;
+    $("naverStatus").textContent =
+      `API ${status.configured ? "설정됨" : "미설정"} · 오늘 검색한 전시 ${status.used}/${status.limit}건 · 공식 원문 승인 ${status.approved}건` +
+      (detail.search
+        ? ` · 이 전시: ${detail.search.status}${detail.search.stale ? " (정보 변경됨)" : ""}`
+        : " · 이 전시: 미검색");
+    showCandidates(detail.search?.candidates || []);
+    if (detail.approved) {
+      $("officialUrl").value = detail.approved.source_url || "";
+      $("officialText").value = detail.approved.original || "";
+    }
+  } catch (e) {
+    notice(e.message, true);
+  }
+}
+function showCandidates(candidates) {
+  const container = $("naverCandidates");
+  container.replaceChildren();
+  if (!candidates.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "저장된 검색 후보가 없습니다.";
+    container.append(p);
+    return;
+  }
+  for (const candidate of candidates) {
+    const item = document.createElement("div");
+    item.className = "source-candidate";
+    const a = document.createElement("a");
+    a.href = candidate.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = candidate.title || candidate.url;
+    const p = document.createElement("p");
+    p.textContent = candidate.snippet || "";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn secondary";
+    b.textContent = "출처 URL 선택";
+    b.onclick = () => {
+      $("officialUrl").value = candidate.url;
+      $("officialConfirm").checked = false;
+    };
+    item.append(a, p, b);
+    container.append(item);
+  }
+}
+async function runNaver(force) {
+  if (!current) return;
+  const id = current,
+    btn = $(force ? "naverRefreshBtn" : "naverSearchBtn");
+  if (force && !confirm("네이버 API를 다시 호출합니다. 계속할까요?")) return;
+  btn.disabled = true;
+  try {
+    const result = await api("naver/search/" + encodeURIComponent(id), {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    });
+    if (current !== id) return;
+    showCandidates(result.candidates);
+    notice(result.cached ? "저장된 검색 결과를 불러왔습니다." : "검색 결과를 DB에 저장했습니다.");
+    await loadNaverStatus(id);
+  } catch (e) {
+    notice(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("naverSearchBtn").onclick = () => runNaver(false);
+$("naverRefreshBtn").onclick = () => runNaver(true);
+$("officialApproveBtn").onclick = async () => {
+  if (!current) return;
+  if (!$("officialConfirm").checked) {
+    notice("공식 출처를 직접 확인한 뒤 체크해 주세요.", true);
+    return;
+  }
+  if (!confirm("확인한 공식 소개 원문을 Gemini 입력 자료로 승인하시겠습니까?")) return;
+  try {
+    await api("naver/approve/" + encodeURIComponent(current), {
+      method: "POST",
+      body: JSON.stringify({ url: $("officialUrl").value, original: $("officialText").value, confirmed: true }),
+    });
+    notice("공식 원문을 승인·저장했습니다.");
+    await loadNaverStatus(current);
+  } catch (e) {
+    notice(e.message, true);
+  }
+};

@@ -1,0 +1,163 @@
+const http = require("node:http");
+const https = require("node:https");
+const dns = require("node:dns").promises;
+const net = require("node:net");
+const ipaddr = require("ipaddr.js");
+const cheerio = require("cheerio");
+const normalize = (v) =>
+  String(v || "")
+    .replace(/\s+/g, " ")
+    .trim();
+function isPublic(ip) {
+  try {
+    return ipaddr.process(ip).range() === "unicast";
+  } catch {
+    return false;
+  }
+}
+function urlcheck(raw) {
+  let u;
+  try {
+    u = new URL(String(raw));
+  } catch {
+    throw Error("UNSAFE_URL");
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.port)
+    throw Error("UNSAFE_URL_OR_PORT");
+  if (host === "localhost" || (!host.includes(".") && !net.isIP(host)) || (net.isIP(host) && !isPublic(host)))
+    throw Error("UNSAFE_HOST");
+  u.hash = "";
+  return u.href;
+}
+async function publicAddresses(host) {
+  const entries = await dns.lookup(host, { all: true, verbatim: true });
+  if (!entries.length || entries.some((e) => !isPublic(e.address))) throw Error("PRIVATE_DNS");
+  return entries;
+}
+// Pin the connection to the addresses just validated. Keep TLS verification and
+// the original hostname/SNI; revalidate every redirect before connecting again.
+async function request(raw, { hosts, method = "GET", body, headers = {}, limit = 2000000, timeout = 25000 } = {}) {
+  let url = urlcheck(raw);
+  const redirects = [];
+  for (let hop = 0; hop < 6; hop++) {
+    const u = new URL(url),
+      host = u.hostname;
+    if (hosts && !hosts.includes(host)) throw Error("HOST_NOT_APPROVED");
+    const entries = await publicAddresses(host);
+    const result = await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (err, result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        err ? reject(err) : resolve(result);
+      };
+      const lookup = (hostname, options, cb) => {
+        if (typeof options === "function") {
+          cb = options;
+          options = {};
+        }
+        const list = options?.family ? entries.filter((e) => e.family === options.family) : entries;
+        if (!list.length) return cb(Error("DNS_FAMILY"));
+        if (options?.all) cb(null, list);
+        else cb(null, list[0].address, list[0].family);
+      };
+      const r = (u.protocol === "https:" ? https : http).request(
+        u,
+        {
+          method,
+          lookup,
+          agent: false,
+          headers: {
+            "User-Agent": "Gwittum/2.0 (+exhibition source verification)",
+            "Accept-Encoding": "identity",
+            ...headers,
+          },
+        },
+        (res) => {
+          if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
+            res.resume();
+            return finish(null, { redirect: res.headers.location });
+          }
+          if (res.statusCode !== 200) {
+            res.resume();
+            return finish(Error("HTTP_" + res.statusCode));
+          }
+          if (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity") {
+            res.resume();
+            return finish(Error("UNEXPECTED_COMPRESSION"));
+          }
+          const chunks = [];
+          let size = 0;
+          res.on("data", (c) => {
+            size += c.length;
+            if (size > limit) {
+              finish(Error("TOO_LARGE"));
+              res.destroy();
+              r.destroy();
+            } else chunks.push(c);
+          });
+          res.on("end", () =>
+            finish(null, {
+              raw: Buffer.concat(chunks),
+              type: res.headers["content-type"] || "",
+            }),
+          );
+          res.on("error", (e) => finish(e));
+        },
+      );
+      const timer = setTimeout(() => {
+        finish(Error("NETWORK_TIMEOUT"));
+        r.destroy();
+      }, timeout);
+      r.on("error", (e) => finish(e));
+      if (body) r.write(body);
+      r.end();
+    });
+    if (Object.hasOwn(result, "redirect")) {
+      if (method !== "GET") throw Error("POST_REDIRECT_BLOCKED");
+      if (!result.redirect) throw Error("NO_REDIRECT_LOCATION");
+      redirects.push(url);
+      url = urlcheck(new URL(result.redirect, url).href);
+      continue;
+    }
+    return { ...result, url, redirects };
+  }
+  throw Error("REDIRECT_LIMIT");
+}
+function plain(html) {
+  const $ = cheerio.load(String(html || ""));
+  $("script,style,noscript,template").remove();
+  return normalize($.root().text());
+}
+async function document(url, hosts) {
+  const r = await request(url, { hosts });
+  if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
+  const charset = r.type.match(/charset=["']?([^;\s"']+)/i)?.[1] || "utf-8";
+  const html = new TextDecoder(charset).decode(r.raw),
+    $ = cheerio.load(html);
+  $("script,style,noscript,template").remove();
+  const text = normalize($.root().text());
+  if (text.length < 60 || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
+    throw Error("BLOCKED_OR_EMPTY");
+  const links = [];
+  $("a[href]").each((_, a) => {
+    try {
+      links.push(urlcheck(new URL($(a).attr("href"), r.url).href));
+    } catch {}
+  });
+  return {
+    url: r.url,
+    redirects: r.redirects,
+    text,
+    links: [...new Set(links)],
+  };
+}
+module.exports = {
+  request,
+  urlcheck,
+  document,
+  plain,
+  normalize,
+};

@@ -1,0 +1,328 @@
+"use strict";
+// /ut 화면(지원자·참여자) API.
+//   /api/worker/photos/:eventId          지원자 대표 사진 1장 (예전 방식)
+//   /api/worker/photo-gallery/:eventId   지원자 사진 여러 장 + 원래 전시 사진 포함 여부
+//   /api/worker/explanations/:eventId    지원자별 쉬운 설명
+//   /api/worker/accessibility-*          배리어프리 연결 점검
+//   /api/ut/*                            투표 열기·참여·결과
+const crypto = require("node:crypto");
+const { config } = require("./config");
+const { httpError, readJson, pathTail, nowIso } = require("./http");
+
+const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
+const GALLERY_MAX = 10;
+const validPhoto = (p) => typeof p === "string" && PHOTO_RE.test(p) && p.length <= PHOTO_MAX;
+
+function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI }) {
+  const requireWorker = (req, msg) => mobile.requireUser(req, "worker", msg);
+  const requireEvent = (id) => {
+    if (!events.exists(id)) throw httpError(404, "전시를 찾을 수 없어요.");
+    return id;
+  };
+  const sessionState = (row) => (play.sessionOpen(row) ? "open" : "closed");
+  const sessionJson = (r) => ({
+    id: r.id,
+    code: r.code,
+    eventIds: JSON.parse(r.event_ids),
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    closedAt: r.closed_at,
+    status: sessionState(r),
+  });
+
+  // ── 사진 ────────────────────────────────────────────────────────────────
+  const workerGallery = (workerId, eventId) => {
+    const images = db
+      .all("SELECT image_data FROM gw_worker_photo_gallery WHERE worker_id=? AND event_id=? ORDER BY position", [
+        workerId,
+        eventId,
+      ])
+      .map((x) => x.image_data);
+    if (images.length) return images;
+    const old = db.get("SELECT image_data FROM gw_worker_photos WHERE worker_id=? AND event_id=?", [workerId, eventId]);
+    return old?.image_data ? [old.image_data] : [];
+  };
+
+  async function photoGallery(req, eventId) {
+    const user = requireWorker(req, "지원자만 사진을 추가할 수 있어요.");
+    requireEvent(eventId);
+    if (req.method === "GET") {
+      const images = workerGallery(user.id, eventId);
+      const setting = db.get("SELECT include_original FROM gw_worker_photo_settings WHERE worker_id=? AND event_id=?", [
+        user.id,
+        eventId,
+      ]);
+      return { images, includeOriginal: !images.length || setting?.include_original !== 0 };
+    }
+    if (req.method !== "POST") throw httpError(405, "허용되지 않는 요청이에요.");
+    const input = await readJson(req, 16000000, "사진 용량이 너무 커요.");
+    if (!Array.isArray(input.images) || input.images.length > GALLERY_MAX)
+      throw httpError(400, "한 번에 최대 10장의 사진을 선택해 주세요.");
+    if (!input.images.every(validPhoto)) throw httpError(400, "JPG, PNG, WEBP 사진만 등록할 수 있어요.");
+    const images = [...workerGallery(user.id, eventId), ...input.images];
+    if (images.length > GALLERY_MAX) throw httpError(400, "전시당 사진은 최대 10장까지 저장할 수 있어요.");
+    const includeOriginal = images.length === 0 || input.includeOriginal !== false;
+    db.tx(() => {
+      db.run("DELETE FROM gw_worker_photo_gallery WHERE worker_id=? AND event_id=?", [user.id, eventId]);
+      images.forEach((photo, i) =>
+        db.run("INSERT INTO gw_worker_photo_gallery(worker_id,event_id,position,image_data) VALUES(?,?,?,?)", [
+          user.id,
+          eventId,
+          i,
+          photo,
+        ]),
+      );
+      if (images.length) upsertWorkerPhoto(user.id, eventId, images[0]);
+      db.run(
+        "INSERT INTO gw_worker_photo_settings(worker_id,event_id,include_original) VALUES(?,?,?) ON CONFLICT(worker_id,event_id) DO UPDATE SET include_original=excluded.include_original",
+        [user.id, eventId, includeOriginal ? 1 : 0],
+      );
+    });
+    return { ok: true, count: images.length };
+  }
+
+  const upsertWorkerPhoto = (workerId, eventId, photo) =>
+    db.run(
+      "INSERT INTO gw_worker_photos(worker_id,event_id,image_data,updated_at) VALUES(?,?,?,?) ON CONFLICT(worker_id,event_id) DO UPDATE SET image_data=excluded.image_data,updated_at=excluded.updated_at",
+      [workerId, eventId, photo, nowIso()],
+    );
+
+  async function singlePhoto(req, eventId) {
+    const user = requireWorker(req, "지원자만 사진을 추가할 수 있어요.");
+    requireEvent(eventId);
+    const read = () =>
+      db.get("SELECT image_data FROM gw_worker_photos WHERE worker_id=? AND event_id=?", [user.id, eventId])
+        ?.image_data || "";
+    if (req.method === "GET") {
+      const image = read();
+      return { image, saved: !!image };
+    }
+    if (req.method !== "POST") throw httpError(405, "허용되지 않는 요청이에요.");
+    const input = await readJson(req, 1500000, "사진 크기가 너무 커요.");
+    const photo = String(input.image || "");
+    if (!validPhoto(photo)) throw httpError(400, "JPG, PNG 또는 WEBP 사진(약 900KB 이하)을 선택해 주세요.");
+    upsertWorkerPhoto(user.id, eventId, photo);
+    if (read() !== photo) throw httpError(500, "사진을 DB에 저장하지 못했습니다.");
+    return { ok: true, saved: true, eventId };
+  }
+
+  // ── 쉬운 설명(지원자별) ──────────────────────────────────────────────────
+  async function explanation(req, eventId, sameOrigin) {
+    const user = requireWorker(req, "지원자만 설명을 편집할 수 있어요.");
+    if (!events.exists(eventId)) throw httpError(404, "전시를 찾지 못했어요.");
+    if (req.method === "GET") {
+      const row = db.get("SELECT explanation,updated_at FROM gw_worker_explanations WHERE event_id=? AND worker_id=?", [
+        eventId,
+        user.id,
+      ]);
+      return { text: row?.explanation || "", updatedAt: row?.updated_at || null };
+    }
+    if (req.method !== "POST") throw httpError(405, "지원하지 않는 요청입니다.");
+    if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+    const data = await readJson(req, 10000, "설명이 너무 길어요.");
+    if (typeof data.text !== "string" || data.text.length > 4000)
+      throw httpError(400, "설명은 4000자 이내로 작성해 주세요.");
+    const text = data.text.trim();
+    db.run(
+      "INSERT INTO gw_worker_explanations(event_id,worker_id,explanation,updated_at) VALUES(?,?,?,?) ON CONFLICT(event_id,worker_id) DO UPDATE SET explanation=excluded.explanation,updated_at=excluded.updated_at",
+      [eventId, user.id, text, nowIso()],
+    );
+    return { ok: true, text };
+  }
+
+  // ── 투표(/api/ut) ────────────────────────────────────────────────────────
+  function newCode() {
+    for (let i = 0; i < 10; i++) {
+      const c = crypto.randomBytes(4).toString("hex").slice(0, 6).toUpperCase();
+      if (!db.get("SELECT id FROM ut_sessions WHERE code=?", [c])) return c;
+    }
+    throw httpError(503, "코드 생성에 실패했어요. 다시 시도해 주세요.");
+  }
+
+  async function createSession(req, user) {
+    if (user.role !== "worker") throw httpError(403, "지원자만 후보를 등록할 수 있어요.");
+    const input = await readJson(req, 4096);
+    const ids = input.eventIds;
+    const minutes = Number(input.durationMinutes);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 43200)
+      throw httpError(400, "투표 시간은 5분부터 30일까지 설정할 수 있어요.");
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 2 ||
+      ids.length > 10 ||
+      new Set(ids).size !== ids.length ||
+      ids.some((x) => typeof x !== "string" || x.length > 200)
+    )
+      throw httpError(400, "전시는 2~10개 선택해 주세요.");
+    for (const id of ids) if (!events.exists(id)) throw httpError(400, "목록에 없는 전시가 포함되어 있어요.");
+    cards.requireExplanations(user.id, ids);
+    const id = crypto.randomUUID();
+    const code = newCode();
+    const createdAt = nowIso();
+    const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
+    db.tx(() => {
+      db.run("INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at) VALUES(?,?,?,?,?,?)", [
+        id,
+        code,
+        user.id,
+        JSON.stringify(ids),
+        createdAt,
+        expiresAt,
+      ]);
+      cards.snapshot(user.id, id, ids);
+      play.createFirstRound(id, ids, user.id, createdAt);
+    });
+    return { id, code, eventIds: ids, expiresAt, status: "open" };
+  }
+
+  // 참여자 계정으로 코드 입력. 응답은 /play 화면(스티커·일괄 확정)으로 이어진다.
+  async function join(req, user) {
+    if (user.role !== "participant") throw httpError(403, "참여자 계정으로 접속해 주세요.");
+    const input = await readJson(req, 1024);
+    const code = String(input.code || "")
+      .trim()
+      .toUpperCase();
+    const row = db.get("SELECT * FROM ut_sessions WHERE code=?", [code]);
+    if (!row) throw httpError(404, "참여 코드를 확인해 주세요.");
+    if (!play.sessionOpen(row)) throw httpError(410, "종료된 투표예요. 참여코드와 초대 링크가 만료되었어요.");
+    const round = play.latestRound(row);
+    db.tx(() => play.invite(row.id, play.clientForUser(row.worker_id, user).id));
+    return {
+      id: row.id,
+      code: row.code,
+      events: round.eventIds.map((id) => cards.legacyCard(row.id, id)),
+      votes: db.all("SELECT event_id,vote FROM ut_votes WHERE session_id=? AND participant_id=?", [row.id, user.id]),
+      play: { roundId: round.id, url: "/play#round=" + round.id },
+    };
+  }
+
+  // 예전 즉시 저장 방식(Expo 앱 호환용). 새 화면은 /api/play/rounds/:id/confirm을 쓴다.
+  async function legacyVote(req, user) {
+    if (user.role !== "participant") throw httpError(403, "참여자 계정으로 선택해 주세요.");
+    const input = await readJson(req, 1024);
+    const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [String(input.sessionId || "")]);
+    if (!row || !play.latestRound(row).eventIds.includes(input.eventId))
+      throw httpError(404, "전시 또는 세션을 찾지 못했어요.");
+    if (!play.sessionOpen(row)) throw httpError(410, "투표 시간이 종료되어 더 이상 선택할 수 없어요.");
+    if (!["like", "dislike", "unsure"].includes(input.vote)) throw httpError(400, "선택을 확인해 주세요.");
+    db.run(
+      "INSERT INTO ut_votes(session_id,participant_id,event_id,vote,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(session_id,participant_id,event_id) DO UPDATE SET vote=excluded.vote,updated_at=excluded.updated_at",
+      [row.id, user.id, input.eventId, input.vote, nowIso()],
+    );
+    return { ok: true };
+  }
+
+  function results(user, sessionId) {
+    const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [sessionId]);
+    if (!row || row.worker_id !== user.id) throw httpError(403, "해당 세션을 조회할 수 없어요.");
+    const round = play.latestRound(row);
+    const legacy = db
+      .all(
+        "SELECT v.event_id,v.vote,v.updated_at,u.nickname FROM ut_votes v JOIN mobile_users u ON u.id=v.participant_id WHERE v.session_id=? ORDER BY v.updated_at",
+        [row.id],
+      )
+      .filter((v) => round.eventIds.includes(v.event_id));
+    return {
+      id: row.id,
+      code: row.code,
+      eventIds: round.eventIds,
+      roundNo: round.round_no,
+      events: round.eventIds.map((id) => cards.thumb(row.id, id)),
+      votes: [...legacy, ...play.latestVotesForResults(row)],
+      status: sessionState(row),
+      expiresAt: row.expires_at,
+      closedAt: row.closed_at,
+    };
+  }
+
+  async function ut(req, action) {
+    const user = mobile.requireUser(req);
+    if (action === "sessions" && req.method === "GET") {
+      const rows =
+        user.role === "worker"
+          ? db.all("SELECT * FROM ut_sessions WHERE worker_id=? ORDER BY created_at DESC LIMIT 30", [user.id])
+          : db.all(
+              `SELECT s.* FROM ut_sessions s WHERE EXISTS(SELECT 1 FROM ut_votes v WHERE v.session_id=s.id AND v.participant_id=?)
+               OR EXISTS(SELECT 1 FROM play_invites i JOIN clients c ON c.id=i.client_id WHERE i.session_id=s.id AND c.user_id=?)
+               ORDER BY s.created_at DESC LIMIT 30`,
+              [user.id, user.id],
+            );
+      return [200, { items: rows.map(sessionJson) }];
+    }
+    if (action === "sessions" && req.method === "POST") return [201, await createSession(req, user)];
+    if (action === "join" && req.method === "POST") return [200, await join(req, user)];
+    if (action === "vote" && req.method === "POST") return [200, await legacyVote(req, user)];
+    const close = /^sessions\/([0-9a-f-]{36})\/close$/.exec(action);
+    if (close && req.method === "POST") {
+      if (user.role !== "worker") throw httpError(403, "지원자만 투표를 종료할 수 있어요.");
+      const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [close[1]]);
+      if (!row || row.worker_id !== user.id) throw httpError(404, "투표를 찾을 수 없어요.");
+      if (!row.closed_at) db.run("UPDATE ut_sessions SET closed_at=? WHERE id=?", [nowIso(), row.id]);
+      return [200, { ok: true, status: "closed" }];
+    }
+    const result = /^results\/([0-9a-f-]{36})$/.exec(action);
+    if (result && req.method === "GET") return [200, results(user, result[1])];
+    throw httpError(404, "NOT_FOUND");
+  }
+
+  // ── 배리어프리 점검(지원자) ──────────────────────────────────────────────
+  async function accessibilityCheck(req, u, sameOrigin) {
+    requireWorker(req, "지원자만 확인할 수 있어요.");
+    if (u.pathname.endsWith("-check") && req.method === "GET") {
+      const id = u.searchParams.get("eventId");
+      const event = id ? events.detail(id) : null;
+      const external = accessibilityAPI.diagnostics();
+      return [
+        200,
+        {
+          configured: external.configured,
+          externalStatus: external.status,
+          lastChecked: external.lastChecked,
+          lastError: external.lastError,
+          stored: accessibility.stats(),
+          event: event
+            ? {
+                id: event.id,
+                venue: event.fields.venue?.value || "",
+                address: event.fields.address?.value || "",
+                matching: accessibility.forFields(event.fields),
+              }
+            : null,
+        },
+      ];
+    }
+    if (u.pathname.endsWith("-test") && req.method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      if (!config.accessibilityKey) return [503, { ok: false, error: "배리어프리 API 키가 설정되지 않았어요." }];
+      try {
+        const probe = await accessibilityAPI.probe();
+        return [200, { ok: true, ...probe, stored: accessibility.stats() }];
+      } catch (e) {
+        accessibilityAPI.recordError(e);
+        return [502, { ok: false, error: String(e.message || e).slice(0, 150) }];
+      }
+    }
+    throw httpError(405, "METHOD_NOT_ALLOWED");
+  }
+
+  // 처리했으면 true. ctx.sameOrigin은 Host가 PUBLIC_ORIGINS에 있을 때만 참이다.
+  async function route({ req, u, send, sameOrigin }) {
+    const p = u.pathname;
+    const reply = ([status, data]) => (send(data, status), true);
+    if (p.startsWith("/api/worker/photo-gallery/"))
+      return (send(await photoGallery(req, pathTail(p, "/api/worker/photo-gallery/"))), true);
+    if (p.startsWith("/api/worker/photos/"))
+      return (send(await singlePhoto(req, pathTail(p, "/api/worker/photos/"))), true);
+    if (p.startsWith("/api/worker/explanations/"))
+      return (send(await explanation(req, pathTail(p, "/api/worker/explanations/"), sameOrigin)), true);
+    if (p === "/api/worker/accessibility-check" || p === "/api/worker/accessibility-test")
+      return reply(await accessibilityCheck(req, u, sameOrigin));
+    if (p.startsWith("/api/ut/")) return reply(await ut(req, p.slice("/api/ut/".length)));
+    return false;
+  }
+
+  return { route };
+}
+
+module.exports = { createUtRoutes };

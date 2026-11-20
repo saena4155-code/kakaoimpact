@@ -1,0 +1,13 @@
+{
+  "name": "귀뜸 — 문화예술을 함께 고르는 앱",
+  "short_name": "귀뜸",
+  "start_url": "/ut",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f9f8f1",
+  "theme_color": "#47794b",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

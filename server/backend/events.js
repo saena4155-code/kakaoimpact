@@ -1,0 +1,129 @@
+"use strict";
+// 전시 조회(목록·상세·상태). DB만 읽고 외부 API를 기다리지 않는다.
+const { config } = require("./config");
+const { loads, validDate } = require("./core");
+const { regionKey } = require("./regions");
+const { rankEvents } = require("./recommend");
+const { httpError, todayKST } = require("./http");
+
+const APP_VERSION = require("../package.json").version;
+const PAGE_SIZE = 24;
+const ALLOWED_GENRES = ["전시", "행사/축제", "교육/체험", "연극", "음악/콘서트"];
+const GENRE_PRIORITY = Object.fromEntries(ALLOWED_GENRES.map((g, i) => [g, i]));
+
+function createEvents(db, accessibility) {
+  const publicEvent = (r, full = false) => {
+    const fields = loads(r.fields, {});
+    if (!full) delete fields.description;
+    return {
+      id: r.id,
+      fields,
+      firstSeen: r.created,
+      lastSeen: r.last_seen,
+      apiCheckedAt: r.api_checked,
+      officialCheckedAt: r.official_checked,
+    };
+  };
+
+  const exists = (id) => !!db.get("SELECT 1 AS x FROM events WHERE id=?", [id]);
+
+  // GET /api/events: 검색·필터 → 정렬 → 추천 순위 → 24건 페이지
+  function list(q) {
+    const keyword = (q.get("q") || "").trim().toLowerCase();
+    const region = q.get("region") || "";
+    const visit = q.get("date") || "";
+    const sort = q.get("sort") || "";
+    const ids = q.has("ids") ? new Set(q.get("ids").split(",")) : null;
+    const page = Math.max(1, parseInt(q.get("page") || "1") || 1);
+    if (keyword.length > 100 || (visit && !validDate(visit))) throw httpError(400, "검색어 또는 날짜를 확인하세요.");
+    const date = visit || (q.get("ongoing") === "1" ? todayKST() : "");
+    const tags = new Map(db.all("SELECT event_id,tags FROM features").map((f) => [f.event_id, loads(f.tags, [])]));
+
+    const regions = new Set();
+    const items = [];
+    for (const row of db.all("SELECT * FROM events ORDER BY created DESC")) {
+      const e = publicEvent(row);
+      const v = (k) => e.fields[k]?.value || "";
+      if (!(v("genre") in GENRE_PRIORITY)) continue;
+      const eventRegion = regionKey(v("region"));
+      regions.add(eventRegion);
+      e.fields.region = { ...e.fields.region, value: eventRegion };
+      if (ids && !ids.has(e.id)) continue;
+      if (keyword && !["title", "venue", "region", "address"].map(v).join(" ").toLowerCase().includes(keyword))
+        continue;
+      if (region && regionKey(region) !== eventRegion) continue;
+      if (date && !(v("start") && v("end") && v("start") <= date && date <= v("end"))) continue;
+      if (tags.has(e.id)) e.features = tags.get(e.id);
+      items.push(e);
+    }
+    const value = (e, k, fallback) => e.fields[k]?.value || fallback;
+    if (sort === "ending") items.sort((a, b) => value(a, "end", "9999").localeCompare(value(b, "end", "9999")));
+    if (sort === "new") items.sort((a, b) => value(b, "start", "").localeCompare(value(a, "start", "")));
+
+    const interests = (q.get("interests") || "").split(",").filter(Boolean);
+    const ranked = rankEvents(items, interests, sort);
+    if (!sort)
+      ranked.sort(
+        (a, b) => (GENRE_PRIORITY[a.fields.genre?.value] ?? 99) - (GENRE_PRIORITY[b.fields.genre?.value] ?? 99),
+      );
+    const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    for (const item of paged) item.accessibility = accessibility.forFields(item.fields);
+    return { items: paged, total: items.length, page, regions: [...regions].filter(Boolean).sort() };
+  }
+
+  // GET /api/events/:id
+  function detail(id) {
+    const row = db.get("SELECT * FROM events WHERE id=?", [id]);
+    if (!row) throw httpError(404, "전시를 찾지 못했습니다.");
+    const out = publicEvent(row, true);
+    const inst = db.get("SELECT i.* FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?", [
+      id,
+    ]);
+    out.institution = inst
+      ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated }
+      : null;
+    out.accessibility = accessibility.forFields(out.fields);
+    out.history = db.all(
+      "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",
+      [id],
+    );
+    out.pendingChanges = db.get("SELECT count(*) AS n FROM reviews WHERE target=? AND status='pending'", [id]).n;
+    out.jobs = db.all(
+      "SELECT kind,status,attempts,updated FROM jobs WHERE json_extract(payload,'$.event')=? ORDER BY id DESC LIMIT 5",
+      [id],
+    );
+    return out;
+  }
+
+  // 카드·결과 화면에서 쓰는 가벼운 조회(관련 이력·작업은 읽지 않는다)
+  function brief(id) {
+    const row = db.get("SELECT * FROM events WHERE id=?", [id]);
+    if (!row) return { id, fields: {} };
+    return publicEvent(row, true);
+  }
+
+  function status(accessibilityAPI) {
+    return {
+      version: APP_VERSION,
+      recommender: "recommend-2",
+      apiConfigured: !!config.apiKey,
+      aiConfigured: !!config.aiKey,
+      accessibility: { ...accessibilityAPI.diagnostics(), ...accessibility.stats() },
+      jobs: Object.fromEntries(
+        db.all("SELECT status,count(*) AS n FROM jobs GROUP BY status").map((r) => [r.status, r.n]),
+      ),
+      pendingReviews: db.get("SELECT count(*) AS n FROM reviews WHERE status='pending'").n,
+      lastCompleteSync: db.get("SELECT value FROM meta WHERE key='last_sync_complete'")?.value || null,
+      contentPolicy: {
+        allowed: ["D000", "F000", "G000", "A000", "B000"],
+        defaultPriority: ["D000", "F000", "G000", "A000", "B000"],
+      },
+      apiCheckGuide:
+        "apiConfigured는 키 설정 여부이며 실시간 API 연결 성공 여부가 아닙니다. jobs 및 lastCompleteSync를 함께 확인하세요.",
+    };
+  }
+
+  return { list, detail, brief, exists, status, publicEvent };
+}
+
+module.exports = { createEvents, PAGE_SIZE };

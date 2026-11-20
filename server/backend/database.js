@@ -1,0 +1,77 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+// schema.sql의 CREATE TABLE IF NOT EXISTS는 예전 테이블에 컬럼을 더하지 못한다. 빠진 컬럼만 추가한다.
+const ADDED_COLUMNS = [
+  ["ut_sessions", "expires_at", "TEXT"],
+  ["ut_sessions", "closed_at", "TEXT"],
+  ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
+];
+function migrate(db) {
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const cols = db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((c) => c.name);
+    if (cols.length && !cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+  // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
+  db.exec("DROP INDEX IF EXISTS play_responses_once");
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",
+  );
+}
+const bindable = (params = []) => params.map((p) => (p === undefined ? null : typeof p === "boolean" ? Number(p) : p));
+function openDatabase(filename) {
+  if (filename !== ":memory:") fs.mkdirSync(path.dirname(filename), { recursive: true });
+  const db = new DatabaseSync(filename);
+  db.exec(
+    "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
+  );
+  db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
+  migrate(db);
+  const cache = new Map();
+  function prepare(sql) {
+    let stmt = cache.get(sql);
+    if (!stmt) {
+      stmt = db.prepare(sql);
+      if (cache.size > 500) cache.clear();
+      cache.set(sql, stmt);
+    }
+    return stmt;
+  }
+  let txDepth = 0;
+  let closed = false;
+  return {
+    all: (sql, params) => prepare(sql).all(...bindable(params)),
+    get: (sql, params) => prepare(sql).get(...bindable(params)),
+    run: (sql, params) => prepare(sql).run(...bindable(params)),
+    tx(fn) {
+      const depth = txDepth++;
+      const savepoint = `gw_tx_${depth}`;
+      db.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+      try {
+        const result = fn();
+        if (result?.then) throw Error("Transaction callback must be synchronous");
+        db.exec(depth === 0 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`);
+        return result;
+      } catch (error) {
+        db.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
+        throw error;
+      } finally {
+        txDepth--;
+      }
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      try {
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch {}
+      db.close();
+    },
+    raw: db,
+  };
+}
+module.exports = { openDatabase };

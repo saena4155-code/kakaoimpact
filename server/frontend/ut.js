@@ -1,0 +1,939 @@
+"use strict";
+const $ = (s) => document.querySelector(s),
+  app = $("#app");
+const INVITE_CODE = (new URLSearchParams(location.search).get("join") || "").trim().toUpperCase();
+const validInviteCode = (code) => /^[A-F0-9]{6}$/.test(code);
+const S = {
+  page: "login",
+  role: "participant",
+  token: sessionStorage.getItem("gw_token") || "",
+  user: null,
+  events: [],
+  total: 0,
+  pageNum: 1,
+  q: "",
+  region: "",
+  selected: [],
+  details: {},
+  current: null,
+  tab: "basic",
+  session: null,
+  results: null,
+  resultMode: "exhibition",
+  sessionFilter: "open",
+  error: "",
+  easyText: "",
+  easyLoading: false,
+  easyError: "",
+  easyConfirm: false,
+  workerText: "",
+  photoSaving: false,
+  photoMessage: "",
+  photoGallery: {},
+  includeOriginal: {},
+  durationMinutes: 1440,
+  inviteOpen: false,
+  creating: false,
+  explanationStatus: {},
+  statusLoading: false,
+  returnToChoose: false,
+  pendingInvite: validInviteCode(INVITE_CODE) ? INVITE_CODE : "",
+};
+const inviteUrl = (code) => new URL("/ut.html?join=" + encodeURIComponent(code), location.origin).href;
+const invitePanel = (code) =>
+  `<section class="panel center invite-panel"><h3>🎟️ 투표 초대가 준비됐어요!</h3><p class="sub">참여코드나 링크를 당사자에게 전달해 주세요.</p><div class="code">${h(code)}</div><div class="invite-link">${h(inviteUrl(code))}</div><div class="invite-actions"><button class="btn" data-action="share-invite" data-code="${h(code)}">🔗 링크 공유하기</button><button class="btn outline" data-action="copy-invite" data-code="${h(code)}">링크 복사</button><button class="btn outline" data-action="copy-code" data-code="${h(code)}">참여코드 복사</button></div><p class="sub">링크를 받은 참여자는 로그인 후 해당 투표로 이동해요.</p></section>`;
+const h = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+const val = (e, k) => e?.fields?.[k]?.value || "";
+const img = (e) =>
+  ["image", "poster", "thumbnail", "imageUrl", "img", "photo"]
+    .map((k) => val(e, k))
+    .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(v)) || "";
+const poster = (e, cls = "poster") =>
+  img(e)
+    ? `<img class="${cls}" src="${h(img(e))}" alt="전시 사진" loading="lazy">`
+    : `<div class="${cls} gw-poster-empty">🖼️</div>`;
+const safeHttpUrl = (value) => {
+  try {
+    const u = new URL(String(value || ""));
+    return ["https:", "http:"].includes(u.protocol) ? u.href : "";
+  } catch {
+    return "";
+  }
+};
+function eventLinks(e) {
+  const venue = val(e, "venue"),
+    address = val(e, "address");
+  const query = address || venue;
+  const eventUrl = safeHttpUrl(val(e, "eventUrl"));
+  const official = e.institution?.status === "approved" ? safeHttpUrl(e.institution.official_url) : "";
+  const placeUrl = safeHttpUrl(val(e, "placeUrl"));
+  const links = [];
+  if (eventUrl)
+    links.push(
+      `<a class="event-link" href="${h(eventUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 공식 안내 ↗</a>`,
+    );
+  if (official && official !== eventUrl)
+    links.push(
+      `<a class="event-link" href="${h(official)}" target="_blank" rel="noopener noreferrer">🏛️ 기관 공식 홈페이지 ↗</a>`,
+    );
+  if (!official && !eventUrl && placeUrl)
+    links.push(
+      `<a class="event-link" href="${h(placeUrl)}" target="_blank" rel="noopener noreferrer">🔗 장소 안내 ↗</a>`,
+    );
+  if (!official && !eventUrl && !placeUrl && venue)
+    links.push(
+      `<a class="event-link" href="https://search.naver.com/search.naver?query=${encodeURIComponent(venue + " 공식 홈페이지")}" target="_blank" rel="noopener noreferrer">🔎 공식 홈페이지 검색 ↗</a>`,
+    );
+  if (query)
+    links.push(
+      `<a class="event-link" href="https://map.naver.com/p/search/${encodeURIComponent(query)}" target="_blank" rel="noopener noreferrer">📍 네이버 지도에서 위치 확인 ↗</a>`,
+    );
+  return links.length
+    ? `<section class="event-links"><h3>🔗 전시 안내 · 오시는 길</h3><p class="sub">${h(query || "위치 정보 없음")}</p><div class="event-link-grid">${links.join("")}</div><p class="sub">지도는 장소 검색 결과로 연결돼요. 방문 전에 위치를 확인해 주세요.</p></section>`
+    : "";
+}
+const btn = (txt, fn, kind = "") => `<button class="btn ${kind}" data-action="${fn}">${txt}</button>`;
+const title = (t, sub = "") => `<h2>${t}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}`;
+async function api(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(path, {
+      ...opts,
+      headers: {
+        ...(opts.body ? { "Content-Type": "application/json" } : {}),
+        ...(S.token ? { Authorization: "Bearer " + S.token } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+  } catch {
+    throw Error("서버에 연결할 수 없습니다. 같은 주소에서 앱과 API를 제공하는지 확인해 주세요.");
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 401 && !/\/api\/mobile\/(login|register)/.test(path)) {
+      S.token = "";
+      S.user = null;
+      S.page = "login";
+      try {
+        sessionStorage.removeItem("gw_token");
+      } catch {}
+      throw Error("로그인 인증이 만료되었거나 유효하지 않습니다. 다시 로그인해 주세요.");
+    }
+    if (r.status === 502)
+      throw Error((d.error || "외부 서비스 연결에 실패했습니다.") + " (502: 서버 로그에서 원인을 확인해 주세요.)");
+    throw Error(d.error || `요청 실패 (${r.status})`);
+  }
+  return d;
+}
+const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
+function alertError(e) {
+  S.error = e.message || String(e);
+  render();
+}
+function nav() {
+  if (!S.user) return "";
+  const tabs =
+    S.user.role === "worker"
+      ? [
+          ["home", "🏠 홈"],
+          ["search", "🔎 전시"],
+          ["choose", "🗳️ 투표"],
+          ["sessions", "📊 결과"],
+        ]
+      : [
+          ["home", "🏠 홈"],
+          ["join", "🎟️ 참여"],
+          ["play", "❤️ 내 선택"],
+        ];
+  return `<nav class="nav">${tabs.map(([k, t]) => (k === "play" ? `<button data-action="go-play">${t}</button>` : `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${t}</button>`)).join("")}</nav>`;
+}
+function header() {
+  return `<header class="header"><strong>🌼 귀뜸</strong><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span></header>`;
+}
+function card(e) {
+  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><h3>${h(val(e, "title") || "제목 미확인")}</h3><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p><span class="tag">${e.accessibility ? "접근성 정보 조회" : "접근성 확인 필요"}</span></div></article>`;
+}
+function authView() {
+  if (S.page === "login")
+    return `<div class="brand"><div class="gw-brand-symbol">✳</div><h1>귀뜸</h1><p>문화예술을 함께 고르는 앱</p></div><div class="hero">🌳　🏛️　🌼</div><section class="panel center">${title("다시 만나요! 👋", "로그인하고 문화예술을 함께 선택해요.")}<form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form><p class="note">Google·카카오 로그인은 아직 연동되지 않았습니다.</p><div class="install">아직 귀뜸 회원이 아니신가요?${btn("회원가입하기 →", "signup", "outline")}</div></section>`;
+  if (S.page === "signup-role")
+    return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("귀뜸을 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
+  return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "세 가지만 입력하면 돼요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" minlength="8" required placeholder="8자 이상 입력해 주세요"></label><button class="btn">회원가입 완료 →</button></form></section>`;
+}
+function home() {
+  return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, S.user.role === "worker" ? "함께 볼 전시를 준비해 볼까요?" : "어떤 전시를 보고 싶나요?")}<div class="tiles">${S.user.role === "worker" ? `<button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button>` : `<button class="tile" data-action="page" data-value="join"><span>🎟️</span>참여 코드 입력</button><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button>`}<button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 귀뜸 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
+}
+function searchView() {
+  const pages = Math.max(1, Math.ceil(S.total / 24));
+  const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
+  const to = Math.min(S.pageNum * 24, S.total);
+  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기", "인천", "부산", "충남", "대전", "대구", "광주", "강원", "충북", "전북", "전남", "경북", "경남", "제주", "세종", "울산"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form><p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
+}
+
+const ACCESS_ITEMS = [
+  ["disabledEntrance", "🚪", "장애인용 출입구"],
+  ["wheelchairRental", "♿", "휠체어 대여"],
+  ["accessibleRestroom", "🚻", "장애인 화장실"],
+  ["accessibleParking", "🅿️", "장애인 전용 주차장"],
+  ["guideDog", "🐕", "안내견 동반"],
+  ["brailleGuide", "📖", "점자 안내"],
+  ["audioGuide", "🎧", "음성 안내"],
+];
+function accessStatus(value) {
+  const v = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (["YES", "Y", "TRUE", "AVAILABLE", "SUPPORTED", "O", "1", "가능", "있음", "제공"].includes(v))
+    return ["이용 가능", "available"];
+  if (["NO", "N", "FALSE", "UNAVAILABLE", "X", "0", "불가", "없음", "미제공"].includes(v))
+    return ["이용 불가", "unavailable"];
+  return ["확인 필요", "unknown"];
+}
+function accessibilityView(data) {
+  const a = data && typeof data === "object" ? data : {};
+  const unmatched = !a.facility || a.state === "not_listed" || a.reason === "no_match";
+  const items = ACCESS_ITEMS.map(([key, emoji, name]) => {
+    const raw = a.items?.[key];
+    const [label, cls] = unmatched
+      ? ["확인 필요", "unknown"]
+      : accessStatus(raw && typeof raw === "object" ? raw.status : raw);
+    return `<div class="access-item"><span class="access-emoji" aria-hidden="true">${emoji}</span><div><strong>${name}</strong><span class="access-status ${cls}">${label}</span></div></div>`;
+  }).join("");
+  return `<section class="access-section"><h3>♿ 이곳의 편의시설</h3>
+ <div class="access-notice"><strong>${unmatched ? "아직 확인되지 않은 정보예요" : "등록된 편의시설 정보예요"}</strong><p>${unmatched ? "이 장소와 일치하는 편의시설 자료를 찾지 못했어요. 시설이 없다는 뜻은 아니에요." : "시설 정보는 변경될 수 있어요. 방문 전에 확인해 주세요."}</p></div>
+ <div class="access-grid">${items}</div>
+ <p class="access-footnote">🔈 소음, 💡 조명, 👥 혼잡도는 별도 확인이 필요해요.</p></section>`;
+}
+
+function workerEditView() {
+  return `<section class="panel"><h3>✏️ 참여자에게 보여줄 쉬운 설명 편집</h3><p class="sub">지원자가 AI 설명을 검토하고 쉽게 고쳐 쓸 수 있어요. 원본 전시 정보는 변경되지 않습니다.</p><form id="worker-edit-form"><label class="field">쉬운 설명<textarea name="text" rows="8" maxlength="4000" required>${h(S.workerText || S.easyText || "")}</textarea></label><button class="btn outline" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 설명 생성 중…" : "✨ AI 쉬운 설명 만들기"}</button>${S.easyError ? `<p class="sub" role="alert">${h(S.easyError)}</p>` : ""}<button class="btn" type="submit">내 설명 저장하기</button></form></section>`;
+}
+async function loadWorkerText() {
+  if (S.user?.role !== "worker" || !S.current) return;
+  try {
+    const id = S.current.id;
+    const d = await api("/api/worker/explanations/" + encodeURIComponent(id));
+    if (S.current?.id === id) {
+      S.workerText = d.text || "";
+      S.explanationStatus[id] = { loaded: true, text: (d.text || "").trim() };
+      render();
+    }
+  } catch (e) {
+    S.easyError = e.message;
+    render();
+  }
+}
+function photoEditor(e) {
+  const photos = S.photoGallery[e.id] || [];
+  const checked = photos.length === 0 || S.includeOriginal[e.id] !== false;
+  return `<section class="panel gw-photo-editor"><h3>📷 전시 사진 관리</h3><p class="sub">지원자가 등록한 사진을 투표에 사용해요. 등록한 사진이 없으면 원래 전시 사진을 보여줘요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub">선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요. 선택하지 않으면 추가한 사진만 보여줘요.</p><input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple aria-label="전시 사진 여러 장 선택"><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
+}
+function detailView() {
+  const e = S.current;
+  if (!e) return home();
+  let content = "";
+  if (S.tab === "edit") content = workerEditView();
+  else if (S.tab === "basic")
+    content = [
+      ["장소", val(e, "venue")],
+      ["주소", val(e, "address")],
+      ["기간", `${val(e, "start")} ~ ${val(e, "end")}`],
+      ["요금", val(e, "price")],
+      ["관람시간", val(e, "hours")],
+      ["설명", val(e, "description")],
+    ]
+      .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
+      .join("");
+  else if (S.tab === "access") content = accessibilityView(e.accessibility);
+  else
+    content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 확인된 행사 정보를 쉬운 말로 바꿔요. 새로운 사실을 추가하지 않아요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 생성하려면 검증된 전시 소개 원문이 필요해요. 원문이 없는 전시는 지원자가 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
+  return `<button class="back" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" ${S.returnToChoose ? "" : 'data-value="search"'}>← ${S.returnToChoose ? "후보 목록으로" : "전시 목록"}</button>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2><p class="sub">${h(val(e, "venue"))}</p><div class="tabs">${[
+    ["basic", "기본정보"],
+    ["access", "접근성 정보"],
+    ["easy", "쉬운 설명"],
+  ]
+    .map(([k, t]) => `<button data-action="tab" data-value="${k}" class="${S.tab === k ? "active" : ""}">${t}</button>`)
+    .join(
+      "",
+    )}</div><div class="panel">${content}</div>${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}${btn(S.selected.includes(e.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가", "add", S.selected.includes(e.id) ? "ghost" : "")}`;
+}
+function explanationState(id) {
+  return S.explanationStatus[id] || { loaded: false, text: "" };
+}
+function explanationBadge(id) {
+  const st = explanationState(id);
+  return st.loaded
+    ? st.text
+      ? '<span class="gw-explain-ok">✓ 쉬운 설명 작성 완료</span>'
+      : '<span class="gw-explain-missing">⚠ 쉬운 설명 필요</span>'
+    : '<span class="gw-explain-pending">설명 확인 중…</span>';
+}
+async function refreshExplanationStatus() {
+  if (S.user?.role !== "worker" || !S.selected.length) return;
+  S.statusLoading = true;
+  render();
+  const ids = [...S.selected];
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const d = await api("/api/worker/explanations/" + encodeURIComponent(id));
+        S.explanationStatus[id] = { loaded: true, text: (d.text || "").trim() };
+      } catch (e) {
+        S.explanationStatus[id] = { loaded: false, text: "", error: e.message };
+      }
+    }),
+  );
+  S.statusLoading = false;
+  render();
+}
+async function openExplanationEditor(id) {
+  S.returnToChoose = true;
+  S.inviteOpen = false;
+  S.error = "";
+  S.current = S.details[id] || null;
+  if (!S.current) {
+    S.current = await api("/api/events/" + encodeURIComponent(id));
+    S.details[id] = S.current;
+  }
+  S.tab = "edit";
+  S.easyText = "";
+  S.workerText = explanationState(id).text || "";
+  S.page = "detail";
+  render();
+  await loadWorkerText();
+}
+function chooseView() {
+  const missing = S.selected.filter((id) => !explanationState(id).text);
+  const unknown = S.selected.filter((id) => !explanationState(id).loaded);
+  const ready = !S.statusLoading && !unknown.length && !missing.length;
+  const cards = S.selected
+    .map((id) => {
+      const e = S.details[id] || S.events.find((x) => x.id === id);
+      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><b>${h(val(e, "title") || id)}</b>${explanationState(id).text ? `<button class="gw-edit-inline" data-action="edit-candidate" data-id="${h(id)}">설명 수정</button>` : ""}</div><small>${h(val(e, "venue") || "장소 미확인")}</small>${explanationBadge(id)}${!explanationState(id).text ? `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ 쉬운 설명 작성</button>` : ""}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
+    })
+    .join("");
+  return `<div class="wire-title"><button class="back" data-action="page" data-value="search">←</button><strong>콘텐츠 후보</strong></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">후보는 최소 2개, 최대 10개까지 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn outline" data-action="page" data-value="search" ${S.selected.length >= 10 ? "disabled" : ""}>＋ 후보 추가하기</button><div class="wire-bottom"><button class="btn" data-action="invite" ${S.selected.length < 2 || S.selected.length > 10 ? "disabled" : ""}>선호 조사하기</button></div>${
+    S.inviteOpen
+      ? `<div class="sheet-backdrop"><section class="wire-sheet"><div class="sheet-handle"></div><h3>보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
+          .map((id) => {
+            const e = S.details[id] || S.events.find((x) => x.id === id);
+            return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title"))}</small>${explanationBadge(id)}<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ ${explanationState(id).text ? "설명 수정" : "바로 작성"}</button></div>`;
+          })
+          .join(
+            "",
+          )}</div><h3>받는 사람</h3>${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
+          [30, "30분"],
+          [60, "1시간"],
+          [360, "6시간"],
+          [1440, "24시간"],
+          [4320, "3일"],
+          [10080, "7일"],
+          [43200, "30일"],
+        ]
+          .map(([n, label]) => `<option value="${n}" ${S.durationMinutes === n ? "selected" : ""}>${label}</option>`)
+          .join(
+            "",
+          )}</select></label><p class="sub">마감되면 참여코드가 만료되고, 결과는 남아요. 지원자는 언제든 일찍 종료할 수 있어요.</p>${S.error ? `<p class="error" role="alert">${h(S.error)}</p>` : ""}<button class="btn" data-action="create" ${S.creating || !ready ? "disabled" : ""}>${S.creating ? "개설 중..." : "투표 시작하기"}</button><button class="btn outline" data-action="close-invite">닫기</button></section></div>`
+      : ""
+  }${S.session ? invitePanel(S.session.code) + btn("결과 확인", "sessions", "outline") : ""}`;
+}
+function inviteReadyView() {
+  if (!S.session?.code) return chooseView();
+  return `<div class="wire-title"><strong>투표 개설 완료</strong></div>${invitePanel(S.session.code)}<div class="wire-bottom"><button class="btn" data-action="sessions">투표 결과 확인하기</button><button class="btn outline" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
+}
+function sessionsView() {
+  return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}<div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
+}
+function joinView() {
+  return `${title("함께 전시 고르기 🎟️", "지원자에게 받은 참여 코드를 입력해 주세요.")}<section class="panel"><form id="join-form"><label class="field">참여 코드<input name="code" required maxlength="6" placeholder="예: A1B2C3" value="${h(S.pendingInvite || "")}" class="gw-code-input"></label><button class="btn">전시 보러 가기 →</button></form></section>`;
+}
+function resultsDetailView() {
+  const d = S.results;
+  if (!d) return "<p>결과를 불러오는 중이에요.</p>";
+  const votes = d.votes || [];
+  const unique = [...new Set(votes.map((v) => v.nickname))];
+  const label = { like: "❤️ 좋아요", unsure: "❓ 모르겠어요", dislike: "❌ 싫어요" };
+  const items = (d.events || []).map((e) => {
+    const vs = votes.filter((v) => v.event_id === e.id);
+    return {
+      ...e,
+      counts: {
+        like: vs.filter((v) => v.vote === "like").length,
+        unsure: vs.filter((v) => v.vote === "unsure").length,
+        dislike: vs.filter((v) => v.vote === "dislike").length,
+      },
+      votes: vs,
+    };
+  }); // 후보 순서 그대로 보여준다(좋아요 수로 줄 세우지 않음: 다수결 자동 확정 금지)
+  return `<button class="back" data-action="sessions">← 세션 목록</button><section class="panel"><div class="gw-result-heading"><h2>투표 결과</h2></div><div class="gw-session-header"><p class="sub">참여 코드 ${h(d.code)}${d.roundNo > 1 ? ` · ${d.roundNo}번째 고르기` : ""} · 응답자 ${unique.length}명 · ${d.status === "open" ? "진행 중" : "종료"}</p>${d.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(d.id)}">투표 끝내기</button>` : ""}</div><div class="result-mode"><button data-action="result-mode" data-value="exhibition" class="${S.resultMode === "exhibition" ? "active" : ""}">전시별 결과</button><button data-action="result-mode" data-value="participant" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
+    S.resultMode === "exhibition"
+      ? items
+          .map((e) => {
+            const n = e.votes.length;
+            return `<article class="result-event"><div class="result-event-heading">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : ""}<div><strong>${h(e.title || e.id)}</strong><small>응답 ${n}건</small></div></div><div class="result-bars">${[
+              ["like", "❤️"],
+              ["unsure", "❓"],
+              ["dislike", "❌"],
+            ]
+              .map(
+                ([k, em]) =>
+                  `<div><span>${em} ${e.counts[k]}명</span><progress class="result-meter ${k}" max="${n || 1}" value="${e.counts[k]}" aria-label="${em} ${e.counts[k]}명"></progress></div>`,
+              )
+              .join(
+                "",
+              )}</div><details><summary>참여자 응답 보기</summary>${e.votes.map((v) => `<div class="result-person">${h(v.nickname)} · ${label[v.vote]}</div>`).join("") || "<p>아직 응답이 없어요.</p>"}</details></article>`;
+          })
+          .join("")
+      : `${
+          unique
+            .map(
+              (name) =>
+                `<article class="result-event"><h3>${h(name)}</h3>${votes
+                  .filter((v) => v.nickname === name)
+                  .map(
+                    (v) =>
+                      `<div class="result-person">${h(items.find((e) => e.id === v.event_id)?.title || v.event_id)} · ${label[v.vote]}</div>`,
+                  )
+                  .join("")}</article>`,
+            )
+            .join("") || "<p>아직 응답이 없어요.</p>"
+        }`
+  }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
+}
+function render() {
+  let view = S.user
+    ? (
+        {
+          home: home,
+          search: searchView,
+          detail: detailView,
+          choose: chooseView,
+          inviteReady: inviteReadyView,
+          sessions: sessionsView,
+          resultDetail: resultsDetailView,
+          join: joinView,
+        }[S.page] || home
+      )()
+    : authView();
+  app.innerHTML =
+    (S.user ? header() : "") +
+    (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
+    view +
+    (S.user ? nav() : "") +
+    (S.easyConfirm
+      ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
+      : "");
+  if (S.page === "sessions") loadSessions();
+}
+async function loadSessions() {
+  try {
+    const d = await api("/api/ut/sessions");
+    const target = $("#sessions-list");
+    if (!target) return;
+    target.innerHTML =
+      d.items
+        .filter((x) => x.status === S.sessionFilter)
+        .map(
+          (x) =>
+            `<div class="panel"><div class="gw-code-line"><h3>참여 코드: ${h(x.code)}</h3>${x.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(x.id)}">투표 끝내기</button>` : ""}</div><p class="sub">${h(x.createdAt.slice(0, 10))} · 전시 ${x.eventIds.length}개 · ${x.status === "open" ? "🟢 진행 중" : "🔒 종료"}${x.expiresAt ? " · 마감 " + h(new Date(x.expiresAt).toLocaleString("ko-KR")) : ""}</p><button class="btn outline" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button><div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>링크 복사</button></div></div>`,
+        )
+        .join("") ||
+      (S.sessionFilter === "open"
+        ? '<div class="panel">진행 중인 투표가 없어요.</div>'
+        : '<div class="panel">종료된 투표가 없어요. 종료된 투표의 결과는 여기에 보관돼요.</div>');
+  } catch (e) {
+    const target = $("#sessions-list");
+    if (target) target.textContent = e.message;
+  }
+}
+async function run(action, el) {
+  S.error = "";
+  const v = el.dataset.value,
+    id = el.dataset.id;
+  try {
+    switch (action) {
+      case "session-filter":
+        S.sessionFilter = v;
+        render();
+        break;
+      case "close-session": {
+        if (!confirm("투표를 지금 종료할까요? 종료 후에는 참여코드가 만료되고 투표를 수정할 수 없어요.")) break;
+        await post("/api/ut/sessions/" + encodeURIComponent(id) + "/close", {});
+        if (S.page === "resultDetail") {
+          S.results = await api("/api/ut/results/" + encodeURIComponent(id));
+          render();
+        } else await loadSessions();
+        break;
+      }
+      case "save-photo": {
+        if (S.user?.role !== "worker" || !S.current) throw Error("지원자만 사진을 등록할 수 있어요.");
+        const files = Array.from($("#gw-photo-file")?.files || []);
+        const includeOriginal =
+          !!$("#gw-include-original")?.checked ||
+          ((S.photoGallery[S.current.id] || []).length === 0 && files.length === 0);
+        if (
+          files.some(
+            (f) =>
+              !["image/jpeg", "image/png", "image/webp"].includes(f.type) && !/^.+\.(jpe?g|png|webp)$/i.test(f.name),
+          )
+        )
+          throw Error("JPG, PNG, WEBP만 가능해요.");
+        const eventId = S.current.id;
+        S.photoSaving = true;
+        S.photoMessage = "사진 저장 중…";
+        el.disabled = true;
+        el.textContent = "사진 저장 중…";
+        try {
+          const images = [];
+          for (const f of files) images.push(await resizePhoto(f));
+          const saved = await post("/api/worker/photo-gallery/" + encodeURIComponent(eventId), {
+            images,
+            includeOriginal,
+          });
+          if (!saved.ok) throw Error("사진 저장에 실패했어요.");
+          const verified = await api("/api/worker/photo-gallery/" + encodeURIComponent(eventId));
+          if (!Array.isArray(verified.images) || verified.includeOriginal !== includeOriginal)
+            throw Error("사진 설정을 저장했지만 다시 불러오지 못했어요.");
+          S.photoGallery[eventId] = verified.images;
+          S.includeOriginal[eventId] = verified.includeOriginal !== false;
+
+          S.photoMessage = `✓ 사진 ${verified.images.length}장 저장 완료 · 기존 전시 사진 ${verified.includeOriginal ? "포함" : "제외"}`;
+        } catch (err) {
+          S.photoMessage = "⚠ 사진 저장 실패: " + (err.message || String(err));
+        } finally {
+          S.photoSaving = false;
+          render();
+        }
+        break;
+      }
+      case "copy-code":
+        await navigator.clipboard.writeText(el.dataset.code);
+        alert("참여코드를 복사했어요.");
+        break;
+      case "copy-invite":
+        await navigator.clipboard.writeText(inviteUrl(el.dataset.code));
+        alert("초대 링크를 복사했어요.");
+        break;
+      case "share-invite": {
+        const url = inviteUrl(el.dataset.code);
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "귀뜸 전시 투표 초대",
+              text: "함께 전시를 골라요! 참여코드: " + el.dataset.code,
+              url,
+            });
+          } catch (e) {
+            if (e.name !== "AbortError") throw e;
+          }
+        } else {
+          await navigator.clipboard.writeText(url);
+          alert("초대 링크를 복사했어요. 카카오톡이나 문자에 붙여넣어 주세요.");
+        }
+        break;
+      }
+      case "prev-page":
+        if (S.pageNum > 1) {
+          S.pageNum--;
+          await search();
+        }
+        break;
+      case "next-page":
+        if (S.pageNum * 24 < S.total) {
+          S.pageNum++;
+          await search();
+        }
+        break;
+      case "page":
+        S.page = v;
+        if (v === "search" && !S.events.length) await search();
+        else {
+          render();
+          if (v === "choose") await refreshExplanationStatus();
+        }
+        break;
+      case "signup":
+        S.page = "signup-role";
+        render();
+        break;
+      case "signup-form":
+        S.page = "signup-form";
+        render();
+        break;
+      case "role":
+        S.role = v;
+        render();
+        break;
+      case "logout":
+        await api("/api/mobile/logout", { method: "POST" }).catch(() => {});
+        S.token = "";
+        S.user = null;
+        S.session = null;
+        sessionStorage.removeItem("gw_token");
+        S.page = "login";
+        render();
+        break;
+      case "detail":
+        S.current = await api("/api/events/" + encodeURIComponent(id));
+        S.details[id] = S.current;
+        S.tab = "basic";
+        S.photoMessage = "";
+        S.easyText = "";
+        S.easyError = "";
+        S.easyLoading = false;
+        S.workerText = "";
+        S.page = "detail";
+        render();
+        await loadWorkerText();
+        if (S.user?.role === "worker") {
+          try {
+            const gallery = await api("/api/worker/photo-gallery/" + encodeURIComponent(id));
+            S.photoGallery[id] = gallery.images || [];
+            S.includeOriginal[id] = !(gallery.images || []).length || gallery.includeOriginal !== false;
+            if (gallery.images?.length) {
+              S.photoMessage = `✓ 저장된 사진 ${gallery.images.length}장을 불러왔어요.`;
+              render();
+            }
+          } catch (err) {
+            S.photoMessage = "사진 조회 실패: " + err.message;
+            render();
+          }
+        }
+        break;
+      case "tab":
+        S.tab = v;
+        render();
+        break;
+      case "edit-candidate":
+        await openExplanationEditor(id);
+        break;
+      case "back-to-choose":
+        S.returnToChoose = false;
+        S.page = "choose";
+        render();
+        await refreshExplanationStatus();
+        break;
+      case "generate-easy": {
+        if (S.user?.role !== "worker" || S.tab !== "edit" || !S.current) break;
+        const draft = document.querySelector('#worker-edit-form textarea[name="text"]')?.value || "";
+        S.workerText = draft;
+        S.easyText = "";
+        S.easyError = "";
+        if (draft.trim()) {
+          S.easyConfirm = true;
+          render();
+        } else {
+          await generateEasyExplanation();
+        }
+        break;
+      }
+      case "easy-no":
+        S.easyConfirm = false;
+        render();
+        break;
+      case "easy-yes":
+        S.easyConfirm = false;
+        render();
+        await generateEasyExplanation();
+        break;
+      case "add":
+        if (!S.selected.includes(S.current.id)) {
+          if (S.selected.length >= 10) throw Error("후보는 최대 10개까지 선택할 수 있어요.");
+          S.selected.push(S.current.id);
+        }
+        S.page = "choose";
+        render();
+        await refreshExplanationStatus();
+        break;
+      case "remove":
+        S.selected = S.selected.filter((x) => x !== id);
+        render();
+        break;
+      case "invite":
+        S.inviteOpen = true;
+        S.error = "";
+        render();
+        await refreshExplanationStatus();
+        break;
+      case "close-invite":
+        S.inviteOpen = false;
+        render();
+        break;
+      case "create": {
+        if (S.creating) break;
+        S.creating = true;
+        render();
+        try {
+          const created = await post("/api/ut/sessions", {
+            eventIds: S.selected,
+            durationMinutes: S.durationMinutes,
+          });
+          if (!created.code)
+            throw Error("서버가 참여코드를 반환하지 않았어요. 결과 화면에서 생성 여부를 확인해 주세요.");
+          S.session = created;
+          S.inviteOpen = false;
+          S.page = "inviteReady";
+          render();
+        } catch (err) {
+          S.error = err.message || String(err);
+          S.inviteOpen = true;
+          render();
+        } finally {
+          S.creating = false;
+        }
+        break;
+      }
+      case "sessions":
+        S.page = "sessions";
+        render();
+        break;
+      case "result": {
+        S.results = await api("/api/ut/results/" + id);
+        S.resultMode = "exhibition";
+        S.page = "resultDetail";
+        render();
+        break;
+      }
+      case "result-mode":
+        S.resultMode = v;
+        render();
+        break;
+      case "home":
+        S.page = "home";
+        render();
+        break;
+      case "go-play":
+        location.href = "/play";
+        break;
+      default:
+        // [B] 참여자 링크·방문 결정 패널(ut-play.js)
+        if (typeof GWPlay !== "undefined") await GWPlay.run(action, el);
+    }
+  } catch (e) {
+    alertError(e);
+  }
+}
+let searchTimer = null,
+  searchRequest = 0;
+function queueSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    S.pageNum = 1;
+    search();
+  }, 350);
+}
+async function search() {
+  const request = ++searchRequest;
+  S.page = "search";
+  try {
+    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, page: String(S.pageNum) }));
+    if (request !== searchRequest) return;
+    S.events = d.items || [];
+    S.total = d.total || 0;
+    render();
+  } catch (e) {
+    if (request === searchRequest) alertError(e);
+  }
+}
+app.addEventListener("input", (e) => {
+  if (e.target.matches('#search-form input[name="q"]')) {
+    S.q = e.target.value;
+    queueSearch();
+  }
+});
+app.addEventListener("change", (e) => {
+  if (e.target.matches('#search-form select[name="region"]')) {
+    S.region = e.target.value;
+    clearTimeout(searchTimer);
+    S.pageNum = 1;
+    search();
+  }
+});
+app.addEventListener(
+  "error",
+  (e) => {
+    const el = e.target;
+    if (el?.tagName === "IMG" && !el.dataset.gwFallback) {
+      el.dataset.gwFallback = "1";
+      el.removeAttribute("src");
+      el.alt = "사진을 불러오지 못했어요";
+      el.classList.add("gw-image-failed");
+    }
+  },
+  true,
+);
+async function generateEasyExplanation() {
+  if (S.user?.role !== "worker" || !S.current || S.tab !== "edit") return;
+  const eventId = S.current.id;
+  const original = S.workerText;
+  S.easyLoading = true;
+  S.easyError = "";
+  render();
+  try {
+    // AI generation does not persist until the worker presses Save.
+    const result = await api("/api/easy-description/" + encodeURIComponent(eventId));
+    if (S.current?.id !== eventId) return;
+    if (!String(result.text || "").trim()) throw Error("AI 설명이 비어 있어요.");
+    S.workerText = String(result.text);
+    S.easyText = "";
+  } catch (err) {
+    if (S.current?.id === eventId) {
+      S.workerText = original;
+      S.easyError = err.message || String(err);
+    }
+  } finally {
+    S.easyLoading = false;
+    render();
+  }
+}
+app.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-action]");
+  if (b) run(b.dataset.action, b);
+});
+app.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const d = Object.fromEntries(new FormData(f));
+  S.error = "";
+  try {
+    if (f.id === "login-form" || f.id === "register-form") {
+      const mode = f.id === "login-form" ? "login" : "register";
+      const res = await post("/api/mobile/" + mode, {
+        ...d,
+        ...(mode === "register" ? { role: S.role } : {}),
+      });
+      S.token = res.token;
+      S.user = res.user;
+      sessionStorage.setItem("gw_token", S.token);
+      S.page = S.pendingInvite && S.user.role === "participant" ? "join" : "home";
+      render();
+      if (S.page === "join") await joinPendingInvite();
+    } else if (f.id === "worker-edit-form") {
+      if (S.user?.role !== "worker") throw Error("지원자만 설명을 수정할 수 있어요.");
+      const result = await post("/api/worker/explanations/" + encodeURIComponent(S.current.id), {
+        text: d.text,
+      });
+      const eventId = S.current.id;
+      const verified = await api("/api/worker/explanations/" + encodeURIComponent(eventId));
+      if (!verified.text?.trim()) throw Error("서버에서 저장한 설명을 확인하지 못했어요. 다시 저장해 주세요.");
+      S.workerText = verified.text;
+      S.explanationStatus[eventId] = { loaded: true, text: verified.text.trim() };
+      S.easyText = "";
+      if (S.returnToChoose) {
+        S.returnToChoose = false;
+        S.page = "choose";
+        render();
+        await refreshExplanationStatus();
+      } else {
+        S.tab = "easy";
+        render();
+      }
+    } else if (f.id === "search-form") {
+      S.q = d.q || "";
+      S.region = d.region || "";
+      clearTimeout(searchTimer);
+      S.pageNum = 1;
+      await search();
+    } else if (f.id.startsWith("gwp-") && typeof GWPlay !== "undefined") {
+      await GWPlay.submit(f);
+    } else if (f.id === "join-form") {
+      const joined = await post("/api/ut/join", { code: d.code });
+      S.pendingInvite = "";
+      location.href = joined.play.url; // 스티커로 고르기는 /play 화면에서
+    }
+  } catch (err) {
+    alertError(err);
+  }
+});
+async function joinPendingInvite() {
+  if (!S.pendingInvite || S.user?.role !== "participant") return;
+  try {
+    const d = await post("/api/ut/join", { code: S.pendingInvite });
+    S.pendingInvite = "";
+    location.replace(d.play.url); // 스티커로 고르기는 /play 화면에서
+  } catch (e) {
+    S.page = "join";
+    S.error = e.message;
+    render();
+  }
+}
+(async () => {
+  if (S.token) {
+    try {
+      const d = await api("/api/mobile/me");
+      S.user = d.user;
+      S.page = S.pendingInvite && S.user.role === "participant" ? "join" : "home";
+    } catch {
+      S.token = "";
+      sessionStorage.removeItem("gw_token");
+    }
+  }
+  render();
+  if (S.user && S.pendingInvite && S.user.role === "participant") await joinPendingInvite();
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
+    navigator.serviceWorker.register("/ut-sw.js").catch(() => {});
+})();
+
+app.addEventListener("change", (e) => {
+  if (e.target?.id === "gw-duration") S.durationMinutes = Number(e.target.value) || 1440;
+});
+
+async function resizePhoto(file) {
+  if (!file || !file.size) throw Error("빈 파일이에요. 다른 사진을 선택해 주세요.");
+  const allowed = ["image/jpeg", "image/png", "image/webp"];
+  const ext = (file.name || "").split(".").pop().toLowerCase();
+  if (!allowed.includes(file.type) && !["jpg", "jpeg", "png", "webp"].includes(ext))
+    throw Error("JPG, PNG, WEBP 파일을 선택해 주세요.");
+  let picture,
+    bitmap = false,
+    objectUrl = "";
+  try {
+    if (typeof createImageBitmap === "function") {
+      try {
+        picture = await createImageBitmap(file);
+        bitmap = true;
+      } catch (e) {
+        /* use img fallback */
+      }
+    }
+    if (!picture) {
+      objectUrl = URL.createObjectURL(file);
+      picture = new Image();
+      await new Promise((resolve, reject) => {
+        picture.onload = resolve;
+        picture.onerror = () =>
+          reject(
+            Error("이미지 내용을 해석하지 못했어요. 파일이 손상됐거나 브라우저에서 지원하지 않는 인코딩일 수 있어요."),
+          );
+        picture.src = objectUrl;
+      });
+    }
+    const w = picture.width,
+      h = picture.height;
+    if (!w || !h) throw Error("사진의 가로·세로 크기를 읽지 못했어요.");
+    const scale = Math.min(1, 1000 / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("브라우저에서 사진 변환 기능을 사용할 수 없어요.");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    let quality = 0.76,
+      output = canvas.toDataURL("image/jpeg", quality);
+    while (output.length > 1100000 && quality > 0.35) {
+      quality -= 0.1;
+      output = canvas.toDataURL("image/jpeg", quality);
+    }
+    if (output.length > 1250000) throw Error("변환 후에도 사진 용량이 커요. 더 작은 사진을 선택해 주세요.");
+    return output;
+  } finally {
+    if (bitmap && picture?.close) picture.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}

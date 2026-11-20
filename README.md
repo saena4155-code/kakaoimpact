@@ -1,1 +1,128 @@
-# kakaoimpact
+# 귀뜸 — 문화예술을 함께 고르는 앱 (v1.3.2)
+
+지원자(복지사)가 전시 후보를 고르고 쉬운 설명을 붙여 보내면, 당사자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
+
+## 실행
+
+1. **Node.js 22 이상** 설치 (SQLite는 Node 내장 `node:sqlite`를 씁니다. 별도 DB 설치 없음)
+2. `server/.env.example`을 복사해 `server/.env`를 만들고 키를 채웁니다. **`.env`는 ZIP·깃에 넣지 마세요.**
+3. 실행
+   - Windows: `start_windows.bat` 더블클릭
+   - 직접: `cd server && npm install && npm start`
+4. 접속
+   - 지원자·참여자 앱: http://localhost:3001/ut (`/`로 들어가도 이동)
+   - 당사자 링크 화면: 지원자가 만든 `/j/<코드>` 링크로 들어가면 http://localhost:3001/play
+   - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
+   - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
+5. 확인: `npm test`(테스트 30개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
+
+### 휴대폰·카톡으로 테스트할 때 (HTTPS 필요)
+카톡 인앱 브라우저, 서비스워커, `Secure` 쿠키는 HTTPS 주소가 필요합니다. 개발 PC를 잠깐 공개하려면 터널을 씁니다.
+
+```bash
+# 예: Cloudflare Tunnel (계정 없이 임시 주소)
+cloudflared tunnel --url http://localhost:3001
+# 나온 https://xxxx.trycloudflare.com 주소를 .env에 추가하고 서버 재시작
+PUBLIC_ORIGINS=http://localhost:3001,https://xxxx.trycloudflare.com
+```
+`PUBLIC_ORIGINS`에 없는 주소로 들어오면 쿠키를 쓰는 기능(/j 링크, /play, 이메일 로그인, 관리자)이 403으로 막힙니다. 당사자 링크 주소도 이 값으로 만들어집니다.
+
+## 폴더 구조
+
+```
+server/
+  backend/
+    server.js            라우트 연결·정적 파일
+    http.js              응답·쿠키·JSON·속도 제한 도우미
+    events.js            전시 목록·상세·상태
+    cards.js             쉬운 카드 데이터(투표 열 때 설명·사진 복사)
+    mobile-auth.js       지원자·참여자 계정(Bearer 토큰)
+    ut-routes.js         /api/ut, /api/worker
+    play.js              [B] 링크 진입·스티커 응답·방문 결정·당사자 홈
+    easy-description.js  AI 쉬운 설명(Gemini)
+    auth.js, social-oauth.js   이메일·소셜 로그인
+    worker.js, culture-api.js, accessibility-*.js, ai.js, network.js   수집·외부 API
+    schema.sql           모든 테이블(관리자 테이블 포함, 서버 시작 시 자동 생성)
+    database.js          SQLite 열기 + 빠진 컬럼 자동 추가
+    tests/               node:test 테스트
+  frontend/
+    ut.html, ut.js, ut.css        지원자·참여자 앱
+    ut-play.js                    [B] 결과 화면 아래 패널(참여자 링크·응답 현황·조율·방문 결정)
+    play.html, play.js, play.css  [B] 당사자 화면(스티커 고르기)
+    index.html, app.js, …         일반 탐색 화면(/explore)
+  tools/                 공식 소개 원문 검사·가져오기 스크립트(Python, 서버와 별개로 손으로 실행)
+    enrich_sources.py    전시 공식 페이지 검사 → reports/
+    review_split.py      검사 결과를 일치·불일치·오류 CSV로 나누기
+    source_prepare.py    검토용 후보 CSV 만들기
+    import_verified.py   사람이 확인한 원문만 DB에 넣기(넣기 전 백업)
+  data/museum.sqlite3    전시·사용자 데이터
+admin/                   관리자(네이버 검색 후보 검토·자동 수집)
+```
+
+## 코드 규칙
+
+- **버전은 `server/package.json` 한곳**이 기준입니다. 올릴 때 `package-lock.json`(`npm install --package-lock-only`), `frontend/sw.js`의 `VERSION`, `frontend/ut-sw.js`의 `CACHE`, 이 README 제목을 같이 바꾸세요. 하나라도 빠지면 `tests/version.test.js`가 실패합니다. `/api/status`의 `version`은 package.json을 그대로 읽습니다.
+- HTML에 `?v=` 캐시 문자열을 붙이지 않습니다. 서버가 ETag로 바뀐 파일을 바로 내려줍니다.
+- 테이블은 `schema.sql`에만 정의합니다. 예전 DB에 컬럼을 더할 때는 `database.js`의 `ADDED_COLUMNS`에 한 줄 추가합니다.
+- 공용 도우미(오류, JSON 읽기, 쿠키, 해시, 토큰, 속도 제한)는 `backend/http.js`에서 가져다 씁니다.
+- 형식은 저장소 맨 위의 `.prettierrc.json`(한 줄 120자)과 `.editorconfig`를 따릅니다. `npm run format`으로 맞춥니다.
+
+## 외부 API
+
+| API | 용도 | .env 키 |
+|---|---|---|
+| 공공데이터포털 · 한국문화정보원 「한눈에보는문화정보조회서비스」 (`apis.data.go.kr/B553457/cultureinfo`, `realm2`·`detail2`) | 전시·공연 목록과 상세 수집 | `DATA_SERVICE_KEY` |
+| 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차·안내견·점자·오디오가이드) | `ACCESSIBILITY_SERVICE_KEY` |
+| Google Gemini API (`generativelanguage.googleapis.com`) | 검증된 공식 소개를 쉬운 말로 바꾸기 | `GEMINI_API_KEY`, `AI_MODEL`, `AI_DAILY_LIMIT` |
+| 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
+| Google OAuth, 카카오 로그인 | /explore 소셜 로그인(선택) | `GOOGLE_*`, `KAKAO_*` |
+
+네이버 지도·네이버 검색 **링크**(API 아님)는 화면에서 위치 확인용으로만 씁니다.
+
+## 서버 API
+
+**Bearer 토큰 (/ut 앱, Expo 앱 공용)**
+
+| 메서드·경로 | 설명 |
+|---|---|
+| `POST /api/mobile/register` · `login`, `GET me`, `POST logout` | 지원자(worker)·참여자(participant) 계정 |
+| `GET·POST /api/worker/explanations/:eventId` | 지원자별 쉬운 설명 |
+| `GET·POST /api/worker/photo-gallery/:eventId` | 지원자 사진(최대 10장) + 원래 사진 포함 여부 |
+| `GET·POST /api/worker/photos/:eventId` | 대표 사진 1장(예전 방식) |
+| `GET /api/worker/accessibility-check`, `POST accessibility-test` | 배리어프리 연결 점검 |
+| `GET /api/easy-description/:eventId` | AI 쉬운 설명 초안 |
+| `GET·POST /api/ut/sessions`, `POST /api/ut/sessions/:id/close` | 투표 목록·열기·끝내기 |
+| `POST /api/ut/join` | 참여 코드 입력 → `/play` 주소를 돌려줌 |
+| `GET /api/ut/results/:id` | 결과(최신 라운드) |
+| `POST /api/ut/vote` | 예전 즉시 저장 방식(Expo 앱 호환용으로만 남김) |
+
+**[B] 당사자 링크·응답·결정** (`backend/play.js`)
+
+| 메서드·경로 | 누가 | 설명 |
+|---|---|---|
+| `POST /api/play/sessions/:id/participants` `{alias}` | 지원자 | 당사자 만들기 + 개인 링크 발급 |
+| `POST /api/play/clients/:id/links` `{sessionId}` | 지원자 | 새 링크 발급 |
+| `GET /api/play/sessions/:id` | 지원자 | 라운드·참여자별 확정 응답·조율용 사실(좋아요 0개/여러 개 등)·결정 기록 |
+| `POST /api/play/sessions/:id/decisions` `{decision, eventId?, reason}` | 지원자 | 방문(visit)/보류(hold)/안 감(skip). 보류·안 감은 이유 필수 |
+| `POST /api/play/sessions/:id/rounds` `{eventIds, reason}` | 지원자 | 조율·재선택용 새 라운드 |
+| `GET /j/:code` | 당사자 | 링크 진입 → HttpOnly 쿠키 → `/play` |
+| `GET /api/play/me` | 당사자 | 홈: 고를 것·고른 것·가기로 한 곳 |
+| `GET /api/play/rounds/:id` | 당사자 | 카드 세트 |
+| `POST /api/play/rounds/:id/confirm` `{answers:[{eventId, value}]}` | 당사자 | 선택 완료·고치기(전체 필수, 새 제출로 추가) |
+| `POST /api/play/logout` | 당사자 | 이 기기에서 나가기 |
+
+**쿠키 (/explore, 관리자)**: `/api/auth/*`, `/api/oauth/*`, `/api/super-admin/*`, `GET /api/status`, `GET /api/events`, `GET /api/events/:id`, `POST /api/search`
+
+## 응답·결정 규칙 (B)
+
+- 링크 코드는 14일 동안 여러 번 쓸 수 있고 DB에는 해시만 저장합니다(카톡 인앱 → 기본 브라우저로 다시 열어도 이어짐).
+- 확정 전 스티커는 그 기기의 브라우저 저장소에만 두고, 다시 열면 복원합니다.
+- `play_responses`, `play_decisions`는 **추가만** 됩니다(DB 트리거가 수정·삭제를 막음).
+- 선택 완료 뒤에도 완료 화면에서 스티커를 옮기거나 '다시 고르기'로 고칠 수 있습니다. 고칠 때마다 새 제출로 쌓이고 가장 최근 제출이 유효합니다(투표가 끝나거나 새 라운드가 생기면 더 못 고침).
+- 지원자가 후보를 바꾸려면 새 라운드를 만듭니다. 화면에는 최신 라운드만 보이고 이전 라운드는 기록으로 남습니다.
+- 사진 사이 제한(좋아요 1개만 등)은 없습니다. 방문 결정은 지원자가 직접 하고, 좋아요 수로 자동 확정하지 않습니다.
+- `clients` 테이블은 A 라인(당사자 프로필) 소유입니다. B는 별칭만 쓰는 최소 형태로 먼저 만들었으니, A는 `ALTER TABLE`로 컬럼을 추가하면 됩니다.
+- 카드 내용은 `cards.js`의 `card()` 한 곳에서 만듭니다. A의 승인된 카드 데이터가 생기면 이 함수만 바꾸면 됩니다.
+
+## 자동 수집
+서버 시작 약 15초 후, 이후 24시간 간격으로 실행합니다. 문화포털 상세조회(하루 최대 80건), 네이버 검색(하루 100회 이하), 배리어프리 시설 목록 갱신, AI 쉬운 설명 캐시. 확인되지 않은 정보는 추측해서 채우지 않습니다.
