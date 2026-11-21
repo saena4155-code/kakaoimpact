@@ -1,6 +1,6 @@
 # 귀뜸 — 문화예술을 함께 고르는 앱 (v1.3.2)
 
-지원자(복지사)가 전시 후보를 고르고 쉬운 설명을 붙여 보내면, 당사자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
+지원자가 전시 후보를 고르고 쉬운 설명을 붙여 보내면, 참여자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
 
 ## 실행
 
@@ -10,7 +10,7 @@
    - Windows: `start_windows.bat` 더블클릭
    - 직접: `cd server && npm install && npm start`
 4. 접속
-   - 지원자·참여자 앱: http://localhost:3001/ut (`/`로 들어가도 이동)
+   - 지원자·참여자 앱: http://localhost:3001/main (`/`로 들어가도 이동)
    - 당사자 링크 화면: 지원자가 만든 `/j/<코드>` 링크로 들어가면 http://localhost:3001/play
    - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
@@ -88,7 +88,7 @@ admin/
 | 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차·안내견·점자·오디오가이드) | `ACCESSIBILITY_SERVICE_KEY` |
 | Google Gemini API (`generativelanguage.googleapis.com`) | 검증된 공식 소개를 쉬운 말로 바꾸기 | `GEMINI_API_KEY`, `AI_PROVIDER`, `AI_MODEL`(기본 `gemini-3.5-flash-lite`) |
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| Google OAuth, 카카오 로그인 | `/ut` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
+| Google OAuth, 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
 
 예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선합니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
 
@@ -96,7 +96,7 @@ admin/
 
 ## 서버 API
 
-**Bearer 토큰 (/ut 앱, Expo 앱 공용)**
+**Bearer 토큰 (/main 앱, Expo 앱 공용)**
 
 | 메서드·경로 | 설명 |
 |---|---|

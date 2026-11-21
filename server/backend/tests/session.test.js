@@ -87,7 +87,11 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
     // 이메일 로그인이 없으면 지원자·참여자 앱으로 보낸다
     const guest = await call(port, "GET", "/");
     assert.equal(guest.status, 302);
-    assert.equal(guest.headers.location, "/ut");
+    assert.equal(guest.headers.location, "/main");
+    // 예전 앱 주소와 이미 보낸 초대 링크는 /main으로 넘어간다
+    assert.equal((await call(port, "GET", "/ut")).headers.location, "/main");
+    assert.equal((await call(port, "GET", "/ut.html?join=A1B2C3")).headers.location, "/main?join=A1B2C3");
+    assert.equal((await call(port, "GET", "/main")).status, 200);
 
     // 다른 출처에서 로그아웃 요청 → 거부
     assert.equal(

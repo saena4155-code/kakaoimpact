@@ -63,7 +63,7 @@ async function setup() {
 
 async function workerWithSession(t, eventIds = t.ids.slice(0, 3)) {
   const reg = await t.call("POST", "/api/mobile/register", {
-    body: { username: "worker1", password: "password123", nickname: "복지사", role: "worker" },
+    body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
   });
   const token = reg.json.token;
   for (const id of t.ids)
@@ -313,6 +313,148 @@ test("만료·잘못된 링크, 참여자 계정 코드 입력도 같은 흐름"
     assert.equal(me.json.todo[0].roundId, join.json.play.roundId);
     // 지원자 토큰으로는 당사자 API를 쓸 수 없다
     assert.equal((await t.call("GET", "/api/play/me", { token })).status, 401);
+  } finally {
+    await t.done();
+  }
+});
+
+test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이 자동으로 보이고, 이전 결과는 남는다", async () => {
+  const t = await setup();
+  try {
+    const reg = await t.call("POST", "/api/mobile/register", {
+      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+    });
+    const token = reg.json.token;
+    for (const id of t.ids)
+      await t.call("POST", "/api/worker/explanations/" + id, { token, body: { text: id + " 쉬운 설명" } });
+    // 이름 없는 그룹은 만들 수 없다
+    assert.equal((await t.call("POST", "/api/ut/groups", { token, body: { name: " " } })).status, 400);
+    const g = await t.call("POST", "/api/ut/groups", { token, body: { name: "햇살반" } });
+    assert.equal(g.status, 201);
+    assert.match(g.json.code, /^[A-F0-9]{6}$/);
+
+    const p = await t.call("POST", "/api/mobile/register", {
+      body: { username: "part1", password: "password123", nickname: "바다", role: "participant" },
+    });
+    const pt = p.json.token;
+    // 참여자는 그룹을 만들 수 없다
+    assert.equal((await t.call("POST", "/api/ut/groups", { token: pt, body: { name: "x" } })).status, 403);
+    const join = await t.call("POST", "/api/ut/join", { token: pt, body: { code: g.json.code.toLowerCase() } });
+    assert.equal(join.status, 200);
+    assert.equal(join.json.group.name, "햇살반");
+    assert.deepEqual((await t.call("GET", "/api/ut/groups", { token: pt })).json.items.map((x) => x.name), ["햇살반"]);
+    assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 1);
+
+    // 그룹으로 연 투표 두 개: 참여코드 없이 자동으로 할 일에 뜬다
+    const s1 = await t.call("POST", "/api/ut/sessions", {
+      token,
+      body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: g.json.id },
+    });
+    assert.equal(s1.status, 201);
+    assert.equal(s1.json.memberCount, 1);
+    let me = await t.call("GET", "/api/play/me", { token: pt });
+    assert.deepEqual(me.json.groups, ["햇살반"]);
+    assert.equal(me.json.todo.length, 1);
+    const r1 = me.json.todo[0].roundId;
+    const answers = t.ids.slice(0, 2).map((eventId) => ({ eventId, value: "like" }));
+    assert.equal((await t.call("POST", `/api/play/rounds/${r1}/confirm`, { token: pt, body: { answers } })).status, 200);
+
+    const s2 = await t.call("POST", "/api/ut/sessions", {
+      token,
+      body: { eventIds: t.ids.slice(2, 4), durationMinutes: 1440, groupId: g.json.id },
+    });
+    me = await t.call("GET", "/api/play/me", { token: pt });
+    assert.equal(me.json.todo.length, 1);
+    assert.equal(me.json.todo[0].sessionId, s2.json.id);
+    assert.equal(me.json.done[0].sessionId, s1.json.id); // 이전 응답은 그대로 남는다
+    const res1 = await t.call("GET", "/api/ut/results/" + s1.json.id, { token });
+    assert.equal(res1.json.groupName, "햇살반");
+    assert.equal(res1.json.votes.length, 2);
+
+    // 나중에 들어온 참여자는 진행 중인 그룹 투표에 바로 초대된다
+    const p2 = await t.call("POST", "/api/mobile/register", {
+      body: { username: "part2", password: "password123", nickname: "하늘", role: "participant" },
+    });
+    await t.call("POST", "/api/ut/join", { token: p2.json.token, body: { code: g.json.code } });
+    assert.equal((await t.call("GET", "/api/play/me", { token: p2.json.token })).json.todo.length, 2);
+
+    // 다른 지원자의 그룹으로는 투표를 열 수 없다
+    const other = await t.call("POST", "/api/mobile/register", {
+      body: { username: "worker2", password: "password123", nickname: "다른", role: "worker" },
+    });
+    const bad = await t.call("POST", "/api/ut/sessions", {
+      token: other.json.token,
+      body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: g.json.id },
+    });
+    assert.equal(bad.status, 404);
+  } finally {
+    await t.done();
+  }
+});
+
+test("그룹: 투표를 끝내도 그룹은 남고, 참여자 그룹 해제·지원자 그룹 삭제 뒤에도 이전 기록은 남는다", async () => {
+  const t = await setup();
+  try {
+    const reg = await t.call("POST", "/api/mobile/register", {
+      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+    });
+    const token = reg.json.token;
+    for (const id of t.ids)
+      await t.call("POST", "/api/worker/explanations/" + id, { token, body: { text: id + " 쉬운 설명" } });
+    const g = (await t.call("POST", "/api/ut/groups", { token, body: { name: "햇살반" } })).json;
+    const join = async (username) => {
+      const p = await t.call("POST", "/api/mobile/register", {
+        body: { username, password: "password123", nickname: username, role: "participant" },
+      });
+      await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: g.code } });
+      return p.json.token;
+    };
+    const a = await join("parta");
+    const b = await join("partb");
+    const open = (ids) =>
+      t.call("POST", "/api/ut/sessions", { token, body: { eventIds: ids, durationMinutes: 1440, groupId: g.id } });
+    const answer = async (pt) => {
+      const r = (await t.call("GET", "/api/play/me", { token: pt })).json.todo[0];
+      const answers = r.events.map((e) => ({ eventId: e.id, value: "like" }));
+      return t.call("POST", `/api/play/rounds/${r.roundId}/confirm`, { token: pt, body: { answers } });
+    };
+
+    // 1) 투표를 끝내도 그룹과 구성원은 그대로
+    const s1 = (await open(t.ids.slice(0, 2))).json;
+    assert.equal((await answer(a)).status, 200);
+    await t.call("POST", `/api/ut/sessions/${s1.id}/close`, { token });
+    assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 2);
+
+    // 2) 참여자 그룹 해제: 기록은 남고, 그 그룹의 새 투표는 안 보이고 고를 수도 없다
+    const s2 = (await open(t.ids.slice(2, 4))).json;
+    const r2 = (await t.call("GET", "/api/play/me", { token: a })).json.todo[0].roundId;
+    assert.equal((await t.call("POST", `/api/ut/groups/${g.id}/leave`, { token: token, body: {} })).status, 403);
+    assert.equal((await t.call("POST", `/api/ut/groups/${g.id}/leave`, { token: a, body: {} })).status, 200);
+    assert.deepEqual((await t.call("GET", "/api/ut/groups", { token: a })).json.items, []);
+    let me = (await t.call("GET", "/api/play/me", { token: a })).json;
+    assert.equal(me.todo.length, 0);
+    assert.equal(me.done[0].sessionId, s1.id);
+    const late = t.ids.slice(2, 4).map((eventId) => ({ eventId, value: "like" }));
+    assert.equal((await t.call("POST", `/api/play/rounds/${r2}/confirm`, { token: a, body: { answers: late } })).status, 403);
+    assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 1);
+
+    // 3) 지원자 그룹 삭제: 모든 참여자에게서 사라지고, 진행 중 투표는 끝나고, 결과는 남는다
+    assert.equal((await answer(b)).status, 200);
+    assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token: a })).status, 403);
+    assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token })).status, 200);
+    assert.deepEqual((await t.call("GET", "/api/ut/groups", { token })).json.items, []);
+    assert.deepEqual((await t.call("GET", "/api/ut/groups", { token: b })).json.items, []);
+    me = (await t.call("GET", "/api/play/me", { token: b })).json;
+    assert.deepEqual(me.groups, []);
+    assert.equal(me.done[0].sessionId, s2.id); // b가 고른 기록은 남는다
+    const res = (await t.call("GET", "/api/ut/results/" + s2.id, { token })).json;
+    assert.equal(res.status, "closed");
+    assert.equal(res.groupName, "햇살반");
+    assert.equal(res.groupDeleted, true);
+    assert.equal(res.votes.length, 2); // b의 응답 2건(전시 2개)
+    // 삭제된 그룹의 코드로는 들어갈 수 없고, 그 그룹으로 새 투표도 열 수 없다
+    assert.equal((await t.call("POST", "/api/ut/join", { token: b, body: { code: g.code } })).status, 404);
+    assert.equal((await open(t.ids.slice(0, 2))).status, 404);
   } finally {
     await t.done();
   }

@@ -44,7 +44,7 @@ function mobileOAuthReturn(flow, params) {
   const query = new URLSearchParams(params);
   if (flow.role) query.set("role", flow.role);
   if (flow.invite) query.set("join", flow.invite);
-  return "/ut?" + query;
+  return "/main?" + query;
 }
 const ADMIN_FRONTEND = path.resolve(config.root, "..", "admin", "frontend");
 const FRONTEND = path.join(config.root, "frontend");
@@ -58,9 +58,8 @@ const STATIC = {
   "/admin-console.html": "admin-console.html",
   "/admin-console.js": "admin-console.js",
   "/admin-console.css": "admin-console.css",
-  // 지원자·참여자 앱(/ut)
-  "/ut": "ut.html",
-  "/ut.html": "ut.html",
+  // 지원자·참여자 앱(/main). 예전 주소 /ut, /ut.html은 /main으로 넘긴다(handler 참고).
+  "/main": "ut.html",
   "/ut.css": "ut.css",
   "/ut.js": "ut.js",
   "/ut-play.js": "ut-play.js", // [B] 지원자 화면의 참여자 링크·방문 결정 패널
@@ -300,12 +299,14 @@ function handler(
       if (u.pathname.startsWith("/api/events/"))
         return send(events.detail(decodeURIComponent(u.pathname.slice("/api/events/".length))));
 
-      // ── 시작 주소: 이메일 로그인 상태면 탐색 화면, 아니면 지원자·참여자 앱(/ut)
+      // 예전 앱 주소(이미 보낸 초대 링크 ?join= 포함)는 쿼리를 그대로 붙여 /main으로 보낸다.
+      if (u.pathname === "/ut" || u.pathname === "/ut.html") return redirect("/main" + u.search);
+      // ── 시작 주소: 이메일 로그인 상태면 탐색 화면, 아니면 지원자·참여자 앱(/main)
       if (u.pathname === "/") {
         const token = sessionToken(req);
         const s = auth.touch(token);
         if (s) return redirect(afterLogin(s.user), s.renewedUntil && sessionCookie(token, s.renewedUntil));
-        return redirect("/ut");
+        return redirect("/main");
       }
       return await serveStatic(req, u, send, res);
     } catch (e) {

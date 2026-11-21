@@ -137,7 +137,7 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     return callback;
   }
   async function exchange(callback) {
-    assert.match(callback.headers.get("location"), /^\/ut\?oauth=complete/);
+    assert.match(callback.headers.get("location"), /^\/main\?oauth=complete/);
     assert.match(callback.headers.get("location"), /join=ABC123/);
     const grant = callback.headers.getSetCookie().find((entry) => entry.startsWith("gw_mobile_oauth="));
     assert.match(grant, /HttpOnly/);

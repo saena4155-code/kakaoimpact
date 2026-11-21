@@ -21,9 +21,15 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     return id;
   };
   const sessionState = (row) => (play.sessionOpen(row) ? "open" : "closed");
+  // 삭제된 그룹도 이름은 남겨서 이전 투표 기록에 보여 준다.
+  const groupRow = (groupId) => (groupId ? db.get("SELECT name,deleted_at FROM ut_groups WHERE id=?", [groupId]) : null);
+  const groupName = (groupId) => groupRow(groupId)?.name || "";
   const sessionJson = (r) => ({
     id: r.id,
     code: r.code,
+    groupId: r.group_id || null,
+    groupName: groupName(r.group_id),
+    groupDeleted: !!groupRow(r.group_id)?.deleted_at,
     eventIds: JSON.parse(r.event_ids),
     createdAt: r.created_at,
     expiresAt: r.expires_at,
@@ -132,17 +138,110 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   }
 
   // ── 투표(/api/ut) ────────────────────────────────────────────────────────
+  // 투표 코드와 그룹 초대코드는 같은 입력칸(?join=)을 쓰므로 서로 겹치지 않게 만든다.
   function newCode() {
     for (let i = 0; i < 10; i++) {
       const c = crypto.randomBytes(4).toString("hex").slice(0, 6).toUpperCase();
-      if (!db.get("SELECT id FROM ut_sessions WHERE code=?", [c])) return c;
+      if (!db.get("SELECT id FROM ut_sessions WHERE code=?", [c]) && !db.get("SELECT id FROM ut_groups WHERE code=?", [c]))
+        return c;
     }
     throw httpError(503, "코드 생성에 실패했어요. 다시 시도해 주세요.");
+  }
+
+  // ── 그룹 ────────────────────────────────────────────────────────────────
+  const groupMembers = (groupId) =>
+    db.all(
+      "SELECT m.user_id,m.client_id,m.joined_at,u.nickname FROM ut_group_members m JOIN mobile_users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY m.joined_at",
+      [groupId],
+    );
+  const groupJson = (g, withMembers) => {
+    const members = groupMembers(g.id);
+    return {
+      id: g.id,
+      name: g.name,
+      code: g.code,
+      createdAt: g.created_at,
+      memberCount: members.length,
+      ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, joinedAt: m.joined_at })) } : {}),
+    };
+  };
+
+  function listGroups(user) {
+    if (user.role === "worker")
+      return db
+        .all("SELECT * FROM ut_groups WHERE worker_id=? AND deleted_at IS NULL ORDER BY created_at DESC", [user.id])
+        .map((g) => groupJson(g, true));
+    return db
+      .all(
+        "SELECT g.* FROM ut_groups g JOIN ut_group_members m ON m.group_id=g.id WHERE m.user_id=? AND g.deleted_at IS NULL ORDER BY m.joined_at",
+        [user.id],
+      )
+      .map((g) => ({ id: g.id, name: g.name }));
+  }
+
+  async function createGroup(req, user) {
+    if (user.role !== "worker") throw httpError(403, "지원자만 그룹을 만들 수 있어요.");
+    const input = await readJson(req, 1024);
+    const name = String(input.name || "").trim();
+    if (name.length < 1 || name.length > 30) throw httpError(400, "그룹명을 1~30자로 적어 주세요.");
+    const group = { id: crypto.randomUUID(), worker_id: user.id, name, code: newCode(), created_at: nowIso() };
+    db.run("INSERT INTO ut_groups(id,worker_id,name,code,created_at) VALUES(?,?,?,?,?)", [
+      group.id,
+      group.worker_id,
+      group.name,
+      group.code,
+      group.created_at,
+    ]);
+    return groupJson(group, true);
+  }
+
+  // 참여자가 그룹 초대코드를 입력하면 그룹에 넣고, 그 그룹에서 진행 중인 투표에도 바로 초대한다.
+  function joinGroup(group, user) {
+    db.tx(() => {
+      const client = play.clientForUser(group.worker_id, user);
+      db.run("INSERT OR IGNORE INTO ut_group_members(group_id,user_id,client_id,joined_at) VALUES(?,?,?,?)", [
+        group.id,
+        user.id,
+        client.id,
+        nowIso(),
+      ]);
+      for (const s of db.all("SELECT * FROM ut_sessions WHERE group_id=?", [group.id]))
+        if (play.sessionOpen(s)) play.invite(s.id, client.id);
+    });
+    return { group: { id: group.id, name: group.name } };
+  }
+
+  // 참여자: 그룹 해제. 이미 한 투표 응답은 그대로 남고, 그 그룹의 새 투표는 더 보이지 않는다.
+  function leaveGroup(user, groupId) {
+    if (user.role !== "participant") throw httpError(403, "참여자만 그룹을 해제할 수 있어요.");
+    const left = db.run("DELETE FROM ut_group_members WHERE group_id=? AND user_id=?", [groupId, user.id]);
+    if (!left.changes) throw httpError(404, "가입한 그룹이 아니에요.");
+    return { ok: true };
+  }
+
+  // 지원자: 그룹 삭제. 모든 참여자의 그룹에서도 빠지고, 진행 중이던 그 그룹 투표는 끝낸다.
+  // 그룹으로 했던 투표·응답·결과는 지우지 않는다.
+  function deleteGroup(user, groupId) {
+    if (user.role !== "worker") throw httpError(403, "지원자만 그룹을 삭제할 수 있어요.");
+    const group = db.get("SELECT * FROM ut_groups WHERE id=? AND deleted_at IS NULL", [groupId]);
+    if (!group || group.worker_id !== user.id) throw httpError(404, "그룹을 찾을 수 없어요.");
+    const at = nowIso();
+    db.tx(() => {
+      db.run("UPDATE ut_groups SET deleted_at=? WHERE id=?", [at, group.id]);
+      db.run("DELETE FROM ut_group_members WHERE group_id=?", [group.id]);
+      db.run("UPDATE ut_sessions SET closed_at=? WHERE group_id=? AND closed_at IS NULL", [at, group.id]);
+    });
+    return { ok: true };
   }
 
   async function createSession(req, user) {
     if (user.role !== "worker") throw httpError(403, "지원자만 후보를 등록할 수 있어요.");
     const input = await readJson(req, 4096);
+    let group = null;
+    if (input.groupId != null) {
+      group = db.get("SELECT * FROM ut_groups WHERE id=? AND deleted_at IS NULL", [String(input.groupId)]);
+      if (!group || group.worker_id !== user.id) throw httpError(404, "그룹을 찾을 수 없어요.");
+    }
     const ids = input.eventIds;
     const minutes = Number(input.durationMinutes);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 43200)
@@ -162,27 +261,37 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     const createdAt = nowIso();
     const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
     db.tx(() => {
-      db.run("INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at) VALUES(?,?,?,?,?,?)", [
-        id,
-        code,
-        user.id,
-        JSON.stringify(ids),
-        createdAt,
-        expiresAt,
-      ]);
+      db.run(
+        "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id) VALUES(?,?,?,?,?,?,?)",
+        [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null],
+      );
       cards.snapshot(user.id, id, ids);
       play.createFirstRound(id, ids, user.id, createdAt);
+      // 그룹 구성원은 참여코드 없이 자동으로 초대된다.
+      if (group) for (const m of groupMembers(group.id)) play.invite(id, m.client_id);
     });
-    return { id, code, eventIds: ids, expiresAt, status: "open" };
+    return {
+      id,
+      code,
+      eventIds: ids,
+      expiresAt,
+      status: "open",
+      groupId: group?.id || null,
+      groupName: group?.name || "",
+      memberCount: group ? groupMembers(group.id).length : 0,
+    };
   }
 
-  // 참여자 계정으로 코드 입력. 응답은 /play 화면(스티커·일괄 확정)으로 이어진다.
+  // 참여자 계정으로 코드 입력. 그룹 초대코드면 그룹에 들어가고,
+  // 예전 투표 참여코드면 응답 화면(/play)으로 이어진다.
   async function join(req, user) {
     if (user.role !== "participant") throw httpError(403, "참여자 계정으로 접속해 주세요.");
     const input = await readJson(req, 1024);
     const code = String(input.code || "")
       .trim()
       .toUpperCase();
+    const group = db.get("SELECT * FROM ut_groups WHERE code=? AND deleted_at IS NULL", [code]);
+    if (group) return joinGroup(group, user);
     const row = db.get("SELECT * FROM ut_sessions WHERE code=?", [code]);
     if (!row) throw httpError(404, "참여 코드를 확인해 주세요.");
     if (!play.sessionOpen(row)) throw httpError(410, "종료된 투표예요. 참여코드와 초대 링크가 만료되었어요.");
@@ -226,6 +335,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     return {
       id: row.id,
       code: row.code,
+      groupName: groupName(row.group_id),
+      groupDeleted: !!groupRow(row.group_id)?.deleted_at,
       eventIds: round.eventIds,
       roundNo: round.round_no,
       events: round.eventIds.map((id) => cards.thumb(row.id, id)),
@@ -248,9 +359,21 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
                ORDER BY s.created_at DESC LIMIT 30`,
               [user.id, user.id],
             );
-      return [200, { items: rows.map(sessionJson) }];
+      // 참여자: 그룹을 해제했거나 그룹이 삭제됐으면 member=false(기록은 남지만 새로 고를 수는 없다)
+      const member = (r) =>
+        !r.group_id ||
+        !!db.get("SELECT 1 AS x FROM ut_group_members WHERE group_id=? AND user_id=?", [r.group_id, user.id]);
+      return [
+        200,
+        { items: rows.map((r) => (user.role === "worker" ? sessionJson(r) : { ...sessionJson(r), member: member(r) })) },
+      ];
     }
     if (action === "sessions" && req.method === "POST") return [201, await createSession(req, user)];
+    if (action === "groups" && req.method === "GET") return [200, { items: listGroups(user) }];
+    if (action === "groups" && req.method === "POST") return [201, await createGroup(req, user)];
+    const groupAction = /^groups\/([0-9a-f-]{36})(\/leave)?$/.exec(action);
+    if (groupAction && groupAction[2] && req.method === "POST") return [200, leaveGroup(user, groupAction[1])];
+    if (groupAction && !groupAction[2] && req.method === "DELETE") return [200, deleteGroup(user, groupAction[1])];
     if (action === "join" && req.method === "POST") return [200, await join(req, user)];
     if (action === "vote" && req.method === "POST") return [200, await legacyVote(req, user)];
     const close = /^sessions\/([0-9a-f-]{36})\/close$/.exec(action);

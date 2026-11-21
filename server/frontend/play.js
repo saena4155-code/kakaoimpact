@@ -28,7 +28,7 @@ const COPY = {
   recordsTitle: "내가 고른 것",
   recordsEmpty: "아직 고른 것이 없어요.",
   visitsTitle: "가기로 한 곳",
-  visitsEmpty: "아직 가기로 한 곳이 없어요.\n담당자와 함께 정하면 여기에 보여요.",
+  visitsEmpty: "아직 가기로 한 곳이 없어요.\n지원자와 함께 정하면 여기에 보여요.",
   question: "어느 전시에 가고 싶어요?",
   howTo: "스티커를 고르고 카드를 눌러요. 카드만 누르면 설명이 나와요.",
   trayLabel: "붙일 스티커",
@@ -42,7 +42,7 @@ const COPY = {
   close: "닫기",
   doneTop: "투표 결과",
   doneTitle: "다 골랐어요",
-  doneBody: "담당자와 함께 확인해 볼게요",
+  doneBody: "지원자와 함께 확인해 볼게요",
   moveHint: "스티커는 누르면 옮길 수 있어요",
   movePicked: "어디로 옮길까요? 다른 전시를 눌러요.",
   moved: "스티커를 옮겼어요.",
@@ -56,10 +56,10 @@ const COPY = {
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
   backToApp: "귀뜸 앱으로",
-  noStory: "아직 설명이 없어요. 담당자에게 물어봐 주세요.",
+  noStory: "아직 설명이 없어요. 지원자에게 물어봐 주세요.",
   linkExpired: "링크를 쓸 수 있는 기간이 지났어요.",
-  linkExpiredHelp: "담당자에게 새 링크를 받아 주세요.",
-  needLink: "담당자에게 받은 링크로 들어와 주세요.",
+  linkExpiredHelp: "지원자에게 새 링크를 받아 주세요.",
+  needLink: "지원자에게 받은 링크로 들어와 주세요.",
   photoFail: "사진을 불러오지 못했어요",
   back: "뒤로",
 };
@@ -158,9 +158,10 @@ const stickerChip = (key, cls = "") => {
 // ── 탭 화면 ─────────────────────────────────────────────────────────────────
 function headerView() {
   const alias = P.home?.alias || "";
+  const groups = P.home?.groups || [];
   return `<header class="pl-top">
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
-    <div class="pl-top-text"><small>${h(COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
+    <div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
     <button class="pl-icon-btn" data-act="settings" aria-label="${h(COPY.settingsTitle)}">🔔</button>
   </header>`;
 }
@@ -223,7 +224,7 @@ function settingsSheet() {
   const leave =
     P.home?.mode === "link"
       ? `<button class="pl-secondary pl-wide" data-act="leave">${h(COPY.leaveDevice)}</button>`
-      : `<a class="pl-secondary pl-wide" href="/ut">${h(COPY.backToApp)}</a>`;
+      : `<a class="pl-secondary pl-wide" href="/main">${h(COPY.backToApp)}</a>`;
   return `<div class="pl-sheet-backdrop" data-act="settings-close"><section class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-settings-title">
     <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
     <label class="pl-toggle"><input type="checkbox" disabled> ${h(COPY.notifyLabel)}</label>
@@ -545,7 +546,7 @@ async function act(name, el, event) {
       case "leave":
         if (!confirm(COPY.leaveConfirm)) break;
         await post("/api/play/logout", {});
-        location.replace("/ut");
+        location.replace("/main");
         break;
     }
   } catch (e) {

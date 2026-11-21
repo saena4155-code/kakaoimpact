@@ -1467,3 +1467,92 @@ a {
 .exhibition-description span + span {
   margin-top: 0.4em;
 }
+/* ── 그룹 ─────────────────────────────────────────────────────────── */
+.gw-group-banner {
+  margin: -4px 0 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #e4f1de;
+  color: #2f5f37;
+  font-weight: 800;
+  font-size: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.gw-group-join {
+  min-height: 58vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 24px 8px;
+}
+.gw-group-join-art {
+  font-size: 64px;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+.gw-group-join h2 {
+  margin: 4px 0;
+}
+.gw-group-join .sub {
+  line-height: 1.6;
+  margin-bottom: 14px;
+}
+.gw-join-big {
+  width: min(320px, 100%);
+  padding: 20px 16px;
+  font-size: 20px;
+  border-radius: 20px;
+}
+.gw-join-form {
+  width: min(320px, 100%);
+  text-align: left;
+}
+.gw-home-logout {
+  text-align: center;
+}
+.gw-p-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #e3e9e0;
+}
+.gw-p-session:first-child {
+  border-top: 0;
+}
+.gw-p-session > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.gw-p-session small {
+  color: #69766b;
+}
+.gw-p-session .btn {
+  width: auto;
+  flex: none;
+  padding: 10px 14px;
+  margin: 0;
+}
+.gw-group-code {
+  letter-spacing: 2px;
+  color: #376d40;
+}
+.gw-group-leave {
+  width: auto;
+  flex: none;
+  min-height: 40px;
+  padding: 8px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.gw-group-delete {
+  color: #b3261e;
+  margin-bottom: 0;
+}

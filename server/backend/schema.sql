@@ -50,6 +50,14 @@ CREATE TABLE IF NOT EXISTS gw_session_photos(session_id TEXT NOT NULL,event_id T
 CREATE TABLE IF NOT EXISTS gw_session_photo_settings(session_id TEXT NOT NULL,event_id TEXT NOT NULL,include_original INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(session_id,event_id));
 CREATE TABLE IF NOT EXISTS gw_session_photo_gallery(session_id TEXT NOT NULL,event_id TEXT NOT NULL,position INTEGER NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(session_id,event_id,position));
 CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id TEXT NOT NULL,model TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL);
+-- 그룹: 지원자가 그룹명을 정하고 초대코드를 만든다. 참여자는 초대코드로 그룹에 들어가고,
+-- 그 뒤 지원자가 그 그룹으로 연 투표(ut_sessions.group_id)에는 코드 없이 자동으로 초대된다.
+-- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).
+-- 투표를 끝내도 그룹은 그대로다.
+CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS ut_groups_worker ON ut_groups(worker_id);
+CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,PRIMARY KEY(group_id,user_id));
+CREATE INDEX IF NOT EXISTS ut_group_members_user ON ut_group_members(user_id);
 CREATE INDEX IF NOT EXISTS mobile_sessions_expires ON mobile_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS ut_sessions_worker ON ut_sessions(worker_id);
 

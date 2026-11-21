@@ -1,7 +1,7 @@
 {
   "name": "귀뜸 — 문화예술을 함께 고르는 앱",
   "short_name": "귀뜸",
-  "start_url": "/ut",
+  "start_url": "/main",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f9f8f1",

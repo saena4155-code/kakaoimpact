@@ -175,6 +175,11 @@ function createPlay(db, { events, cards, mobile }) {
         }
       : null;
 
+  // 그룹으로 연 투표는 지금도 그 그룹 구성원일 때만 고를 수 있다(그룹 해제·삭제 뒤에는 기록만 남는다).
+  const inGroup = (session, clientId) =>
+    !session.group_id ||
+    !!db.get("SELECT 1 AS x FROM ut_group_members WHERE group_id=? AND client_id=?", [session.group_id, clientId]);
+
   // 이 라운드에서 viewer가 응답할 당사자(초대받은 당사자 중 하나)
   function roundAccess(v, roundId) {
     const round = ID_RE.test(roundId) ? db.get("SELECT * FROM play_rounds WHERE id=?", [roundId]) : null;
@@ -196,7 +201,7 @@ function createPlay(db, { events, cards, mobile }) {
       sessionId: session.id,
       roundNo: round.round_no,
       isLatest: latest.id === round.id,
-      open: sessionOpen(session) && latest.id === round.id,
+      open: sessionOpen(session) && latest.id === round.id && inGroup(session, client.id),
       question: "어느 전시에 가고 싶어요?",
       cards: round.eventIds.map((id) => cards.card(session.id, id)),
       confirmed: confirmedJson(answers),
@@ -208,6 +213,7 @@ function createPlay(db, { events, cards, mobile }) {
     if (latestRound(session).id !== round.id)
       throw httpError(409, "새로 고를 내용이 있어요. 처음 화면에서 다시 열어 주세요.");
     if (!sessionOpen(session)) throw httpError(410, "고르는 시간이 끝났어요. 지원자 선생님께 알려 주세요.");
+    if (!inGroup(session, client.id)) throw httpError(403, "그룹에서 나와서 더 고를 수 없어요.");
     const list = Array.isArray(input.answers) ? input.answers : null;
     if (!list || list.length !== round.eventIds.length) throw httpError(400, "모든 사진에 스티커를 붙여 주세요.");
     const seen = new Set();
@@ -264,15 +270,24 @@ function createPlay(db, { events, cards, mobile }) {
             ...item,
             answers: Object.fromEntries(answers.map((a) => [a.event_id, a.value])),
             confirmedAt: answers[0].confirmed_at,
-            editable: sessionOpen(s),
+            editable: sessionOpen(s) && inGroup(s, s.client_id),
           });
-        else if (sessionOpen(s)) todo.push(item);
+        else if (sessionOpen(s) && inGroup(s, s.client_id)) todo.push(item);
         const d = latestDecision(s.id);
         if (d?.decision === "visit" && d.event_id)
           visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), decidedAt: d.created_at });
       }
     }
-    return { alias: v.alias, mode: v.kind, todo, done, visits };
+    const groups = ids.length
+      ? db
+          .all(
+            `SELECT DISTINCT g.name FROM ut_group_members m JOIN ut_groups g ON g.id=m.group_id
+             WHERE g.deleted_at IS NULL AND m.client_id IN (${ids.map(() => "?").join(",")}) ORDER BY m.joined_at`,
+            ids,
+          )
+          .map((g) => g.name)
+      : [];
+    return { alias: v.alias, mode: v.kind, groups, todo, done, visits };
   }
 
   // ── 지원자: 결과 요약·참여자·결정·새 라운드 ───────────────────────────────

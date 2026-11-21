@@ -7,6 +7,8 @@ const ADDED_COLUMNS = [
   ["ut_sessions", "expires_at", "TEXT"],
   ["ut_sessions", "closed_at", "TEXT"],
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
+  ["ut_sessions", "group_id", "TEXT"],
+  ["ut_groups", "deleted_at", "TEXT"],
 ];
 function migrate(db) {
   for (const [table, column, type] of ADDED_COLUMNS) {
@@ -17,6 +19,7 @@ function migrate(db) {
     if (cols.length && !cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
   // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
+  db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");
   db.exec("DROP INDEX IF EXISTS play_responses_once");
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",
