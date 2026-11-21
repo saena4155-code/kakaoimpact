@@ -18,7 +18,7 @@ const names = {
   address: "주소",
   start: "시작일",
   end: "종료일",
-  price: "가격",
+  price: "관람료",
   image: "대표 이미지 URL",
   poster: "포스터 URL",
   thumbnail: "썸네일 URL",
@@ -27,6 +27,12 @@ const names = {
   genre: "분야",
   region: "지역",
 };
+
+const eventFieldGroups = [
+  ["기본 정보", ["title", "genre", "region", "start", "end", "price", "description"]],
+  ["장소", ["venue", "address"]],
+  ["이미지 및 링크", ["image", "placeUrl", "poster", "thumbnail", "url"]],
+];
 
 // ========================================
 // 2. 알림 메시지
@@ -321,38 +327,8 @@ async function openEvent(id) {
     // 수정할 전시 제목
     $("selected").textContent = "수정: " + (data.fields.title?.value || id);
 
-    // 기존 입력 필드 초기화
     $("fields").replaceChildren();
-
-    // 전시정보 입력 필드 생성
-    for (const [key, label] of Object.entries(names)) {
-      const wrapper = document.createElement("div");
-      const fieldLabel = document.createElement("label");
-
-      fieldLabel.className = "field";
-
-      // 제목과 설명은 넓게 표시
-      if (key === "description" || key === "title") {
-        fieldLabel.classList.add("full");
-      }
-
-      fieldLabel.textContent = label;
-
-      // 설명은 textarea 사용
-      const input = key === "description" ? document.createElement("textarea") : document.createElement("input");
-
-      input.dataset.field = key;
-
-      input.value = String(data.fields[key]?.value || "");
-
-      fieldLabel.append(input);
-      wrapper.append(fieldLabel);
-
-      $("fields").append(wrapper);
-    }
-
-    // 사진 미리보기 갱신
-    updatePreview();
+    renderEventFields(Object.fromEntries(Object.entries(data.fields).map(([key, field]) => [key, field?.value])));
 
     // 수정 화면 표시
     $("editor").hidden = false;
@@ -367,6 +343,49 @@ async function openEvent(id) {
   } catch (error) {
     notice(error.message);
   }
+}
+
+function renderEventFields(newValues = {}) {
+  const container = $("fields");
+  const existing = new Map([...container.querySelectorAll("[data-field]")].map((input) => [input.dataset.field, input]));
+  const groups = [];
+  for (const [heading, keys] of eventFieldGroups) {
+    const group = document.createElement("fieldset");
+    group.className = "event-field-group";
+    const legend = document.createElement("legend");
+    legend.textContent = heading;
+    const grid = document.createElement("div");
+    grid.className = "form-grid";
+    for (const key of keys) {
+      const previous = existing.get(key);
+      if (previous && (previous.value.trim() || previous.value !== previous.defaultValue)) {
+        grid.append(previous.parentElement);
+        continue;
+      }
+      const value = String(newValues[key] ?? "");
+      if (!value.trim()) continue;
+      const label = document.createElement("label");
+      label.className = ["title", "price", "description"].includes(key) ? "field full" : "field";
+      label.textContent = names[key];
+      const input = document.createElement(key === "description" ? "textarea" : "input");
+      input.dataset.field = key;
+      if (key === "start" || key === "end") {
+        input.type = "date";
+        input.value = value;
+        if (input.value !== value) input.type = "text";
+      }
+      input.defaultValue = value;
+      input.value = value;
+      label.append(input);
+      grid.append(label);
+    }
+    if (grid.childElementCount) {
+      group.append(legend, grid);
+      groups.push(group);
+    }
+  }
+  container.replaceChildren(...groups);
+  updatePreview();
 }
 
 const accessibilityLabels = { AVAILABLE: "가능", UNAVAILABLE: "불가", UNKNOWN: "미확인" };
@@ -484,23 +503,20 @@ $("saveBtn").onclick = async () => {
     return;
   }
 
-  // 저장 전 확인
-  if (!confirm("전시 기본정보를 수정하시겠습니까?")) {
-    return;
-  }
-
-  // 수정된 입력값 수집
-  const values = {};
-
-  for (const input of $("fields").querySelectorAll("[data-field]")) {
-    values[input.dataset.field] = input.value;
-  }
+  const id = current;
+  const edited = [...$("fields").querySelectorAll("[data-field]")].filter((input) => input.value !== input.defaultValue);
+  const values = Object.fromEntries(edited.map((input) => [input.dataset.field, input.value]));
+  if (!edited.length) return notice("변경된 항목이 없습니다.");
+  if (!confirm("전시 기본정보를 수정하시겠습니까?")) return;
 
   try {
-    await api("event/" + encodeURIComponent(current), {
+    await api("event/" + encodeURIComponent(id), {
       method: "PUT",
       body: JSON.stringify({ values }),
     });
+    if (current !== id || !edited[0].isConnected) return;
+    for (const input of edited) input.defaultValue = values[input.dataset.field];
+    renderEventFields();
 
     notice("저장되었습니다. 일반 전시 화면을 새로고침하여 확인하세요.");
 
@@ -605,8 +621,6 @@ async function runNaver(force) {
   const id = current,
     btn = $(force ? "naverRefreshBtn" : "naverSearchBtn");
   if (force && !confirm("네이버 API를 다시 호출합니다. 계속할까요?")) return;
-  const inputs = [...$("fields").querySelectorAll("[data-field]")];
-  const previous = new Map(inputs.map((input) => [input, input.value]));
   btn.disabled = true;
   try {
     const result = await api("naver/search/" + encodeURIComponent(id), {
@@ -615,10 +629,14 @@ async function runNaver(force) {
     });
     if (current !== id) return;
     showCandidates(result.candidates);
-    for (const input of inputs) {
+    for (const input of $("fields").querySelectorAll("[data-field]")) {
       const value = result.filled?.[input.dataset.field];
-      if (value && input.isConnected && input.value === previous.get(input)) input.value = value;
+      if (value && input.value === input.defaultValue) {
+        input.defaultValue = value;
+        input.value = value;
+      }
     }
+    renderEventFields(result.filled);
     const filledCount = Object.keys(result.filled || {}).length;
     notice(filledCount ? `후보에서 전시 정보 ${filledCount}개 항목을 채웠습니다.` :
       result.matched ? "전시와 일치하는 후보를 확인했습니다." : "후보에서 확인할 수 있는 전시 정보를 찾지 못했습니다.");

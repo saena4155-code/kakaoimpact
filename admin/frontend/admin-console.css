@@ -274,6 +274,24 @@ button {
 .field.full {
   grid-column: 1/-1;
 }
+.event-field-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.event-field-group + .event-field-group {
+  margin-top: 24px;
+}
+.event-field-group legend {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #d4dfd0;
+  color: #263c2b;
+  font-weight: 800;
+}
 .actions {
   display: flex;
   gap: 10px;
