@@ -20,6 +20,13 @@ function migrate(db) {
   }
   // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
   db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");
+  // 쉬운 글 작성 가이드가 바뀌어(2026-11-22) 예전 규칙으로 만든 AI 쉬운 글 캐시를 한 번만 비운다.
+  // 지원자가 저장한 설명(gw_worker_explanations)과 보낸 투표 속 설명(gw_session_explanations)은 건드리지 않는다.
+  const reset = "easy-ai-cache-reset-guide-2026-11-22";
+  if (!db.prepare("SELECT 1 AS x FROM gw_auto_migrations WHERE name=?").get(reset)) {
+    db.exec("DELETE FROM gw_easy_ai_cache");
+    db.prepare("INSERT INTO gw_auto_migrations(name) VALUES(?)").run(reset);
+  }
   db.exec("DROP INDEX IF EXISTS play_responses_once");
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",

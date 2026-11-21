@@ -4,21 +4,20 @@
 // 결과는 캐시에 저장하고, 지원자가 저장한 설명은 덮어쓰지 않는다(저장은 지원자가 직접 한다).
 const crypto = require("node:crypto");
 const { config } = require("./config");
-const { createAI, EASY_DESCRIPTION_RULES } = require("./ai");
+const { createAI, EASY_GUIDE_VERSION } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
-const sentenceSegmenter = new Intl.Segmenter("ko", { granularity: "sentence" });
-
+// 쉬운 글 작성 가이드 검사: 3~5문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
+// 특수문자·문장부호 없음(한글·영문 고유명사·숫자·띄어쓰기만).
 function followsEasyDescriptionRules(text) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   return lines.length >= 3 && lines.length <= 5 && lines.every((line) =>
-    [...line].length <= 45 && /[가-힣]요[.!?…。！？]*$/u.test(line) &&
-    Array.from(sentenceSegmenter.segment(line)).length === 1,
+    [...line].length <= 45 && /^[가-힣A-Za-z0-9 ]+$/u.test(line) && /[가-힣]요$/u.test(line),
   );
 }
 
 function failureHint(reason) {
-  if (reason === "EASY_DESCRIPTION_FORMAT") return "생성된 글이 문장 길이 또는 말투 기준을 충족하지 못했어요. 다시 시도하거나 직접 수정해 주세요.";
+  if (reason === "EASY_DESCRIPTION_FORMAT") return "생성된 글이 쉬운 글 작성 가이드(문장 수·길이·말투·문장부호)를 지키지 못했어요. 다시 시도하거나 직접 수정해 주세요.";
   if (/404|NOT_FOUND|model/i.test(reason)) return "Gemini 모델 이름을 확인해 주세요.";
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "Gemini 사용량 제한을 확인해 주세요.";
   if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return "Gemini API 키와 권한을 확인해 주세요.";
@@ -48,16 +47,12 @@ function createEasyDescription(core, events, mobile) {
       genre: event.fields.genre?.value || "",
       description: verified.original,
     };
-    const factsJson = JSON.stringify(facts);
-    const key = cacheKey(JSON.stringify(["easy-description", eventId, facts]));
-    const current = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
-    const cached = current && followsEasyDescriptionRules(current.text) ? current :
-      db.all("SELECT cache_key,model,text FROM gw_easy_ai_cache WHERE event_id=? ORDER BY created_at DESC", [eventId])
-        .find((entry) => (
-          entry.cache_key === cacheKey(entry.model + ":" + eventId + ":" + factsJson) ||
-          entry.cache_key === cacheKey(JSON.stringify([entry.model, eventId, EASY_DESCRIPTION_RULES, facts]))
-        ) && followsEasyDescriptionRules(entry.text));
-    if (cached) return [200, { text: cached.text, source: "gemini", cached: true }];
+    // 캐시 키: 가이드 버전 + 전시 + 원문. 모델을 바꿔도 같은 원문이면 다시 쓰고(Gemini 호출 절약),
+    // 가이드가 바뀌면(EASY_GUIDE_VERSION) 새로 만든다.
+    const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, eventId, facts]));
+    const cached = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
+    if (cached && followsEasyDescriptionRules(cached.text))
+      return [200, { text: cached.text, source: "gemini", cached: true }];
     if (!config.aiKey)
       return [
         503,
@@ -103,4 +98,4 @@ function createEasyDescription(core, events, mobile) {
   return { route };
 }
 
-module.exports = { createEasyDescription };
+module.exports = { createEasyDescription, followsEasyDescriptionRules };

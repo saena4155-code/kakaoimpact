@@ -518,8 +518,11 @@ button:disabled {
   background: #fff;
   font-size: 1.4rem;
 }
+/* 쉬운 글 작성 가이드: 뚜렷한 고딕체, 14pt(약 19px) 이상, 줄 간격 여유 */
 .pl-story {
-  font-size: 1.1rem;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Dotum, Gulim, sans-serif;
+  font-size: 19px;
+  line-height: 1.9;
   margin: 14px 0;
 }
 .pl-info {

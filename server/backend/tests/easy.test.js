@@ -1,0 +1,126 @@
+// AI 쉬운 글: 쉬운 글 작성 가이드 검사 · 가이드 변경 시 캐시 1회 리셋 · 같은 원문은 Gemini를 다시 부르지 않음
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const network = require("../network");
+const { config } = require("../config");
+const { openDatabase } = require("../database");
+const { followsEasyDescriptionRules } = require("../easy-description");
+
+const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"];
+
+test("쉬운 글 작성 가이드 검사: 3~5문장·45자·해요체·문장부호 없음", () => {
+  assert.equal(followsEasyDescriptionRules(GOOD.join("\n")), true);
+  assert.equal(followsEasyDescriptionRules(GOOD.slice(0, 2).join("\n")), false); // 2문장
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림이 예뻐요."].join("\n")), false); // 마침표
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림, 사진이 있어요"].join("\n")), false); // 쉼표
+  assert.equal(followsEasyDescriptionRules([...GOOD, "‘바다’를 볼 수 있어요"].join("\n")), false); // 따옴표
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림을 사용함"].join("\n")), false); // 명사형 끝맺음
+  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(44) + "요"].join("\n")), true); // 45자는 허용
+  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(45) + "요"].join("\n")), false); // 46자
+});
+
+test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고, 지원자가 저장한 설명은 남긴다", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-easy-"));
+  const file = path.join(dir, "t.sqlite3");
+  try {
+    let db = openDatabase(file);
+    // 예전 가이드로 만든 캐시가 남아 있던 DB를 흉내 낸다
+    db.run("DELETE FROM gw_auto_migrations WHERE name LIKE 'easy-ai-cache-reset%'");
+    db.run("INSERT INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES('old','ev','m','예전 글이에요.','t')");
+    db.run("INSERT INTO gw_worker_explanations(event_id,worker_id,explanation,updated_at) VALUES('ev','w','지원자 글','t')");
+    db.close();
+    db = openDatabase(file);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 0);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_worker_explanations").n, 1);
+    // 리셋은 한 번만: 새 가이드로 만든 캐시는 다시 열어도 남는다
+    db.run("INSERT INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES('new','ev','m','새 글','t')");
+    db.close();
+    db = openDatabase(file);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시 써서 Gemini를 한 번만 부른다", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-easy-"));
+  const db = openDatabase(path.join(dir, "t.sqlite3"));
+  const saved = { request: network.request, aiKey: config.aiKey, model: config.model, provider: config.aiProvider };
+  const prompts = [];
+  let reply = { sentences: ["당신은 바다 그림을 볼 수 있어요.", "그림은 파란색이에요!", "그림은 크고 넓어요"] };
+  network.request = async (url, opts) => {
+    if (!url.includes("generativelanguage")) throw Error("unexpected " + url);
+    prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
+    const text = JSON.stringify(reply);
+    return { raw: Buffer.from(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] })) };
+  };
+  Object.assign(config, { aiKey: "test-key", model: "test-model", aiProvider: "gemini" });
+  // server.js는 network.request를 쓰는 AI를 만들 때 읽으므로 스텁을 넣은 뒤에 불러온다
+  const { createCore } = require("../core");
+  const { handler } = require("../server");
+  const server = http.createServer(handler(createCore(db), { schedule() {} }, { diagnostics: () => ({}) }));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const call = (method, p, { token, body } = {}) =>
+    new Promise((resolve, reject) => {
+      const headers = { Host: "localhost:" + config.port, Origin: "http://localhost:" + config.port };
+      if (token) headers.Authorization = "Bearer " + token;
+      if (body) headers["Content-Type"] = "application/json";
+      const r = http.request({ port: server.address().port, method, path: p, headers }, (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(data || "null") }));
+      });
+      r.on("error", reject);
+      if (body) r.write(JSON.stringify(body));
+      r.end();
+    });
+  try {
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-sea','s1',?,?)", [
+      JSON.stringify({ title: { value: "바다 전시" }, genre: { value: "전시" } }),
+      new Date().toISOString(),
+    ]);
+    db.run(
+      "INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES('ev-sea','바다를 그린 그림을 전시합니다.','https://example.com','human_verified','t')",
+    );
+    const reg = await call("POST", "/api/mobile/register", {
+      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+    });
+    const token = reg.json.token;
+
+    const first = await call("GET", "/api/easy-description/ev-sea", { token });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.cached, false);
+    // 문장 끝 부호는 떼고 저장한다
+    assert.equal(first.json.text, "당신은 바다 그림을 볼 수 있어요\n그림은 파란색이에요\n그림은 크고 넓어요");
+    assert.match(prompts[0], /한자어, 약어, 속어, 은어, 외국어는 쓰지 않는다/);
+    assert.match(prompts[0], /특수문자와 문장부호/);
+    assert.match(prompts[0], /주어는 ‘나’ 또는 ‘당신’/);
+    assert.match(prompts[0], /서술어를 하나만/);
+
+    // 같은 원문: 모델을 바꿔도 캐시를 다시 쓰고 Gemini는 부르지 않는다
+    config.model = "other-model";
+    const again = await call("GET", "/api/easy-description/ev-sea", { token });
+    assert.equal(again.json.cached, true);
+    assert.equal(again.json.text, first.json.text);
+    assert.equal(prompts.length, 1);
+
+    // 원문이 바뀌면 새로 만들고, 가이드를 지키지 못한 글은 저장하지 않는다
+    db.run("UPDATE gw_verified_sources SET original='산을 그린 그림을 전시합니다.' WHERE event_id='ev-sea'");
+    reply = { sentences: ["산, 나무가 있어요", "그림이에요", "크고 넓어요"] };
+    const bad = await call("GET", "/api/easy-description/ev-sea", { token });
+    assert.equal(bad.status, 502);
+    assert.match(bad.json.error, /쉬운 글 작성 가이드/);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+  } finally {
+    Object.assign(network, { request: saved.request });
+    Object.assign(config, { aiKey: saved.aiKey, model: saved.model, aiProvider: saved.provider });
+    await new Promise((r) => server.close(r));
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -535,8 +535,11 @@ a {
   text-transform: uppercase;
   letter-spacing: 3px;
 }
+/* 쉬운 글 작성 가이드: 뚜렷한 고딕체, 14pt(약 19px) 이상, 줄 간격 여유 */
 .gw-easy-paragraph {
   white-space: pre-line;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Dotum, Gulim, sans-serif;
+  font-size: 19px;
   line-height: 1.9;
 }
 .gw-pre-line {
