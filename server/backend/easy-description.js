@@ -10,7 +10,6 @@ const { httpError, nowIso } = require("./http");
 const VERIFIED = "verification IN ('human_verified','official_api','auto_matched_official_url')";
 
 function failureHint(reason) {
-  if (/DAILY_LIMIT_ai/i.test(reason)) return "귀뜸 AI 일일 한도를 사용했습니다. 다음 초기화 후 다시 시도해 주세요.";
   if (/404|NOT_FOUND|model/i.test(reason)) return "Gemini 모델 이름을 확인해 주세요.";
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "Gemini 사용량 제한을 확인해 주세요.";
   if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return "Gemini API 키와 권한을 확인해 주세요.";

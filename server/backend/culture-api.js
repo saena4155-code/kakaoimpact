@@ -73,7 +73,7 @@ function fields(row) {
 function createCultureAPI(core, transport = network.request) {
   async function call(operation, params) {
     if (!config.apiKey) throw Error("DATA_SERVICE_KEY_MISSING");
-    core.usage("api", config.apiLimit);
+    core.usage("api");
     const u = new URL("https://apis.data.go.kr/B553457/cultureinfo/" + operation);
     let key = config.apiKey;
     try {

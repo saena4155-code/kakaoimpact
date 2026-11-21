@@ -2,7 +2,7 @@
 // 전시 조회(목록·상세·상태). DB만 읽고 외부 API를 기다리지 않는다.
 const { config } = require("./config");
 const { loads, validDate } = require("./core");
-const { isSupportedExhibition, regionKey } = require("./regions");
+const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regions");
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 
@@ -37,14 +37,12 @@ function createEvents(db, accessibility) {
     const date = visit || (q.get("ongoing") === "1" ? todayKST() : "");
     const tags = new Map(db.all("SELECT event_id,tags FROM features").map((f) => [f.event_id, loads(f.tags, [])]));
 
-    const regions = new Set();
     const items = [];
     for (const row of db.all("SELECT * FROM events ORDER BY created DESC")) {
       const e = publicEvent(row);
       const v = (k) => e.fields[k]?.value || "";
       const eventRegion = regionKey(v("region"));
       if (!isSupportedExhibition(eventRegion, v("genre"))) continue;
-      regions.add(eventRegion);
       e.fields.region = { ...e.fields.region, value: eventRegion };
       if (ids && !ids.has(e.id)) continue;
       if (keyword && !["title", "venue", "region", "address"].map(v).join(" ").toLowerCase().includes(keyword))
@@ -62,7 +60,7 @@ function createEvents(db, accessibility) {
     const ranked = rankEvents(items, interests, sort);
     const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
     for (const item of paged) item.accessibility = accessibility.forFields(item.fields, item.id);
-    return { items: paged, total: items.length, page, regions: [...regions].filter(Boolean).sort() };
+    return { items: paged, total: items.length, page, regions: exhibitionRegions };
   }
 
   // GET /api/events/:id

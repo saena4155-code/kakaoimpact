@@ -102,7 +102,6 @@ function handler(
   const social = createSocial(db, auth);
   const superAdmin = createSuperAdmin(db);
   const authLimit = rateLimiter(10, 15 * 60 * 1000); // 가입·로그인: 15분 10회
-  const searchLimit = rateLimiter(10, 60 * 1000); // 수집 요청: 1분 10회
 
   const events = createEvents(db, accessibility);
   const cards = createCards(db, events);
@@ -239,7 +238,6 @@ function handler(
         if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
         if (u.pathname !== "/api/search") throw httpError(404, "NOT_FOUND");
         if (!config.apiKey) throw httpError(503, ".env에 DATA_SERVICE_KEY를 설정하고 재시작하세요.");
-        if (!searchLimit(ip)) throw httpError(429, "1분에 최대 10번 검색할 수 있습니다.");
         const input = await readJson(req, 2048, "입력이 너무 큽니다.");
         const q = String(input.q || "").trim();
         const region = String(input.region || "").trim();

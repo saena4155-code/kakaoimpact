@@ -12,23 +12,11 @@ function parseJson(text) {
     throw Error("GEMINI_INVALID_JSON");
   }
 }
-let nextAiSlot = 0;
-let aiQueue = Promise.resolve();
-function reserveAiSlot() {
-  const now = Date.now();
-  const wait = Math.max(0, nextAiSlot - now);
-  nextAiSlot = Math.max(now, nextAiSlot) + config.aiIntervalMs;
-  return new Promise((resolve) => setTimeout(resolve, wait));
-}
 function createAI(core, transport = network.request) {
   async function ask(instruction, web = false) {
     if (config.aiProvider !== "gemini") throw Error("AI_PROVIDER_UNSUPPORTED: gemini만 지원합니다.");
     if (!config.aiKey || !config.model) throw Error("GEMINI_NOT_CONFIGURED");
-    // Serialize AI requests to respect the free-tier RPM; usage counts attempts.
-    const slot = aiQueue.then(reserveAiSlot);
-    aiQueue = slot.catch(() => {});
-    await slot;
-    core.usage("ai", config.aiLimit);
+    core.usage("ai");
     const payload = {
       systemInstruction: {
         parts: [

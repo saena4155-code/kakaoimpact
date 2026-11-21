@@ -6,7 +6,6 @@ const { config } = require("../../server/backend/config");
 const culture = require("../../server/backend/culture-api");
 const { validDate } = require("../../server/backend/core");
 const { isSupportedExhibition } = require("../../server/backend/regions");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (s) =>
   String(s || "")
     .replace(/<[^>]*>/g, " ")
@@ -260,24 +259,19 @@ function createRunner(db) {
     state.review = 0;
     state.lastRun = new Date().toISOString();
     try {
-      const today = new Date().toISOString().slice(0, 10);
-      const used = db.get("SELECT COUNT(*) n FROM gw_naver_usage WHERE substr(called_at,1,10)=?", [today]).n;
-      let remaining = Math.max(0, Math.min(100, config.naverDailyLimit) - used);
-      const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC LIMIT 15000");
+      const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC");
       const cultureClient = culture.createCultureAPI({ usage: () => {} });
-      let detailRemaining = config.apiKey ? Math.min(80, remaining) : 0;
       for (const row of rows) {
         if (stop) break;
         const f = JSON.parse(row.fields || "{}");
         if (!isSupportedExhibition(f.region?.value, f.genre?.value)) continue;
         if (
-          detailRemaining > 0 &&
+          config.apiKey &&
           /^culture:\d+$/.test(row.id) &&
           (!known(f, "description") || !known(f, "address") || !known(f, "price"))
         ) {
           const priorDetail = db.get("SELECT checked_at FROM gw_culture_detail_attempts WHERE event_id=?", [row.id]);
           if (!priorDetail || Date.now() - Date.parse(priorDetail.checked_at) > 30 * 86400000) {
-            detailRemaining--;
             await cultureDetail(db, row.id, f, cultureClient);
           }
         }
@@ -303,11 +297,9 @@ function createRunner(db) {
             if (previousSearch?.fingerprint === fp && previousSearch.status === "ok")
               candidates = JSON.parse(previousSearch.candidates || "[]");
             else {
-              if (remaining <= 0) continue;
               const title = val(f, "title");
               if (!title) continue;
               db.run("INSERT INTO gw_naver_usage(event_id,called_at) VALUES(?,?)", [row.id, new Date().toISOString()]);
-              remaining--;
               try {
                 candidates = await naver.lookup(title, val(f, "venue"));
               } catch (e) {
@@ -324,7 +316,6 @@ function createRunner(db) {
                   error,
                 ],
               );
-              await sleep(450);
             }
             result = error ? "search_error" : await enrich(db, row.id, f, candidates);
           }

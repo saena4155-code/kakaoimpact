@@ -182,18 +182,14 @@ function createCore(db) {
       db.run("UPDATE reviews SET status=?,decided=? WHERE id=?", [approve ? "approved" : "rejected", now(), id]);
     });
   }
-  function usage(kind, limit) {
-    db.tx(() => {
-      const day = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Seoul",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date());
-      const n = db.get("SELECT count FROM usage WHERE day=? AND kind=?", [day, kind]);
-      if (n && n.count >= limit) throw Error("DAILY_LIMIT_" + kind);
-      db.run("INSERT INTO usage VALUES(?,?,1) ON CONFLICT(day,kind) DO UPDATE SET count=count+1", [day, kind]);
-    });
+  function usage(kind) {
+    const day = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    db.run("INSERT INTO usage VALUES(?,?,1) ON CONFLICT(day,kind) DO UPDATE SET count=count+1", [day, kind]);
   }
   return { db, merge, enqueue, review, approveMany, decide, usage };
 }

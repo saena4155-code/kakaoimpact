@@ -259,11 +259,11 @@ async function load() {
     if (c.signal.aborted) return;
     items = d.items;
     total = d.total;
-    const regions = [...new Set([...d.regions, ...(selectedRegion ? [selectedRegion] : [])])];
+    const regions = d.regions;
     $("#regions").innerHTML =
       '<button class="chip ' +
       (!selectedRegion ? "active" : "") +
-      '" data-region="">전체 지역</button>' +
+      '" data-region="">전체 전시</button>' +
       regions
         .map(
           (r) =>

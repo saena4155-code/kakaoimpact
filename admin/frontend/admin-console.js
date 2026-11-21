@@ -571,7 +571,7 @@ async function loadNaverStatus(id) {
     const [status, detail] = await Promise.all([api("naver/status"), api("naver/event/" + encodeURIComponent(id))]);
     if (current !== id) return;
     $("naverStatus").textContent =
-      `API ${status.configured ? "설정됨" : "미설정"} · 오늘 검색한 전시 ${status.used}/${status.limit}건 · 공식 원문 승인 ${status.approved}건` +
+      `API ${status.configured ? "설정됨" : "미설정"} · 오늘 네이버 검색 ${status.used}회 · 공식 원문 승인 ${status.approved}건` +
       (detail.search
         ? ` · 이 전시: ${detail.search.status}${detail.search.stale ? " (정보 변경됨)" : ""}`
         : " · 이 전시: 미검색");

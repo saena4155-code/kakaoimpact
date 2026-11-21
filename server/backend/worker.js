@@ -252,7 +252,7 @@ function createWorker(core, api, ai, hooks = {}) {
     } catch (e) {
       const attempt = r.attempts + 1,
         msg = redact(e.message).slice(0, 350),
-        delay = msg.includes("DAILY_LIMIT") ? 86400 : Math.min(3600, 30 * 2 ** attempt);
+        delay = Math.min(3600, 30 * 2 ** attempt);
       db.run("UPDATE jobs SET status=?,next_at=?,last_error=?,updated=? WHERE id=?", [
         attempt >= config.attempts ? "failed" : "retry",
         Date.now() / 1000 + delay,

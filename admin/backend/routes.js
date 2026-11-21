@@ -40,7 +40,6 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     return send({
       configured: !!(config.naverId && config.naverSecret),
       used,
-      limit: Math.min(100, config.naverDailyLimit),
       searched: counts,
       approved,
       auto,
@@ -84,12 +83,9 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
         .map(([key, field]) => [key, field.value]));
       return send({ cached, candidates, status, matched, filled });
     };
-    if (prev && prev.fingerprint === fp && !force)
+    if (prev && prev.fingerprint === fp && prev.status !== "error" && !force)
       return finishSearch(true, loads(prev.candidates, []).slice(0, naver.candidateLimit), prev.status);
     if (!config.naverId || !config.naverSecret) throw httpError(503, "네이버 인증키를 server/.env에 설정해 주세요.");
-    const today = new Date().toISOString().slice(0, 10);
-    const used = db.get("SELECT COUNT(*) AS n FROM gw_naver_usage WHERE substr(called_at,1,10)=?", [today]).n;
-    if (used >= Math.min(100, config.naverDailyLimit)) throw httpError(429, "귀뜸의 하루 검색 제한에 도달했습니다.");
     const title = String(f.title?.value || "").trim();
     if (!title) throw httpError(422, "전시 제목이 없습니다.");
     // 요청 전에 사용량을 기록하여 실패 및 재검색도 실제 호출로 계산합니다.
@@ -109,6 +105,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       "INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates,error=excluded.error",
       [id, fp, new Date().toISOString(), status, JSON.stringify(candidates), error],
     );
+    if (error === "HTTP_429") throw httpError(429, "네이버 API의 요청 한도에 도달했습니다.");
     if (status === "error") throw httpError(502, "네이버 검색 실패: " + error);
     return finishSearch(false, candidates, status);
   }

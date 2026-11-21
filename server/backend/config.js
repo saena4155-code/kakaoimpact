@@ -26,14 +26,9 @@ const config = {
   aiProvider: (process.env.AI_PROVIDER || "gemini").trim().toLowerCase(),
   // AI_MODEL이 우선, GEMINI_MODEL은 예전 이름(호환용)
   model: (process.env.AI_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim(),
-  aiIntervalMs: number("AI_REQUEST_INTERVAL_MS", 15000, 12000, 600000),
   pageSize: number("API_PAGE_SIZE", 100, 1, 1000),
   maxPages: number("MAX_SYNC_PAGES", 1000),
   attempts: number("MAX_ATTEMPTS", 5, 1, 20),
-  apiLimit: number("DAILY_API_LIMIT", 8000),
-  // AI_DAILY_LIMIT이 우선, DAILY_AI_LIMIT은 예전 이름(호환용)
-  aiLimit: number("AI_DAILY_LIMIT", process.env.DAILY_AI_LIMIT || 15, 1, 100000),
-  naverDailyLimit: number("NAVER_DAILY_LIMIT", 100, 1, 1000),
   lookback: number("LOOKBACK_DAYS", 90, 0),
   lookahead: number("LOOKAHEAD_DAYS", 365, 0),
   interval: number("SYNC_INTERVAL_HOURS", 24, 1, 8760),
