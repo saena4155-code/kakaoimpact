@@ -240,16 +240,9 @@ async function enrich(db, id, f, candidates) {
   });
 }
 function createRunner(db) {
-  // 테이블은 server/backend/schema.sql(관리자 구역)에서 만든다.
-  // 매칭 방식을 바꾼 뒤 예전 후보를 한 번 다시 검사한다.
-  if (!db.get("SELECT name FROM gw_auto_migrations WHERE name=?", ["edition_fact_matching_v2"])) {
-    db.run("UPDATE gw_naver_auto SET checked_at='1970-01-01T00:00:00.000Z' WHERE result='needs_review'");
-    db.run("INSERT INTO gw_auto_migrations(name) VALUES(?)", ["edition_fact_matching_v2"]);
-  }
-
   let running = false,
     stop = false;
-  const state = { running: false, processed: 0, found: 0, review: 0, lastRun: null, lastError: null };
+  const state = { running: false, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
   async function run() {
     if (running || stop || ((!config.naverId || !config.naverSecret) && !config.apiKey)) return;
     running = true;
@@ -257,7 +250,9 @@ function createRunner(db) {
     state.processed = 0;
     state.found = 0;
     state.review = 0;
+    state.apiCalls = 0;
     state.lastRun = new Date().toISOString();
+    state.lastError = null;
     try {
       const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC");
       const cultureClient = culture.createCultureAPI({ usage: () => {} });
@@ -278,9 +273,8 @@ function createRunner(db) {
         const fp = naver.fingerprint(f);
         const prior = db.get("SELECT fingerprint,checked_at,result FROM gw_naver_auto WHERE event_id=?", [row.id]);
         if (prior?.fingerprint === fp) {
-          const elapsed = Date.now() - Date.parse(prior.checked_at);
-          if (elapsed < 7 * 86400000 || prior.result === "official_api" || prior.result === "auto_matched_official_url")
-            continue;
+          const failed = prior.result === "search_error" || prior.result === "error";
+          if (!failed || Date.now() - Date.parse(prior.checked_at) < 7 * 86400000) continue;
         }
         const trusted = trustedCulture(f);
         if (trusted && !approved(db, row.id)) storeSource(db, row.id, trusted);
@@ -292,33 +286,33 @@ function createRunner(db) {
         let result = "needs_review",
           error = "";
         try {
-          {
-            let candidates = [];
-            if (previousSearch?.fingerprint === fp && previousSearch.status === "ok")
-              candidates = JSON.parse(previousSearch.candidates || "[]");
-            else {
-              const title = val(f, "title");
-              if (!title) continue;
-              db.run("INSERT INTO gw_naver_usage(event_id,called_at) VALUES(?,?)", [row.id, new Date().toISOString()]);
-              try {
-                candidates = await naver.lookup(title, val(f, "venue"));
-              } catch (e) {
-                error = String(e.message || e).slice(0, 160);
-              }
-              db.run(
-                "INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates,error=excluded.error",
-                [
-                  row.id,
-                  fp,
-                  new Date().toISOString(),
-                  error ? "error" : candidates.length ? "ok" : "empty",
-                  JSON.stringify(candidates),
-                  error,
-                ],
-              );
+          let candidates = [];
+          if (previousSearch?.fingerprint === fp && ["ok", "empty"].includes(previousSearch.status)) {
+            if (previousSearch.status === "ok") candidates = JSON.parse(previousSearch.candidates || "[]");
+          } else {
+            const title = val(f, "title");
+            if (!title) continue;
+            db.run("INSERT INTO gw_naver_usage(event_id,called_at) VALUES(?,?)", [row.id, new Date().toISOString()]);
+            state.apiCalls++;
+            try {
+              candidates = await naver.lookup(title, val(f, "venue"));
+            } catch (e) {
+              error = String(e.message || e).slice(0, 160);
             }
-            result = error ? "search_error" : await enrich(db, row.id, f, candidates);
+            db.run(
+              "INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates,error=excluded.error",
+              [
+                row.id,
+                fp,
+                new Date().toISOString(),
+                error ? "error" : candidates.length ? "ok" : "empty",
+                JSON.stringify(candidates),
+                error,
+              ],
+            );
           }
+          if (error) result = "search_error";
+          else if (candidates.length) result = await enrich(db, row.id, f, candidates);
         } catch (e) {
           result = "error";
           error = String(e.message || e).slice(0, 160);
@@ -328,11 +322,11 @@ function createRunner(db) {
           [row.id, naver.fingerprint(f), new Date().toISOString(), result, error],
         );
         state.processed++;
-        if (["official_api", "auto_matched_official_url"].includes(result)) state.found++;
+        if (["official_api", "auto_matched_official_url", "human_verified"].includes(result)) state.found++;
         else state.review++;
-        if (state.processed % 25 === 0)
-          console.log("[NAVER_AUTO]", state.processed, "processed", state.found, "sources");
       }
+      if (state.processed)
+        console.log("[NAVER_AUTO]", state.processed, "processed", state.found, "sources", state.apiCalls, "API calls");
     } catch (e) {
       state.lastError = String(e.message || e).slice(0, 180);
       console.error("[NAVER_AUTO]", state.lastError);
