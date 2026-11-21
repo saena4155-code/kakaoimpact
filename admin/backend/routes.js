@@ -144,11 +144,15 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
           id: r.id,
           title: String(f.title?.value || r.id),
           image: String(f.image?.value || f.poster?.value || f.thumbnail?.value || ""),
+          fields: f,
         }];
       })
       .filter((r) => !q || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q));
     return send({
-      items: filtered.slice((page - 1) * pageSize, page * pageSize),
+      items: filtered.slice((page - 1) * pageSize, page * pageSize).map(({ fields, ...item }) => ({
+        ...item,
+        hasAccessibility: accessibility.forFields(fields, item.id).state === "matched",
+      })),
       total: filtered.length,
       page,
       pageSize,

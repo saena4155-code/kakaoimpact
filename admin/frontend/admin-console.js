@@ -188,6 +188,7 @@ async function listEvents() {
     for (const item of data.items) {
       const button = document.createElement("button");
       button.className = "event-item";
+      button.classList.toggle("selected", current === item.id);
 
       // ----------------------------
       // 전시 대표 이미지
@@ -226,6 +227,15 @@ async function listEvents() {
 
       const name = document.createElement("strong");
       name.textContent = item.title;
+      if (item.hasAccessibility) {
+        const check = document.createElement("span");
+        check.className = "event-accessibility-check";
+        check.textContent = "✓";
+        check.title = "배리어프리 정보 연결됨";
+        check.setAttribute("role", "img");
+        check.setAttribute("aria-label", check.title);
+        name.append(" ", check);
+      }
 
       const id = document.createElement("small");
       id.textContent = item.id;
@@ -447,6 +457,7 @@ $("accessibilityForm").addEventListener("submit", async (event) => {
     if (current !== id || !fields[0].isConnected) return;
     renderAccessibilityEditor(data.accessibility);
     $("accessibilityStatus").textContent = "접근성 정보를 저장했습니다.";
+    await listEvents();
   } catch (error) {
     if (current === id && fields[0].isConnected) $("accessibilityStatus").textContent = error.message;
   } finally {

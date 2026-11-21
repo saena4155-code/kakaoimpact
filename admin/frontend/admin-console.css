@@ -229,6 +229,11 @@ button {
   background: #f0f7ec;
   border-color: #7da482;
 }
+.event-accessibility-check {
+  display: inline-block;
+  color: #216b36;
+  font-weight: 900;
+}
 .event-icon {
   width: 44px;
   height: 44px;
