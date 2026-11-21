@@ -7,7 +7,18 @@ const { config } = require("./config");
 const { createAI, EASY_DESCRIPTION_RULES } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
+const sentenceSegmenter = new Intl.Segmenter("ko", { granularity: "sentence" });
+
+function followsEasyDescriptionRules(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.length >= 3 && lines.length <= 5 && lines.every((line) =>
+    [...line].length <= 45 && /[가-힣]요[.!?…。！？]*$/u.test(line) &&
+    Array.from(sentenceSegmenter.segment(line)).length === 1,
+  );
+}
+
 function failureHint(reason) {
+  if (reason === "EASY_DESCRIPTION_FORMAT") return "생성된 글이 문장 길이 또는 말투 기준을 충족하지 못했어요. 다시 시도하거나 직접 수정해 주세요.";
   if (/404|NOT_FOUND|model/i.test(reason)) return "Gemini 모델 이름을 확인해 주세요.";
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "Gemini 사용량 제한을 확인해 주세요.";
   if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return "Gemini API 키와 권한을 확인해 주세요.";
@@ -39,10 +50,13 @@ function createEasyDescription(core, events, mobile) {
     };
     const factsJson = JSON.stringify(facts);
     const key = cacheKey(JSON.stringify(["easy-description", eventId, facts]));
-    const cached = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]) ||
+    const current = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
+    const cached = current && followsEasyDescriptionRules(current.text) ? current :
       db.all("SELECT cache_key,model,text FROM gw_easy_ai_cache WHERE event_id=? ORDER BY created_at DESC", [eventId])
-        .find((entry) => entry.cache_key === cacheKey(entry.model + ":" + eventId + ":" + factsJson) ||
-          entry.cache_key === cacheKey(JSON.stringify([entry.model, eventId, EASY_DESCRIPTION_RULES, facts])));
+        .find((entry) => (
+          entry.cache_key === cacheKey(entry.model + ":" + eventId + ":" + factsJson) ||
+          entry.cache_key === cacheKey(JSON.stringify([entry.model, eventId, EASY_DESCRIPTION_RULES, facts]))
+        ) && followsEasyDescriptionRules(entry.text));
     if (cached) return [200, { text: cached.text, source: "gemini", cached: true }];
     if (!config.aiKey)
       return [
@@ -57,6 +71,7 @@ function createEasyDescription(core, events, mobile) {
         const job = ai
           .easyDescription(facts)
           .then((text) => {
+            if (!followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
             db.run(
               "INSERT OR REPLACE INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)",
               [key, eventId, config.model, text, nowIso()],
