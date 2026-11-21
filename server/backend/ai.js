@@ -1,6 +1,14 @@
 const network = require("./network");
 const { config } = require("./config");
 const { validDate } = require("./core");
+const EASY_DESCRIPTION_RULES = [
+  "발달장애인 문화활동 참여자에게 전시 내용을 쉬운 한국어로 설명한다.",
+  "유치원생도 듣고 이해할 수 있도록 동화책을 읽어 주듯 따뜻하게 말한다. 모든 문장은 ‘~해요’, ‘~있어요’, ‘~볼 수 있어요’ 같은 해요체로 끝맺는다.",
+  "익숙한 낱말을 쓰고 한 문장에는 한 가지 내용만 담는다. 어려운 말은 쉬운 말로 풀어 쓰고, 읽는 사람에게 말을 걸듯 자연스럽고 존중하는 말투를 쓴다.",
+  "전시 소개 원문에 나온 사실만 사용한다. 동화처럼 읽히게 쓰되 원문에 없는 등장인물, 상황이나 이야기를 만들지 않는다.",
+  "날짜·요금·주소·관람시간·장소 등 기본정보는 제외한다. 한 문장 45자 이내로 짧은 문장 3~5개를 쓴다.",
+  'JSON 형식 {"sentences":["문장1","문장2"]}만 반환한다.',
+].join("\n");
 function parseJson(text) {
   const clean = text
     .trim()
@@ -78,10 +86,7 @@ function createAI(core, transport = network.request) {
         throw Error(
           "전시 내용 원문이 없어 AI 쉬운 글을 만들 수 없어요. 지원자가 공식 소개를 확인하고 직접 작성해 주세요.",
         );
-      const { result } = await ask(
-        '발달장애인 문화활동 참여자에게 보여줄 전시의 내용만 쉬운 한국어로 설명한다. 제공된 전시 소개 원문에 있는 사실만 사용하고 추측·지어내기 금지. 날짜·요금·주소·관람시간·장소 등 기본정보는 절대 포함하지 않는다. 짧은 문장 3~5개, 한 문장 45자 이내, 전문용어는 쉽게 풀기. JSON 형식 {"sentences":["문장1","문장2"]}만 반환. 사실 자료: ' +
-          JSON.stringify(facts),
-      );
+      const { result } = await ask(EASY_DESCRIPTION_RULES + "\n사실 자료: " + JSON.stringify(facts));
       const lines = Array.isArray(result.sentences)
         ? result.sentences.filter((x) => typeof x === "string" && x.trim()).slice(0, 5)
         : [];
@@ -142,4 +147,4 @@ function verifiedClaim(claim, doc, subject) {
   if (f === "description" && v !== e) return null;
   return [f, v, { provider: "official", url: doc.url, evidence: e, scope: subject }];
 }
-module.exports = { createAI, verifiedClaim };
+module.exports = { createAI, verifiedClaim, EASY_DESCRIPTION_RULES };

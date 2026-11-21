@@ -4,7 +4,7 @@
 // 결과는 캐시에 저장하고, 지원자가 저장한 설명은 덮어쓰지 않는다(저장은 지원자가 직접 한다).
 const crypto = require("node:crypto");
 const { config } = require("./config");
-const { createAI } = require("./ai");
+const { createAI, EASY_DESCRIPTION_RULES } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
 function failureHint(reason) {
@@ -18,16 +18,9 @@ function createEasyDescription(core, events, mobile) {
   const db = core.db;
   const ai = createAI(core);
   const inflight = new Map(); // 같은 요청이 동시에 오면 Gemini는 한 번만 부른다
+  const cacheKey = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
   async function generate(eventId) {
-    if (!config.aiKey)
-      return [
-        503,
-        {
-          configured: false,
-          error: "Gemini API 키가 설정되지 않았어요. server/.env의 GEMINI_API_KEY를 확인해 주세요.",
-        },
-      ];
     const event = events.detail(eventId);
     const verified = event.verifiedSource;
     if (!String(verified?.original || "").trim())
@@ -44,12 +37,21 @@ function createEasyDescription(core, events, mobile) {
       genre: event.fields.genre?.value || "",
       description: verified.original,
     };
-    const key = crypto
-      .createHash("sha256")
-      .update(config.model + ":" + eventId + ":" + JSON.stringify(facts))
-      .digest("hex");
-    const cached = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
+    const factsJson = JSON.stringify(facts);
+    const key = cacheKey(JSON.stringify(["easy-description", eventId, facts]));
+    const cached = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]) ||
+      db.all("SELECT cache_key,model,text FROM gw_easy_ai_cache WHERE event_id=? ORDER BY created_at DESC", [eventId])
+        .find((entry) => entry.cache_key === cacheKey(entry.model + ":" + eventId + ":" + factsJson) ||
+          entry.cache_key === cacheKey(JSON.stringify([entry.model, eventId, EASY_DESCRIPTION_RULES, facts])));
     if (cached) return [200, { text: cached.text, source: "gemini", cached: true }];
+    if (!config.aiKey)
+      return [
+        503,
+        {
+          configured: false,
+          error: "Gemini API 키가 설정되지 않았어요. server/.env의 GEMINI_API_KEY를 확인해 주세요.",
+        },
+      ];
     try {
       if (!inflight.has(key)) {
         const job = ai
