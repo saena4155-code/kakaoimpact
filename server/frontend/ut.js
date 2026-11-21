@@ -170,7 +170,7 @@ function header() {
   return `<header class="header"><strong>🌼 귀뜸</strong><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span></header>`;
 }
 function card(e) {
-  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><h3>${h(val(e, "title") || "제목 미확인")}</h3><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p><span class="tag">${e.accessibility ? "접근성 정보 조회" : "접근성 확인 필요"}</span></div></article>`;
+  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><h3>${h(val(e, "title") || "제목 미확인")}</h3><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p></div></article>`;
 }
 function authView() {
   if (S.page === "login")
@@ -224,6 +224,25 @@ function accessibilityView(data) {
  <p class="access-footnote">🔈 소음, 💡 조명, 👥 혼잡도는 별도 확인이 필요해요.</p></section>`;
 }
 
+const exhibitionSentences = typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter("ko", { granularity: "sentence" })
+  : null;
+
+function exhibitionDescription(text) {
+  const original = text?.trim();
+  if (!original) return '<div class="sub">정보 미확인</div>';
+  const paragraphs = original.split(/\r?\n[ \t]*\r?\n+/);
+  const content = paragraphs.map((paragraph) => {
+    const sentences = paragraph.split(/\r?\n/).flatMap((line) =>
+      exhibitionSentences
+        ? Array.from(exhibitionSentences.segment(line), ({ segment }) => segment.trim())
+        : [line.trim()],
+    );
+    return `<p>${sentences.filter(Boolean).map((sentence) => `<span>${h(sentence)}</span>`).join("")}</p>`;
+  });
+  return `<div class="exhibition-description">${content.join("")}</div>`;
+}
+
 function workerEditView() {
   return `<section class="panel"><h3>✏️ 참여자에게 보여줄 쉬운 설명 편집</h3><p class="sub">지원자가 AI 설명을 검토하고 쉽게 고쳐 쓸 수 있어요. 원본 전시 정보는 변경되지 않습니다.</p><form id="worker-edit-form"><label class="field">쉬운 설명<textarea name="text" rows="8" maxlength="4000" required>${h(S.workerText || S.easyText || "")}</textarea></label><button class="btn outline" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 설명 생성 중…" : "✨ AI 쉬운 설명 만들기"}</button>${S.easyError ? `<p class="sub" role="alert">${h(S.easyError)}</p>` : ""}<button class="btn" type="submit">내 설명 저장하기</button></form></section>`;
 }
@@ -258,11 +277,11 @@ function detailView() {
       ["주소", val(e, "address")],
       ["기간", `${val(e, "start")} ~ ${val(e, "end")}`],
       ["요금", val(e, "price")],
-      ["관람시간", val(e, "hours")],
-      ["설명", val(e, "description")],
+      ["문의", [val(e, "phone"), e.institution?.phone].find((phone) => /\d/.test(phone || ""))],
     ]
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
-      .join("");
+      .join("") +
+      `<section class="line"><b>설명</b>${exhibitionDescription(e.verifiedSource?.original?.trim() || val(e, "description"))}</section>`;
   else if (S.tab === "access") content = accessibilityView(e.accessibility);
   else
     content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 확인된 행사 정보를 쉬운 말로 바꿔요. 새로운 사실을 추가하지 않아요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 생성하려면 검증된 전시 소개 원문이 필요해요. 원문이 없는 전시는 지원자가 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
@@ -745,7 +764,7 @@ async function search() {
   const request = ++searchRequest;
   S.page = "search";
   try {
-    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, page: String(S.pageNum) }));
+    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, page: String(S.pageNum), includeAccessibility: "0" }));
     if (request !== searchRequest) return;
     S.events = d.items || [];
     S.total = d.total || 0;

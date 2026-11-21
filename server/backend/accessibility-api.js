@@ -224,10 +224,13 @@ function createAccessibilityStore(db) {
     ]);
     if (!override) return result;
     const items = { ...result.items };
+    let applied = false;
     for (const [key, status] of Object.entries(JSON.parse(override.items))) {
+      if (items[key]?.status !== "UNKNOWN") continue;
       items[key] = { ...items[key], status, source: "admin" };
+      applied = true;
     }
-    return { ...result, state: "matched", reason: null, items, adminUpdatedAt: override.updated_at };
+    return applied ? { ...result, state: "matched", reason: null, items, adminUpdatedAt: override.updated_at } : result;
   };
   // 작업 큐가 전시 상세를 저장한 직후 호출
   const forEvent = (id) => {

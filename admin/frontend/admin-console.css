@@ -297,6 +297,14 @@ button {
   color: #263c2b;
   font-weight: 800;
 }
+.event-source-editor {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.event-source-editor label {
+  width: 100%;
+}
 .actions {
   display: flex;
   gap: 10px;

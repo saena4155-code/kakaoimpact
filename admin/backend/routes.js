@@ -52,6 +52,10 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const f = loads(event.fields, {}),
       row = db.get("SELECT * FROM gw_naver_search WHERE event_id=?", [id]);
     const approved = db.get("SELECT * FROM gw_verified_sources WHERE event_id=?", [id]);
+    const draft = db.get(
+      "SELECT value AS original,source_url FROM gw_source_facts WHERE event_id=? AND field='intro_draft'",
+      [id],
+    );
     return send({
       search: row
         ? {
@@ -63,6 +67,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
           }
         : null,
       approved: approved || null,
+      draft: draft || null,
     });
   }
   if (action.startsWith("naver/search/") && req.method === "POST") {
@@ -77,7 +82,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const force = input.force === true;
     const finishSearch = async (cached, candidates, status) => {
       const before = { ...f };
-      const matched = status === "ok" && (await enrich(db, id, f, candidates)) !== "needs_review";
+      const matched = (status === "ok" || status === "empty") &&
+        (await enrich(db, id, f, candidates)) !== "needs_review";
       const filled = Object.fromEntries(Object.entries(f).filter(([key, field]) =>
         field.actor === "naver-auto" && before[key]?.value !== field.value)
         .map(([key, field]) => [key, field.value]));
@@ -113,7 +119,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
     const id = decodeURIComponent(action.slice("naver/approve/".length));
     if (!db.get("SELECT id FROM events WHERE id=?", [id])) throw httpError(404, "전시를 찾지 못했습니다.");
-    const input = await readJson(req, 30000, "원문이 너무 큽니다.");
+    const input = await readJson(req, 128000, "원문이 너무 큽니다.");
     const original = String(input.original || "").trim(),
       source = String(input.url || "").trim();
     if (original.length < 30 || original.length > 20000)
@@ -177,7 +183,11 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       !Object.hasOwn(items, key) || !["AVAILABLE", "UNAVAILABLE", "UNKNOWN"].includes(status)
     )) throw httpError(400, "접근성 항목 또는 상태가 올바르지 않습니다.");
     const updated = db.tx(() => {
-      if (!db.get("SELECT id FROM events WHERE id=?", [id])) throw httpError(404, "전시를 찾지 못했습니다.");
+      const event = db.get("SELECT fields FROM events WHERE id=?", [id]);
+      if (!event) throw httpError(404, "전시를 찾지 못했습니다.");
+      const publicData = accessibility.forFields(loads(event.fields, {}));
+      if (entries.some(([key]) => publicData.items[key].status !== "UNKNOWN"))
+        throw httpError(409, "공공 API에서 확인된 항목은 수정할 수 없습니다. 전시를 다시 열어 주세요.");
       const previous = db.get("SELECT items FROM accessibility_event_overrides WHERE event_id=?", [id]);
       db.run(
         "INSERT INTO accessibility_event_overrides(event_id,items,updated_at) VALUES(?,?,?) ON CONFLICT(event_id) DO UPDATE SET items=excluded.items,updated_at=excluded.updated_at",

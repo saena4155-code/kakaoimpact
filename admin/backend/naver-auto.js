@@ -4,7 +4,8 @@ const naver = require("./naver-search");
 const network = require("../../server/backend/network");
 const { config } = require("../../server/backend/config");
 const culture = require("../../server/backend/culture-api");
-const { validDate } = require("../../server/backend/core");
+const { createCore, validDate } = require("../../server/backend/core");
+const { createAI } = require("../../server/backend/ai");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
   String(s || "")
@@ -136,6 +137,47 @@ function extractPeriod(text) {
   }
   return periods.size === 1 ? periods.values().next().value : null;
 }
+function extractIntroduction(text, title) {
+  const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
+  const quotedName = name.match(/(?:《([^》]+)》|〈([^〉]+)〉|「([^」]+)」|『([^』]+)』|“([^”]+)”|‘([^’]+)’|"([^"]+)"|'([^']+)')$/u)
+    ?.slice(1).find(Boolean);
+  const names = [name, quotedName].filter(Boolean).map((value) =>
+    value.split(/\s+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"),
+  );
+  const generic = String.raw`이번\s*전시(?=는|에서는|를|에는|에서|의|가|로|와|도|[\s,.:：]|$)`;
+  const named = names.length
+    ? String.raw`|[《〈「『“‘"']?(?:${names.join("|")})[》〉」』”’"']?\s*(?:은|는)(?=\s|[,.:：]|$)`
+    : "";
+  const start = text.match(new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${generic}${named})`, "u"));
+  if (!start) return "";
+  const intro = text.slice(start.index).split(
+    /(?:\n\s*(?:관람\s*안내|전시\s*정보|전시\s*기간|관람료|입장료|문의|오시는\s*길|목록)(?=\s|[:：]|$)|\s+(?:전시\s*기간|관람료|입장료|문의|주소)\s*[:：])/u,
+  )[0].trim();
+  return intro.length >= 30 ? intro.slice(0, 5000).trim() : "";
+}
+
+async function extractImageIntroduction(db, pages, title) {
+  if (!config.aiKey || config.aiProvider !== "gemini") return null;
+  const ai = createAI(createCore(db));
+  const seen = new Set();
+  for (const page of pages) {
+    for (const url of page.images || []) {
+      if (seen.has(url)) continue;
+      if (seen.size >= 3) return null;
+      seen.add(url);
+      try {
+        const image = await network.request(url, { hosts: [new URL(url).hostname], timeout: 12000, limit: 4000000 });
+        const mimeType = image.type.split(";")[0].toLowerCase().trim();
+        if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) continue;
+        const original = extractIntroduction(await ai.transcribeExhibitionImage(image.raw, mimeType), title);
+        if (original) return { original, url: page.url, fromImage: true };
+      } catch {
+        // Unreadable images are skipped so the next candidate can still be checked.
+      }
+    }
+  }
+  return null;
+}
 function extractFacts(text, f) {
   const facts = {};
   const period = extractPeriod(text);
@@ -197,15 +239,32 @@ async function enrich(db, id, f, candidates) {
       if (unique.has(safe)) return null;
       unique.add(safe);
       const host = new URL(safe).hostname;
-      const doc = await network.document(safe, [host, "www." + host]);
+      const doc = await network.document(safe, [host, "www." + host], { includeImages: true });
       const text = norm(doc.text);
-      return text.length >= 180 && matching(f, text, c) ? { url: doc.url, text } : null;
+      return matching(f, text, c) ? { ...doc, text } : null;
     } catch {
       return null;
     }
   }));
   const matched = pages.filter(Boolean);
-  if (!matched.length) return "needs_review";
+  const officialUrl = val(f, "eventUrl") || val(f, "url");
+  const officialPage = matched.find((page) => page.url === officialUrl);
+  const orderedPages = officialPage ? [officialPage, ...matched.filter((page) => page !== officialPage)] : matched;
+  let introduction = null;
+  for (const page of orderedPages) {
+    const original = extractIntroduction((page.paragraphs || []).join("\n"), title) || extractIntroduction(page.text, title);
+    if (original) {
+      introduction = { original, url: page.url };
+      break;
+    }
+  }
+  if (!introduction && !approved(db, id) && !known(f, "description") &&
+      !db.get("SELECT 1 FROM gw_source_facts WHERE event_id=? AND field='intro_draft'", [id])) {
+    const poster = val(f, "image") || val(f, "poster") || val(f, "thumbnail");
+    const imagePages = poster ? [...orderedPages, { url: poster, images: [poster] }] : orderedPages;
+    introduction = await extractImageIntroduction(db, imagePages, title);
+  }
+  if (!matched.length && !introduction) return "needs_review";
   return db.tx(() => {
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!row) return "needs_review";
@@ -224,19 +283,30 @@ async function enrich(db, id, f, candidates) {
       delete facts.end;
     }
     const existing = approved(db, id);
-    const officialUrl = val(latest, "eventUrl") || val(latest, "url");
-    const main = matched.find((page) => page.url === officialUrl);
-    if (!existing && main) {
+    const main = matched.find((page) => page.url === (val(latest, "eventUrl") || val(latest, "url")));
+    if (!existing && introduction) {
+      db.run(
+        "INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'intro_draft',?,?,?) ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at",
+        [id, introduction.original, introduction.url, new Date().toISOString()],
+      );
+      if (!introduction.fromImage) facts.description = { value: introduction.original, url: introduction.url };
+    }
+    const confirmedIntro = introduction && !introduction.fromImage && introduction.url === main?.url;
+    if (!existing && main && !introduction) {
       const idx = main.text.indexOf(title);
       const excerpt = main.text.slice(Math.max(0, idx - 80), Math.min(main.text.length, idx + 7000));
-      storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
+      if (excerpt.length >= 180)
+        storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
+    }
+    if (!existing && confirmedIntro) {
+      storeSource(db, id, { original: introduction.original, url: introduction.url, verification: "auto_matched_official_url" });
     }
     saveFacts(db, id, latest, facts);
     db.run("UPDATE gw_naver_search SET fingerprint=? WHERE event_id=? AND fingerprint=?", [
       naver.fingerprint(latest), id, naver.fingerprint(f),
     ]);
     Object.assign(f, latest);
-    return existing?.verification || (main ? "auto_matched_official_url" : "candidate_matched");
+    return approved(db, id)?.verification || "candidate_matched";
   });
 }
 function createRunner(db) {
@@ -312,7 +382,7 @@ function createRunner(db) {
             );
           }
           if (error) result = "search_error";
-          else if (candidates.length) result = await enrich(db, row.id, f, candidates);
+          else result = await enrich(db, row.id, f, candidates);
         } catch (e) {
           result = "error";
           error = String(e.message || e).slice(0, 160);

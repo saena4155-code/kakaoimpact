@@ -6,6 +6,7 @@
 
 // HTML 요소 가져오기
 const $ = (id) => document.getElementById(id);
+const officialSourceEditor = $("officialSourceEditor");
 
 // 현재 선택한 전시 ID
 let current = null;
@@ -13,7 +14,6 @@ let current = null;
 // 전시정보 필드 이름
 const names = {
   title: "전시 제목",
-  description: "전시 소개 원문",
   venue: "전시 장소",
   address: "주소",
   start: "시작일",
@@ -29,7 +29,7 @@ const names = {
 };
 
 const eventFieldGroups = [
-  ["기본 정보", ["title", "genre", "region", "start", "end", "price", "description"]],
+  ["기본 정보", ["title", "genre", "region", "start", "end", "price"]],
   ["장소", ["venue", "address"]],
   ["이미지 및 링크", ["image", "placeUrl", "poster", "thumbnail", "url"]],
 ];
@@ -328,10 +328,10 @@ async function openEvent(id) {
 
     current = id;
     $("naverCandidates").replaceChildren();
-    $("officialUrl").value = "";
-    $("officialText").value = "";
-    $("officialConfirm").checked = false;
-    loadNaverStatus(id);
+    $("officialUrl").defaultValue = data.fields.eventUrl?.value || data.fields.url?.value || "";
+    $("officialUrl").value = $("officialUrl").defaultValue;
+    $("officialText").defaultValue = data.fields.description?.value || "";
+    $("officialText").value = $("officialText").defaultValue;
     renderAccessibilityEditor(data.accessibility);
 
     // 수정할 전시 제목
@@ -339,6 +339,7 @@ async function openEvent(id) {
 
     $("fields").replaceChildren();
     renderEventFields(Object.fromEntries(Object.entries(data.fields).map(([key, field]) => [key, field?.value])));
+    loadNaverStatus(id);
 
     // 수정 화면 표시
     $("editor").hidden = false;
@@ -375,9 +376,9 @@ function renderEventFields(newValues = {}) {
       const value = String(newValues[key] ?? "");
       if (!value.trim()) continue;
       const label = document.createElement("label");
-      label.className = ["title", "price", "description"].includes(key) ? "field full" : "field";
+      label.className = ["title", "price"].includes(key) ? "field full" : "field";
       label.textContent = names[key];
-      const input = document.createElement(key === "description" ? "textarea" : "input");
+      const input = document.createElement("input");
       input.dataset.field = key;
       if (key === "start" || key === "end") {
         input.type = "date";
@@ -389,6 +390,7 @@ function renderEventFields(newValues = {}) {
       label.append(input);
       grid.append(label);
     }
+    if (keys.includes("title")) grid.append(officialSourceEditor);
     if (grid.childElementCount) {
       group.append(legend, grid);
       groups.push(group);
@@ -420,8 +422,9 @@ function renderAccessibilityEditor(accessibility) {
     for (const [value, text] of Object.entries(accessibilityLabels)) select.add(new Option(text, value));
     select.value = item.status;
     select.dataset.saved = select.value;
+    select.disabled = item.source !== "admin" && item.status !== "UNKNOWN";
     const caption = document.createElement("span");
-    caption.textContent = item.label;
+    caption.textContent = item.label + (select.disabled ? " · 공공 API 확인" : "");
     label.append(caption, select);
     return label;
   });
@@ -440,7 +443,7 @@ $("accessibilityForm").addEventListener("submit", async (event) => {
   if (!current) return;
   const id = current;
   const button = event.currentTarget.querySelector("button");
-  const fields = [...$("accessibilityFields").querySelectorAll("select")];
+  const fields = [...$("accessibilityFields").querySelectorAll("select:not(:disabled)")];
   const values = Object.fromEntries(fields.filter((field) => field.value !== field.dataset.saved)
     .map((field) => [field.name, field.value]));
   if (!Object.keys(values).length) {
@@ -587,9 +590,15 @@ async function loadNaverStatus(id) {
         ? ` · 이 전시: ${detail.search.status}${detail.search.stale ? " (정보 변경됨)" : ""}`
         : " · 이 전시: 미검색");
     showCandidates(detail.search?.candidates || []);
-    if (detail.approved) {
-      $("officialUrl").value = detail.approved.source_url || "";
-      $("officialText").value = detail.approved.original || "";
+    const source = detail.approved || detail.draft;
+    if (source) {
+      for (const [key, value] of [["officialUrl", source.source_url], ["officialText", source.original]]) {
+        const input = $(key);
+        if (input.value !== input.defaultValue) continue;
+        input.defaultValue = value || "";
+        input.value = input.defaultValue;
+      }
+      if (!detail.approved) $("naverStatus").textContent += " · 추출한 원문 승인 대기";
     }
   } catch (e) {
     notice(e.message, true);
@@ -621,7 +630,7 @@ function showCandidates(candidates) {
     b.textContent = "출처 URL 선택";
     b.onclick = () => {
       $("officialUrl").value = candidate.url;
-      $("officialConfirm").checked = false;
+      $("officialUrl").focus();
     };
     item.append(a, p, b);
     container.append(item);
@@ -648,6 +657,11 @@ async function runNaver(force) {
       }
     }
     renderEventFields(result.filled);
+    const original = $("officialText");
+    if (result.filled?.description && original.value === original.defaultValue) {
+      original.defaultValue = result.filled.description;
+      original.value = original.defaultValue;
+    }
     const filledCount = Object.keys(result.filled || {}).length;
     notice(filledCount ? `후보에서 전시 정보 ${filledCount}개 항목을 채웠습니다.` :
       result.matched ? "전시와 일치하는 후보를 확인했습니다." : "후보에서 확인할 수 있는 전시 정보를 찾지 못했습니다.");
@@ -662,19 +676,28 @@ $("naverSearchBtn").onclick = () => runNaver(false);
 $("naverRefreshBtn").onclick = () => runNaver(true);
 $("officialApproveBtn").onclick = async () => {
   if (!current) return;
-  if (!$("officialConfirm").checked) {
-    notice("공식 출처를 직접 확인한 뒤 체크해 주세요.", true);
-    return;
-  }
-  if (!confirm("확인한 공식 소개 원문을 Gemini 입력 자료로 승인하시겠습니까?")) return;
+  const id = current;
+  const url = $("officialUrl").value.trim();
+  const original = $("officialText").value.trim();
+  if (!url || !original) return notice("공식 출처 URL과 전시 소개 원문을 입력해 주세요.", true);
+  if (!confirm("전시 제목과 공식 출처가 일치하는지 확인하셨나요? 원문을 승인·저장할까요?")) return;
+  $("officialApproveBtn").disabled = true;
   try {
-    await api("naver/approve/" + encodeURIComponent(current), {
+    await api("naver/approve/" + encodeURIComponent(id), {
       method: "POST",
-      body: JSON.stringify({ url: $("officialUrl").value, original: $("officialText").value, confirmed: true }),
+      body: JSON.stringify({ url, original, confirmed: true }),
     });
+    if (current !== id) return;
+    for (const [key, value] of [["officialUrl", url], ["officialText", original]]) {
+      const input = $(key);
+      if (input.value.trim() === value) input.value = value;
+      input.defaultValue = value;
+    }
     notice("공식 원문을 승인·저장했습니다.");
-    await loadNaverStatus(current);
+    await loadNaverStatus(id);
   } catch (e) {
-    notice(e.message, true);
+    if (current === id) notice(e.message, true);
+  } finally {
+    $("officialApproveBtn").disabled = false;
   }
 };

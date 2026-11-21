@@ -131,7 +131,7 @@ function plain(html) {
   $("script,style,noscript,template").remove();
   return normalize($.root().text());
 }
-async function document(url, hosts) {
+async function document(url, hosts, { includeImages = false } = {}) {
   const r = await request(url, { hosts });
   if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
   const charset = r.type.match(/charset=["']?([^;\s"']+)/i)?.[1] || "utf-8";
@@ -139,7 +139,7 @@ async function document(url, hosts) {
     $ = cheerio.load(html);
   $("script,style,noscript,template").remove();
   const text = normalize($.root().text());
-  if (text.length < 60 || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
+  if ((!includeImages && text.length < 60) || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
     throw Error("BLOCKED_OR_EMPTY");
   const links = [];
   $("a[href]").each((_, a) => {
@@ -147,12 +147,30 @@ async function document(url, hosts) {
       links.push(urlcheck(new URL($(a).attr("href"), r.url).href));
     } catch {}
   });
-  return {
+  const result = {
     url: r.url,
     redirects: r.redirects,
     text,
     links: [...new Set(links)],
   };
+  if (includeImages) {
+    const images = new Set();
+    const contentImages = $("main img,article img");
+    const nodes = [...(contentImages.length ? contentImages : $("img")).toArray(), ...$("meta[property='og:image']").toArray()];
+    for (const node of nodes) {
+      const image = $(node);
+      const src = image.attr("data-src") || image.attr("src") || image.attr("content");
+      if (!src) continue;
+      try {
+        images.add(urlcheck(new URL(src, r.url).href));
+      } catch {}
+      if (images.size === 8) break;
+    }
+    result.images = [...images];
+    const blocks = $("main p,article p");
+    result.paragraphs = (blocks.length ? blocks : $("p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
+  }
+  return result;
 }
 module.exports = {
   request,

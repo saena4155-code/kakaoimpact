@@ -7,8 +7,6 @@ const { config } = require("./config");
 const { createAI } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
-const VERIFIED = "verification IN ('human_verified','official_api','auto_matched_official_url')";
-
 function failureHint(reason) {
   if (/404|NOT_FOUND|model/i.test(reason)) return "Gemini 모델 이름을 확인해 주세요.";
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "Gemini 사용량 제한을 확인해 주세요.";
@@ -21,9 +19,6 @@ function createEasyDescription(core, events, mobile) {
   const ai = createAI(core);
   const inflight = new Map(); // 같은 요청이 동시에 오면 Gemini는 한 번만 부른다
 
-  const verifiedSource = (eventId) =>
-    db.get(`SELECT original,source_url FROM gw_verified_sources WHERE event_id=? AND ${VERIFIED}`, [eventId]);
-
   async function generate(eventId) {
     if (!config.aiKey)
       return [
@@ -34,7 +29,7 @@ function createEasyDescription(core, events, mobile) {
         },
       ];
     const event = events.detail(eventId);
-    const verified = verifiedSource(eventId);
+    const verified = event.verifiedSource;
     if (!String(verified?.original || "").trim())
       return [
         422,
