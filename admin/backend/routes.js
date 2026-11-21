@@ -2,6 +2,7 @@
 const naver = require("./naver-search");
 const { config } = require("../../server/backend/config");
 const { loads } = require("../../server/backend/core");
+const { isSupportedExhibition } = require("../../server/backend/regions");
 const { httpError, readJson, cookie, cookies } = require("../../server/backend/http");
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
@@ -129,13 +130,14 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const pageSize = 30;
     const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC");
     const filtered = rows
-      .map((r) => {
+      .flatMap((r) => {
         const f = loads(r.fields, {});
-        return {
+        if (!isSupportedExhibition(f.region?.value, f.genre?.value)) return [];
+        return [{
           id: r.id,
           title: String(f.title?.value || r.id),
           image: String(f.image?.value || f.poster?.value || f.thumbnail?.value || ""),
-        };
+        }];
       })
       .filter((r) => !q || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q));
     return send({

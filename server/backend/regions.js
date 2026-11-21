@@ -22,4 +22,10 @@ function regionKey(value) {
   const s = String(value || "").trim();
   return Object.keys(groups).find((k) => groups[k].includes(s)) || s;
 }
-module.exports = { regionKey };
+const exhibitionRegions = ["서울", "경기"];
+
+function isSupportedExhibition(region, genre) {
+  return exhibitionRegions.includes(regionKey(region)) && String(genre || "").trim() === "전시";
+}
+
+module.exports = { regionKey, exhibitionRegions, isSupportedExhibition };

@@ -2,14 +2,12 @@
 // 전시 조회(목록·상세·상태). DB만 읽고 외부 API를 기다리지 않는다.
 const { config } = require("./config");
 const { loads, validDate } = require("./core");
-const { regionKey } = require("./regions");
+const { isSupportedExhibition, regionKey } = require("./regions");
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
-const ALLOWED_GENRES = ["전시", "행사/축제", "교육/체험", "연극", "음악/콘서트"];
-const GENRE_PRIORITY = Object.fromEntries(ALLOWED_GENRES.map((g, i) => [g, i]));
 
 function createEvents(db, accessibility) {
   const publicEvent = (r, full = false) => {
@@ -44,8 +42,8 @@ function createEvents(db, accessibility) {
     for (const row of db.all("SELECT * FROM events ORDER BY created DESC")) {
       const e = publicEvent(row);
       const v = (k) => e.fields[k]?.value || "";
-      if (!(v("genre") in GENRE_PRIORITY)) continue;
       const eventRegion = regionKey(v("region"));
+      if (!isSupportedExhibition(eventRegion, v("genre"))) continue;
       regions.add(eventRegion);
       e.fields.region = { ...e.fields.region, value: eventRegion };
       if (ids && !ids.has(e.id)) continue;
@@ -62,10 +60,6 @@ function createEvents(db, accessibility) {
 
     const interests = (q.get("interests") || "").split(",").filter(Boolean);
     const ranked = rankEvents(items, interests, sort);
-    if (!sort)
-      ranked.sort(
-        (a, b) => (GENRE_PRIORITY[a.fields.genre?.value] ?? 99) - (GENRE_PRIORITY[b.fields.genre?.value] ?? 99),
-      );
     const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
     for (const item of paged) item.accessibility = accessibility.forFields(item.fields);
     return { items: paged, total: items.length, page, regions: [...regions].filter(Boolean).sort() };

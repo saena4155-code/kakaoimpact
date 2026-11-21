@@ -124,7 +124,7 @@ test("작업 큐: 전시 상세가 저장되면 배리어프리 결과를 바로
       },
     },
   );
-  const id = core.merge("777", { title: "새 전시" }, { provider: "test" });
+  const id = core.merge("777", { title: "새 전시", region: "서울", genre: "전시" }, { provider: "test" });
   core.enqueue("detail", { event: id });
   assert.equal(await worker.processOne(), true);
   const row = t.db.get("SELECT result FROM accessibility_results WHERE venue=?", ["귀뜸미술관"]);

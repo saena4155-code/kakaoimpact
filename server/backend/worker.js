@@ -5,6 +5,7 @@ const { SOURCE, fields } = require("./culture-api");
 const network = require("./network");
 const { TAXONOMY } = require("./recommend");
 const { verifiedClaim } = require("./ai");
+const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regions");
 
 // hooks.onEventSaved(eventId): 전시 상세가 저장된 직후 호출(서버는 여기서 배리어프리 결과를 바로 계산).
 function createWorker(core, api, ai, hooks = {}) {
@@ -143,12 +144,12 @@ function createWorker(core, api, ai, hooks = {}) {
     );
     const format = (offset) =>
       new Date(date.getTime() + offset * 86400000).toISOString().slice(0, 10).replaceAll("-", "");
-    return ["D000", "F000", "G000", "A000", "B000"].map((realm) =>
+    return exhibitionRegions.filter((area) => !region || area === regionKey(region)).map((area) =>
       core.enqueue("sync", {
-        realm,
+        realm: "D000",
         page: 1,
         q,
-        region,
+        region: area,
         from: format(-config.lookback),
         to: format(config.lookahead),
         run: crypto.randomUUID(),
@@ -157,16 +158,17 @@ function createWorker(core, api, ai, hooks = {}) {
   }
   async function handle(kind, p) {
     if (kind === "sync") {
+      if (p.realm !== "D000" || !exhibitionRegions.includes(p.region)) return;
       const { items, total } = await api.listing(
         p.page || 1,
         p.q || "",
-        p.region || "",
+        p.region,
         p.from || "",
         p.to || "",
-        p.realm || "D000",
+        p.realm,
       );
       for (const r of items)
-        if (r.seq && r.title) {
+        if (r.seq && r.title && regionKey(r.area) === p.region && isSupportedExhibition(r.area, r.realmName)) {
           const id = core.merge(r.seq, fields(r), {
             ...SOURCE,
             operation: "realm2",
@@ -187,6 +189,8 @@ function createWorker(core, api, ai, hooks = {}) {
     } else if (kind === "detail") {
       const row = event(p.event);
       if (!row) return; // 만료 정리로 삭제된 전시: 재시도할 이유가 없으므로 완료 처리
+      const current = loads(row.fields, {});
+      if (!isSupportedExhibition(current.region?.value, current.genre?.value)) return;
       const r = await api.detail(row.seq);
       core.merge(row.seq, fields(r), {
         ...SOURCE,
@@ -289,9 +293,9 @@ function createWorker(core, api, ai, hooks = {}) {
     stopped = false;
     recover();
     purgeExpiredEvents();
-    if (config.apiKey && !db.get("SELECT value FROM meta WHERE key='multi_genre_v2'")) {
+    if (config.apiKey && !db.get("SELECT value FROM meta WHERE key='seoul_gyeonggi_exhibitions'")) {
       schedule();
-      db.run("INSERT INTO meta VALUES('multi_genre_v2',?)", [now()]);
+      db.run("INSERT INTO meta VALUES('seoul_gyeonggi_exhibitions',?)", [now()]);
       db.run("INSERT INTO meta VALUES('last_scheduled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [
         String(Date.now() / 1000),
       ]);
