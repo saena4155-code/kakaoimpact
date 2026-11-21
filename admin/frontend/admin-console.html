@@ -143,11 +143,26 @@
             <!-- JavaScript에서 동적으로 생성 -->
             <div id="fields" class="form-grid"></div>
 
+            <section class="accessibility-panel" aria-labelledby="accessibilityHeading">
+              <h3 id="accessibilityHeading">배리어프리 시설</h3>
+              <form id="accessibilityForm">
+                <div id="accessibilityFields" class="form-grid"></div>
+                <div class="actions">
+                  <button class="btn primary" type="submit">접근성 정보 저장</button>
+                  <span id="accessibilityStatus" class="muted" role="status"></span>
+                </div>
+              </form>
+              <details open>
+                <summary>지원자 화면 미리보기</summary>
+                <ul id="accessibilityPreview" class="accessibility-preview" aria-live="polite"></ul>
+              </details>
+            </section>
+
             <section class="source-panel" aria-label="공식 원문 연결 관리">
               <h3>🔎 네이버 공식 원문 연결</h3>
               <p class="muted">
-                검색 결과는 후보입니다. 공식 홈페이지에서 실제 소개를 확인한 후 원문을 붙여 넣고 승인해 주세요. 승인한
-                원문만 Gemini에 사용됩니다.
+                검색 결과는 최대 3개 표시됩니다. 후보에서 확인된 내용은 빈 전시 항목에 채워집니다.
+                공식 원문은 출처를 확인한 뒤 승인해 주세요.
               </p>
               <div id="naverStatus" class="muted">검색 상태 확인 전</div>
               <div class="actions">

@@ -195,7 +195,7 @@ function accessStatus(value) {
 }
 function accessibilityView(data) {
   const a = data && typeof data === "object" ? data : {};
-  const unmatched = !a.facility || a.state === "not_listed" || a.reason === "no_match";
+  const unmatched = !a.adminUpdatedAt && (!a.facility || a.state === "not_listed" || a.reason === "no_match");
   const items = ACCESS_ITEMS.map(([key, emoji, name]) => {
     const raw = a.items?.[key];
     const [label, cls] = unmatched

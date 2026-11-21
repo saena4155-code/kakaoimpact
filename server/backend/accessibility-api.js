@@ -216,14 +216,23 @@ function createAccessibilityStore(db) {
     }
     return compute(venue, address);
   }
-  const forFields = (fields) => {
+  const forFields = (fields, eventId) => {
     const place = placeOf(fields);
-    return lookup(place.venue, place.address);
+    const result = lookup(place.venue, place.address);
+    const override = eventId && db.get("SELECT items,updated_at FROM accessibility_event_overrides WHERE event_id=?", [
+      eventId,
+    ]);
+    if (!override) return result;
+    const items = { ...result.items };
+    for (const [key, status] of Object.entries(JSON.parse(override.items))) {
+      items[key] = { ...items[key], status, source: "admin" };
+    }
+    return { ...result, state: "matched", reason: null, items, adminUpdatedAt: override.updated_at };
   };
   // 작업 큐가 전시 상세를 저장한 직후 호출
   const forEvent = (id) => {
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
-    return row ? forFields(JSON.parse(row.fields)) : null;
+    return row ? forFields(JSON.parse(row.fields), id) : null;
   };
 
   // 24시간 갱신: 시설 목록 교체 → 현재 장소 전부 재계산(사라진 장소 결과는 삭제) → 갱신 시각 기록

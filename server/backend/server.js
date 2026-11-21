@@ -173,7 +173,7 @@ function handler(
       if (await play.route(ctx)) return;
 
       // 관리자 API는 별도 관리자 백엔드에서 처리
-      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
+      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db, accessibility); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
 
       // ── 소셜 로그인 (OAuth): 시작 → 제공자 로그인 → 콜백에서 쿠키 발급 후 afterLogin()으로 이동
       const oauth = /^\/api\/oauth\/(google|kakao)(\/callback)?$/.exec(u.pathname);

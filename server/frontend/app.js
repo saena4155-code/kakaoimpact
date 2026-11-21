@@ -174,13 +174,17 @@ function renderAccessibilityDetail(acc) {
     })
     .join("");
   const f = acc.facility || {};
+  const source = acc.adminUpdatedAt
+    ? (acc.facility ? "관리자 설정 및 한국문화정보원 공공데이터" : "관리자 설정")
+    : "한국문화정보원 전국 배리어프리 문화예술관광지";
   return (
-    '<div class="accessibility-detail"><div class="facility-heading"><h3>배리어프리 시설</h3><span>공공데이터 확인 항목</span></div><div class="facility-grid">' +
+    '<div class="accessibility-detail"><div class="facility-heading"><h3>배리어프리 시설</h3><span>접근성 확인 항목</span></div><div class="facility-grid">' +
     rows +
-    '</div><p class="access-note">출처: 한국문화정보원 전국 배리어프리 문화예술관광지 · ' +
-    esc(f.name || "시설명 미확인") +
+    '</div><p class="access-note">출처: ' +
+    esc(source) +
+    (f.name ? " · " + esc(f.name) : "") +
     (f.address ? " (" + esc(f.address) + ")" : "") +
-    (acc.checkedAt ? " · 확인 " + esc(when(acc.checkedAt)) : "") +
+    (acc.adminUpdatedAt || acc.checkedAt ? " · 확인 " + esc(when(acc.adminUpdatedAt || acc.checkedAt)) : "") +
     "</p></div>"
   );
 }

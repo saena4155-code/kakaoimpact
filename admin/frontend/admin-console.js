@@ -316,6 +316,7 @@ async function openEvent(id) {
     $("officialText").value = "";
     $("officialConfirm").checked = false;
     loadNaverStatus(id);
+    renderAccessibilityEditor(data.accessibility);
 
     // 수정할 전시 제목
     $("selected").textContent = "수정: " + (data.fields.title?.value || id);
@@ -367,6 +368,73 @@ async function openEvent(id) {
     notice(error.message);
   }
 }
+
+const accessibilityLabels = { AVAILABLE: "가능", UNAVAILABLE: "불가", UNKNOWN: "미확인" };
+const accessibilityPreviewLabels = { AVAILABLE: "이용 가능", UNAVAILABLE: "이용 불가", UNKNOWN: "확인 필요" };
+
+function updateAccessibilityPreview() {
+  const rows = [...$("accessibilityFields").querySelectorAll("select")].map((select) => {
+    const item = document.createElement("li");
+    item.textContent = `${select.dataset.label} · ${accessibilityPreviewLabels[select.value]}`;
+    return item;
+  });
+  $("accessibilityPreview").replaceChildren(...rows);
+}
+
+function renderAccessibilityEditor(accessibility) {
+  const rows = Object.entries(accessibility.items).map(([key, item]) => {
+    const label = document.createElement("label");
+    const select = document.createElement("select");
+    label.className = "field";
+    select.name = key;
+    select.dataset.label = item.label;
+    for (const [value, text] of Object.entries(accessibilityLabels)) select.add(new Option(text, value));
+    select.value = item.status;
+    select.dataset.saved = select.value;
+    const caption = document.createElement("span");
+    caption.textContent = item.label;
+    label.append(caption, select);
+    return label;
+  });
+  $("accessibilityFields").replaceChildren(...rows);
+  $("accessibilityStatus").textContent = "";
+  updateAccessibilityPreview();
+}
+
+$("accessibilityForm").addEventListener("change", () => {
+  updateAccessibilityPreview();
+  $("accessibilityStatus").textContent = "저장 전 미리보기";
+});
+
+$("accessibilityForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!current) return;
+  const id = current;
+  const button = event.currentTarget.querySelector("button");
+  const fields = [...$("accessibilityFields").querySelectorAll("select")];
+  const values = Object.fromEntries(fields.filter((field) => field.value !== field.dataset.saved)
+    .map((field) => [field.name, field.value]));
+  if (!Object.keys(values).length) {
+    $("accessibilityStatus").textContent = "변경된 항목이 없습니다.";
+    return;
+  }
+  button.disabled = true;
+  for (const field of fields) field.disabled = true;
+  try {
+    const data = await api("accessibility/" + encodeURIComponent(id), {
+      method: "PUT",
+      body: JSON.stringify({ values }),
+    });
+    if (current !== id || !fields[0].isConnected) return;
+    renderAccessibilityEditor(data.accessibility);
+    $("accessibilityStatus").textContent = "접근성 정보를 저장했습니다.";
+  } catch (error) {
+    if (current === id && fields[0].isConnected) $("accessibilityStatus").textContent = error.message;
+  } finally {
+    button.disabled = false;
+    for (const field of fields) field.disabled = false;
+  }
+});
 
 // ========================================
 // 14. 전시 대표 사진 미리보기
@@ -537,6 +605,8 @@ async function runNaver(force) {
   const id = current,
     btn = $(force ? "naverRefreshBtn" : "naverSearchBtn");
   if (force && !confirm("네이버 API를 다시 호출합니다. 계속할까요?")) return;
+  const inputs = [...$("fields").querySelectorAll("[data-field]")];
+  const previous = new Map(inputs.map((input) => [input, input.value]));
   btn.disabled = true;
   try {
     const result = await api("naver/search/" + encodeURIComponent(id), {
@@ -545,7 +615,13 @@ async function runNaver(force) {
     });
     if (current !== id) return;
     showCandidates(result.candidates);
-    notice(result.cached ? "저장된 검색 결과를 불러왔습니다." : "검색 결과를 DB에 저장했습니다.");
+    for (const input of inputs) {
+      const value = result.filled?.[input.dataset.field];
+      if (value && input.isConnected && input.value === previous.get(input)) input.value = value;
+    }
+    const filledCount = Object.keys(result.filled || {}).length;
+    notice(filledCount ? `후보에서 전시 정보 ${filledCount}개 항목을 채웠습니다.` :
+      result.matched ? "전시와 일치하는 후보를 확인했습니다." : "후보에서 확인할 수 있는 전시 정보를 찾지 못했습니다.");
     await loadNaverStatus(id);
   } catch (e) {
     notice(e.message, true);

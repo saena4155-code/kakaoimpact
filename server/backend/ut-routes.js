@@ -286,7 +286,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
                 id: event.id,
                 venue: event.fields.venue?.value || "",
                 address: event.fields.address?.value || "",
-                matching: accessibility.forFields(event.fields),
+                matching: event.accessibility,
               }
             : null,
         },

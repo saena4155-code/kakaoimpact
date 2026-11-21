@@ -4,6 +4,8 @@ const naver = require("./naver-search");
 const network = require("../../server/backend/network");
 const { config } = require("../../server/backend/config");
 const culture = require("../../server/backend/culture-api");
+const { validDate } = require("../../server/backend/core");
+const { isSupportedExhibition } = require("../../server/backend/regions");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (s) =>
   String(s || "")
@@ -92,10 +94,13 @@ function storeSource(db, id, source) {
   return true;
 }
 function editionMatches(f, text, title) {
-  const start = year(val(f, "start")),
-    end = year(val(f, "end")) || start;
-  const current = new Date().getFullYear();
-  if (!start || !end || start > current || end < current) return false;
+  const period = extractPeriod(text);
+  const knownStart = val(f, "start"), knownEnd = val(f, "end");
+  if (period && ((validDate(knownStart) && knownStart !== period.start) || (validDate(knownEnd) && knownEnd !== period.end)))
+    return false;
+  const start = year(knownStart) || year(knownEnd) || year(period?.start);
+  const end = year(knownEnd) || year(period?.end) || start;
+  if (!start || !end) return false;
   // Reject pages that explicitly identify a different edition near the title.
   const normalized = norm(text),
     pos = normalized.indexOf(title);
@@ -116,16 +121,35 @@ function matching(f, text, candidate) {
   if (!editionMatches(f, text, title)) return false;
   // Candidate titles containing an explicit wrong year are excluded.
   const cy = years(candidate.title || "");
-  const start = year(val(f, "start")),
+  const start = year(val(f, "start")) || year(val(f, "end")) || year(extractPeriod(text)?.start),
     end = year(val(f, "end")) || start;
   if (cy.length && !cy.some((y) => y >= start && y <= end)) return false;
   return true;
 }
+function extractPeriod(text) {
+  const date = String.raw`((?:19|20)\d{2})\s*(?:[./-]|년)\s*(\d{1,2})\s*(?:[./-]|월)\s*(\d{1,2})\s*[.일]?`;
+  const pattern = new RegExp(String.raw`(?:전시\s*기간|관람\s*기간|행사\s*기간|기간|일정)\s*[:：]?\s*${date}\s*(?:[~～–—-]|부터)\s*${date}`, "g");
+  const periods = new Map();
+  for (const m of text.matchAll(pattern)) {
+    const start = [m[1], m[2].padStart(2, "0"), m[3].padStart(2, "0")].join("-");
+    const end = [m[4], m[5].padStart(2, "0"), m[6].padStart(2, "0")].join("-");
+    if (validDate(start) && validDate(end) && start <= end) periods.set(start + end, { start, end });
+  }
+  return periods.size === 1 ? periods.values().next().value : null;
+}
 function extractFacts(text, f) {
   const facts = {};
+  const period = extractPeriod(text);
+  if (period && (!known(f, "start") || val(f, "start") === period.start) &&
+      (!known(f, "end") || val(f, "end") === period.end)) {
+    if (!known(f, "start")) facts.start = period.start;
+    if (!known(f, "end")) facts.end = period.end;
+  }
+  const description = text.match(/(?:전시\s*(?:소개|설명|내용)|기획\s*의도)(?:\s*[:：]\s*|\s+)(.{40,1500}?)(?=\s+(?:전시\s*기간|관람료|입장료|주소|문의|전시\s*장소)\s*[:：]|$)/u)?.[1];
+  if (description && !known(f, "description")) facts.description = description;
   // Only clearly labeled facts from the verified event page, never search snippets.
   const rules = {
-    price: /(?:관람료|입장료|티켓\s*가격|이용\s*요금|요금|가격)\s*[:：]\s*([^。\n]{2,75})/i,
+    price: /(?:관람료|입장료|티켓\s*가격|이용\s*요금|요금|가격)\s*[:：]?\s*(무료(?=\s|$|[.,。]|관람|입장)|(?:[\d,]+\s*원)(?:\s*[~～–-]\s*[\d,]+\s*원)?)/i,
     hours: /(?:관람\s*시간|운영\s*시간|개관\s*시간|공연\s*시간|시간)\s*[:：]\s*([^。\n]{5,90})/i,
     address:
       /(?:주소|소재지)\s*[:：]\s*((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^。\n]{8,100})/i,
@@ -135,24 +159,23 @@ function extractFacts(text, f) {
     const m = text.match(re);
     if (!m) continue;
     const v = norm(m[1])
-      .split(/(?:\s{2,}|\s+(?:전화|문의|주최|주관|홈페이지|장소|기간)\s*[:：])/)[0]
+      .split(/\s+(?:전화|문의|주최|주관|홈페이지|(?:전시\s*)?장소|(?:전시\s*)?기간|관람\s*시간|주소)\s*[:：]/)[0]
       .slice(0, 100);
-    if (v.length < 3 || v.length > 95) continue;
+    if (v.length < 2 || v.length > 95) continue;
     if (key === "price" && !/(무료|원|유료|₩)/.test(v)) continue;
     if (key === "hours" && !/(\d{1,2}\s*[:시]\s*\d{0,2}|휴관|매주)/.test(v)) continue;
-    if (years(v).some((y) => y < year(val(f, "start")) || y > year(val(f, "end")))) continue;
     facts[key] = v;
   }
   return facts;
 }
-function saveFacts(db, id, f, facts, url) {
+function saveFacts(db, id, f, facts) {
   let changed = false;
-  for (const [k, v] of Object.entries(facts)) {
+  for (const [k, { value: v, url }] of Object.entries(facts)) {
     if (known(f, k) || !v) continue;
     f[k] = {
       value: v,
       actor: "naver-auto",
-      source: { provider: "공식 전시 페이지", url },
+      source: { provider: "네이버 검색 후보 페이지", url },
       updated: new Date().toISOString(),
     };
     db.run(
@@ -165,48 +188,57 @@ function saveFacts(db, id, f, facts, url) {
   return changed;
 }
 async function enrich(db, id, f, candidates) {
-  const trusted = trustedCulture(f);
-  if (trusted) {
-    storeSource(db, id, trusted);
-    return "official_api";
-  }
   const title = val(f, "title"),
     venue = val(f, "venue");
   if (title.length < 4 || !venue) return "needs_review";
-  const official = val(f, "eventUrl") || val(f, "url");
-  const candidateUrls = [...(official ? [{ url: official, title }] : []), ...candidates].filter((c) => c.url);
   const unique = new Set();
-  let matched = [];
-  for (const c of candidateUrls.slice(0, 6)) {
+  const pages = await Promise.all(candidates.slice(0, naver.candidateLimit).map(async (c) => {
     try {
       const safe = network.urlcheck(c.url);
-      if (unique.has(safe)) continue;
+      if (unique.has(safe)) return null;
       unique.add(safe);
       const host = new URL(safe).hostname;
       const doc = await network.document(safe, [host, "www." + host]);
       const text = norm(doc.text);
-      if (text.length < 180 || !matching(f, text, c)) continue;
-      matched.push({ url: doc.url, text });
-      if (matched.length >= 2) break;
+      return text.length >= 180 && matching(f, text, c) ? { url: doc.url, text } : null;
     } catch {
-      /* Inaccessible or unverified pages must never be auto-approved. */
+      return null;
     }
-  }
+  }));
+  const matched = pages.filter(Boolean);
   if (!matched.length) return "needs_review";
-  // Prefer the event's own official URL; do not merge contradictory facts.
-  const main = matched[0],
-    idx = main.text.indexOf(title);
-  const excerpt = main.text.slice(Math.max(0, idx - 80), Math.min(main.text.length, idx + 7000));
-  if (excerpt.length < 180) return "needs_review";
-  storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
-  const facts = extractFacts(main.text, f);
-  // A second source may corroborate missing values; conflicting values are left unknown.
-  if (matched.length > 1) {
-    const other = extractFacts(matched[1].text, f);
-    for (const k of Object.keys(facts)) if (other[k] && compact(other[k]) !== compact(facts[k])) delete facts[k];
-  }
-  saveFacts(db, id, f, facts, main.url);
-  return "auto_matched_official_url";
+  return db.tx(() => {
+    const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
+    if (!row) return "needs_review";
+    const latest = JSON.parse(row.fields);
+    if (naver.fingerprint(latest) !== naver.fingerprint(f)) return "needs_review";
+    const offered = matched.map(({ text, url }) => ({ facts: extractFacts(text, latest), url }));
+    const facts = {};
+    for (const key of new Set(offered.flatMap((page) => Object.keys(page.facts)))) {
+      const sources = offered.filter((page) => page.facts[key]);
+      const value = sources[0].facts[key];
+      if (sources.every((page) => compact(page.facts[key]) === compact(value)))
+        facts[key] = { value, url: sources[0].url };
+    }
+    if (!known(latest, "start") && !known(latest, "end") && (!facts.start || !facts.end)) {
+      delete facts.start;
+      delete facts.end;
+    }
+    const existing = approved(db, id);
+    const officialUrl = val(latest, "eventUrl") || val(latest, "url");
+    const main = matched.find((page) => page.url === officialUrl);
+    if (!existing && main) {
+      const idx = main.text.indexOf(title);
+      const excerpt = main.text.slice(Math.max(0, idx - 80), Math.min(main.text.length, idx + 7000));
+      storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
+    }
+    saveFacts(db, id, latest, facts);
+    db.run("UPDATE gw_naver_search SET fingerprint=? WHERE event_id=? AND fingerprint=?", [
+      naver.fingerprint(latest), id, naver.fingerprint(f),
+    ]);
+    Object.assign(f, latest);
+    return existing?.verification || (main ? "auto_matched_official_url" : "candidate_matched");
+  });
 }
 function createRunner(db) {
   // 테이블은 server/backend/schema.sql(관리자 구역)에서 만든다.
@@ -237,6 +269,7 @@ function createRunner(db) {
       for (const row of rows) {
         if (stop) break;
         const f = JSON.parse(row.fields || "{}");
+        if (!isSupportedExhibition(f.region?.value, f.genre?.value)) continue;
         if (
           detailRemaining > 0 &&
           /^culture:\d+$/.test(row.id) &&
@@ -255,11 +288,9 @@ function createRunner(db) {
           if (elapsed < 7 * 86400000 || prior.result === "official_api" || prior.result === "auto_matched_official_url")
             continue;
         }
-        if (approved(db, row.id)?.verification === "human_verified") continue;
-        if (trustedCulture(f)) {
-          storeSource(db, row.id, trustedCulture(f));
-          continue;
-        }
+        const trusted = trustedCulture(f);
+        if (trusted && !approved(db, row.id)) storeSource(db, row.id, trusted);
+        if (approved(db, row.id) && ["price", "start", "end", "description"].every((key) => known(f, key))) continue;
         if (!config.naverId || !config.naverSecret) continue;
         const previousSearch = db.get("SELECT fingerprint,status,candidates FROM gw_naver_search WHERE event_id=?", [
           row.id,
@@ -267,8 +298,7 @@ function createRunner(db) {
         let result = "needs_review",
           error = "";
         try {
-          if (trustedCulture(f)) result = await enrich(db, row.id, f, []);
-          else {
+          {
             let candidates = [];
             if (previousSearch?.fingerprint === fp && previousSearch.status === "ok")
               candidates = JSON.parse(previousSearch.candidates || "[]");
@@ -334,4 +364,4 @@ function createRunner(db) {
     },
   };
 }
-module.exports = { createRunner };
+module.exports = { createRunner, enrich };

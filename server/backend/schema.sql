@@ -25,6 +25,7 @@ DROP TABLE IF EXISTS accessibility_cache;
 CREATE TABLE IF NOT EXISTS accessibility_facilities(id INTEGER PRIMARY KEY,name_key TEXT NOT NULL,record TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS accessibility_facilities_name ON accessibility_facilities(name_key);
 CREATE TABLE IF NOT EXISTS accessibility_results(place_key TEXT PRIMARY KEY,venue TEXT NOT NULL,address TEXT NOT NULL,result TEXT NOT NULL,checked_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS accessibility_event_overrides(event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,items TEXT NOT NULL,updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 
 -- 조회·삭제 속도용 인덱스(만료 전시 정리 시 전시마다 전체 테이블을 훑지 않도록)

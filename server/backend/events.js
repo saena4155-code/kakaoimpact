@@ -61,7 +61,7 @@ function createEvents(db, accessibility) {
     const interests = (q.get("interests") || "").split(",").filter(Boolean);
     const ranked = rankEvents(items, interests, sort);
     const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-    for (const item of paged) item.accessibility = accessibility.forFields(item.fields);
+    for (const item of paged) item.accessibility = accessibility.forFields(item.fields, item.id);
     return { items: paged, total: items.length, page, regions: [...regions].filter(Boolean).sort() };
   }
 
@@ -76,7 +76,7 @@ function createEvents(db, accessibility) {
     out.institution = inst
       ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated }
       : null;
-    out.accessibility = accessibility.forFields(out.fields);
+    out.accessibility = accessibility.forFields(out.fields, id);
     out.history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",
       [id],
