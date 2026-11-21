@@ -1,6 +1,6 @@
 # 귀뜸 — 문화예술을 함께 고르는 앱 (v1.3.2)
 
-지원자가 전시 후보를 고르고 쉬운 설명을 붙여 보내면, 참여자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
+지원자가 그룹을 만들어 참여자를 초대하고, 전시 후보를 고르고 쉬운 설명을 붙여 그룹에 보내면, 참여자가 사진에 스티커(좋아요·모르겠어요·싫어요)를 붙여 마음을 표현하고, 지원자가 응답을 보고 방문을 결정하는 웹앱입니다.
 
 ## 실행
 
@@ -10,11 +10,11 @@
    - Windows: `start_windows.bat` 더블클릭
    - 직접: `cd server && npm install && npm start`
 4. 접속
-   - 지원자·참여자 앱: http://localhost:3001/main (`/`로 들어가도 이동)
+   - 지원자·참여자 앱: http://localhost:3001/main (`/`로 들어가도 이동. 예전 주소 `/ut`, `/ut.html?join=…`도 쿼리를 유지한 채 `/main`으로 이동)
    - 당사자 링크 화면: 지원자가 만든 `/j/<코드>` 링크로 들어가면 http://localhost:3001/play
    - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
-5. 확인: `npm test`(테스트 30개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
+5. 확인: `npm test`(테스트 33개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
 6. 관리자 명령줄(선택): `npm run admin -- <명령>` — `reviews`, `show <id>`, `approve <id>`, `reject <id>`, `approve-many`, `institutions`, `jobs`, `sync`(수집 작업 등록), `work`(대기 작업 바로 처리), `retry <id>`, `rediscover`, `history culture:<번호>`
 
 ### 휴대폰·카톡으로 테스트할 때 (HTTPS 필요)
@@ -106,8 +106,11 @@ admin/
 | `GET·POST /api/worker/photos/:eventId` | 대표 사진 1장(예전 방식) |
 | `GET /api/worker/accessibility-check`, `POST accessibility-test` | 배리어프리 연결 점검 |
 | `GET /api/easy-description/:eventId` | AI 쉬운 설명 초안 |
-| `GET·POST /api/ut/sessions`, `POST /api/ut/sessions/:id/close` | 투표 목록·열기·끝내기 |
-| `POST /api/ut/join` | 참여 코드 입력 → `/play` 주소를 돌려줌 |
+| `GET·POST /api/ut/groups` `{name}` | 그룹 목록(지원자: 내가 만든 그룹·구성원 / 참여자: 가입한 그룹), 그룹 만들기(지원자만) |
+| `POST /api/ut/groups/:id/leave` | 그룹 해제(참여자) |
+| `DELETE /api/ut/groups/:id` | 그룹 삭제(지원자). 구성원 모두 빠지고 진행 중인 그룹 투표는 끝남. 기록은 남음 |
+| `GET·POST /api/ut/sessions` `{eventIds, durationMinutes, groupId}`, `POST /api/ut/sessions/:id/close` | 투표 목록·열기·끝내기. `groupId`가 있으면 그룹 구성원에게 자동 초대 |
+| `POST /api/ut/join` `{code}` | 그룹 참여 코드면 그룹 가입(`{group}`), 예전 투표 참여 코드면 `/play` 주소를 돌려줌 |
 | `GET /api/ut/results/:id` | 결과(최신 라운드) |
 | `POST /api/ut/vote` | 예전 즉시 저장 방식(Expo 앱 호환용으로만 남김) |
 
@@ -136,6 +139,16 @@ admin/
 | `GET /api/super-admin/events`, `GET·PUT event/:id` | 전시 목록·상세 확인·수정 |
 | `GET /api/super-admin/naver/status` | 네이버 키 설정 여부·오늘 사용량/한도·검색·승인·자동 찾기 집계 |
 | `GET naver/event/:id`, `POST naver/search/:id`, `POST naver/approve/:id` | 공식 페이지 후보 검색·승인 |
+
+## 그룹 (지원자·참여자)
+
+- **지원자**: `👥 그룹` 탭에서 그룹명을 쓰고 '참여 코드 만들기'를 누르면 6자리 참여 코드와 초대 링크(`/main?join=코드`)가 나옵니다. 그룹 만들기·삭제는 지원자 화면에만 있습니다.
+- **참여자**: 회원가입 직후 화면 가운데의 '참여 코드 입력하기'를 눌러 코드를 넣으면 그룹에 들어가고, 화면 위에 그룹명이 보입니다. 초대 링크로 들어오면 가입·로그인 뒤 자동으로 가입됩니다.
+- 지원자가 투표를 열 때 받을 그룹을 고릅니다. 그룹 구성원에게는 참여 코드 없이 자동으로 보이고, 마감 전에 새로 가입한 참여자에게도 보입니다.
+- 투표를 끝내도 그룹은 유지됩니다. 이전 투표의 응답·결과는 그대로 쌓입니다.
+- **그룹 해제(참여자)**: 그 그룹의 새 투표는 더 보이지 않고 고를 수도 없습니다. 이미 고른 기록은 '내 선택'에 남습니다.
+- **그룹 삭제(지원자)**: 모든 참여자에게서 그룹이 사라지고, 진행 중인 그 그룹 투표는 끝납니다. 그룹은 `ut_groups.deleted_at`만 채우는 방식이라 이전 결과는 '결과'에 '(삭제된 그룹)'으로 남고, 삭제된 그룹의 코드로는 더 가입할 수 없습니다.
+- 테이블: `ut_groups`(그룹·참여 코드), `ut_group_members`(구성원), `ut_sessions.group_id`(그룹으로 연 투표). 그룹 코드와 투표 코드는 서로 겹치지 않게 만듭니다.
 
 ## 응답·결정 규칙 (B)
 
