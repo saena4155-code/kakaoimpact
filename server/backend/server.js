@@ -22,11 +22,11 @@ const { createSocial } = require("./social-oauth");
 const { startAccessibilityRefresh } = require("./accessibility-refresh");
 const { createEvents } = require("./events");
 const { createCards } = require("./cards");
-const { createMobileAuth } = require("./mobile-auth");
+const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
-const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder } = require("./http");
+const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
 const { createSuperAdmin } = require("../../admin/backend/super-admin");
 const { handleAdminRoute } = require("../../admin/backend/routes");
 
@@ -37,6 +37,15 @@ function afterLogin(/* user */) {
 
 const SESSION_COOKIE = "gw_session";
 const STATE_COOKIE = "gw_oauth_state";
+const MOBILE_OAUTH_PATH = "/api/oauth/mobile-session";
+const MOBILE_OAUTH_TTL = 60;
+
+function mobileOAuthReturn(flow, params) {
+  const query = new URLSearchParams(params);
+  if (flow.role) query.set("role", flow.role);
+  if (flow.invite) query.set("join", flow.invite);
+  return "/ut?" + query;
+}
 const ADMIN_FRONTEND = path.resolve(config.root, "..", "admin", "frontend");
 const FRONTEND = path.join(config.root, "frontend");
 
@@ -80,6 +89,8 @@ const STATIC = {
   "/icons/icon-512.png": "icons/icon-512.png",
   "/icons/icon-maskable-512.png": "icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png": "icons/apple-touch-icon.png",
+  "/icons/google-sign-in.png": "icons/google-sign-in.png",
+  "/icons/kakao-sign-in.svg": "icons/kakao-sign-in.svg",
 };
 const MIME = {
   html: "text/html; charset=utf-8",
@@ -87,6 +98,7 @@ const MIME = {
   css: "text/css; charset=utf-8",
   webmanifest: "application/manifest+json; charset=utf-8",
   png: "image/png",
+  svg: "image/svg+xml",
 };
 // Expo 개발 서버(같은 와이파이)에서 오는 /api/mobile 요청만 CORS 허용
 const EXPO_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|(?:10|192\.168)\.\d+\.\d+):\d+$/;
@@ -99,13 +111,14 @@ function handler(
   accessibility = createAccessibilityStore(core.db),
 ) {
   const db = core.db;
-  const social = createSocial(db, auth);
   const superAdmin = createSuperAdmin(db);
   const authLimit = rateLimiter(10, 15 * 60 * 1000); // 가입·로그인: 15분 10회
 
   const events = createEvents(db, accessibility);
   const cards = createCards(db, events);
   const mobile = createMobileAuth(db, { authLimit });
+  const social = createSocial(db, auth, mobile);
+  const mobileGrants = new Map();
   const play = createPlay(db, { events, cards, mobile });
   const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI });
   const easy = createEasyDescription(core, events, mobile);
@@ -167,6 +180,7 @@ function handler(
       const sessionCookie = (token, expiresAt) => cookie(SESSION_COOKIE, token, secondsUntil(expiresAt), secure);
       const clearSession = cookie(SESSION_COOKIE, "", 0, secure);
       const stateCookie = (value, maxAge) => cookie(STATE_COOKIE, value, maxAge, secure, "/api/oauth");
+      const grantCookie = (value, maxAge) => cookie("gw_mobile_oauth", value, maxAge, secure, MOBILE_OAUTH_PATH);
 
       // [B] 당사자 링크 진입·응답·방문 결정
       if (await play.route(ctx)) return;
@@ -175,22 +189,55 @@ function handler(
       if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db, accessibility); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
 
       // ── 소셜 로그인 (OAuth): 시작 → 제공자 로그인 → 콜백에서 쿠키 발급 후 afterLogin()으로 이동
+      if (u.pathname === MOBILE_OAUTH_PATH) {
+        if (req.method !== "POST") throw httpError(405, "METHOD_NOT_ALLOWED");
+        if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+        const receipt = cookies(req).gw_mobile_oauth;
+        const grant = mobileGrants.get(receipt);
+        mobileGrants.delete(receipt);
+        const headers = { "Set-Cookie": grantCookie("", 0) };
+        if (!grant || grant.expires <= Date.now())
+          return send({ error: "소셜 로그인 요청이 만료되었습니다. 다시 시도해 주세요." }, 401, undefined, headers);
+        return send(mobile.startSession(grant.user), 200, undefined, headers);
+      }
       const oauth = /^\/api\/oauth\/(google|kakao)(\/callback)?$/.exec(u.pathname);
       if (oauth) {
         if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
         const [, provider, callback] = oauth;
         if (!callback) {
-          const started = social.begin(provider, origin);
-          if (started.error) throw httpError(503, started.error);
+          const role = u.searchParams.get("role");
+          const invite = u.searchParams.get("join") || "";
+          const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "" } : null;
+          if (flow && role !== null && !ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
+          if (flow && !authLimit(ip + ":social")) throw httpError(429, "잠시 후 다시 시도하세요.");
+          const started = social.begin(provider, origin, flow);
+          if (started.error) {
+            if (flow) return redirect(mobileOAuthReturn(flow, { oauth_error: "unconfigured" }));
+            throw httpError(503, started.error);
+          }
           return redirect(started.url, stateCookie(started.state, 300));
         }
         const state = u.searchParams.get("state");
         const expected = cookies(req)[STATE_COOKIE];
-        const failTo = (reason) => redirect("/auth?oauth_error=" + reason, stateCookie("", 0));
+        const flow = social.mobileFlow(expected);
+        const failTo = (reason) => redirect(
+          flow ? mobileOAuthReturn(flow, { oauth_error: reason }) : "/auth?oauth_error=" + reason,
+          stateCookie("", 0),
+        );
         if (!expected || !/^[A-Za-z0-9_-]+$/.test(expected) || expected !== state || u.searchParams.has("error"))
           return failTo("cancelled");
         try {
           const result = await social.complete(provider, u.searchParams.get("code"), state);
+          if (flow) {
+            if (!result.mobileUser) return failTo("signup_required");
+            const now = Date.now();
+            for (const [receipt, grant] of mobileGrants) if (grant.expires <= now) mobileGrants.delete(receipt);
+            const receipt = newToken();
+            mobileGrants.set(receipt, { user: result.mobileUser, expires: now + MOBILE_OAUTH_TTL * 1000 });
+            return redirect(mobileOAuthReturn(flow, { oauth: "complete" }), [
+              stateCookie("", 0), grantCookie(receipt, MOBILE_OAUTH_TTL),
+            ]);
+          }
           return redirect(afterLogin(result.user), [stateCookie("", 0), sessionCookie(result.token, result.expiresAt)]);
         } catch (e) {
           console.error("OAuth:", redact(e.message));

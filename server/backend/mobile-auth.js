@@ -38,6 +38,26 @@ function createMobileAuth(db, { authLimit }) {
     return { token: t, user: publicUser(u) };
   }
 
+  function socialUser(provider, providerId, nickname, role) {
+    return db.tx(() => {
+      const linked = db.get(
+        "SELECT u.* FROM mobile_users u JOIN mobile_social_accounts a ON a.user_id=u.id WHERE a.provider=? AND a.provider_id=?",
+        [provider, providerId],
+      );
+      if (linked) return linked;
+      if (!ROLES.includes(role)) return null;
+      const id = crypto.randomUUID();
+      // The hyphen keeps generated usernames outside the local signup namespace.
+      const username = provider + "-" + id;
+      const user = { id, username, nickname: String(nickname).trim().slice(0, 24) || "귀뜸 사용자", role };
+      db.run("INSERT INTO mobile_users(id,username,nickname,password_hash,role,created_at) VALUES(?,?,?,?,?,?)", [
+        id, username, user.nickname, "oauth-only", role, nowIso(),
+      ]);
+      db.run("INSERT INTO mobile_social_accounts(provider,provider_id,user_id) VALUES(?,?,?)", [provider, providerId, id]);
+      return user;
+    });
+  }
+
   async function register(input) {
     const username = String(input.username || "")
       .trim()
@@ -102,7 +122,7 @@ function createMobileAuth(db, { authLimit }) {
     return true;
   }
 
-  return { user, requireUser, publicUser, route };
+  return { user, requireUser, publicUser, route, socialUser, startSession };
 }
 
-module.exports = { createMobileAuth };
+module.exports = { createMobileAuth, ROLES };

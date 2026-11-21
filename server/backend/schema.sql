@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS auth_sessions_expires ON auth_sessions(expires_at);
 
 -- ── /ut 화면: 지원자·참여자 계정, 투표, 지원자별 설명·사진 (이전에는 server.js 안에서 만들던 테이블)
 CREATE TABLE IF NOT EXISTS mobile_users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,nickname TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('worker','participant')),created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mobile_social_accounts(provider TEXT NOT NULL,provider_id TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES mobile_users(id) ON DELETE CASCADE,PRIMARY KEY(provider,provider_id));
 CREATE TABLE IF NOT EXISTS mobile_sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mobile_users(id),expires_at TEXT NOT NULL);
 -- expires_at·closed_at은 예전 DB에 없을 수 있어 database.js의 migrate()가 채운다.
 CREATE TABLE IF NOT EXISTS ut_sessions(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,worker_id TEXT NOT NULL,event_ids TEXT NOT NULL,created_at TEXT NOT NULL,expires_at TEXT,closed_at TEXT);

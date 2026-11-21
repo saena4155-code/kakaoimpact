@@ -1418,3 +1418,40 @@ a {
   padding-left: 18px;
   font-size: 14px;
 }
+.social-options {
+  display: grid;
+  gap: 8px;
+  margin-block: 14px;
+}
+.social-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.social-button img {
+  flex: none;
+  object-fit: contain;
+}
+.social-button-kakao {
+  background: #fee500;
+  border-color: #fee500;
+  color: rgb(0 0 0 / 85%);
+}
+.social-button-google {
+  background: #fff;
+  border-color: #747775;
+  color: #1f1f1f;
+  font-family: "Google Sans", system-ui, sans-serif;
+}
+.social-button:focus-visible {
+  outline: 2px solid #1f1f1f;
+  outline-offset: 2px;
+}

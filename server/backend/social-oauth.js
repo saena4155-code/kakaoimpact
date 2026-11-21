@@ -35,16 +35,16 @@ const STATE_TTL = 5 * 60 * 1000;
 const TIMEOUT = 12000;
 const b64 = (x) => Buffer.from(x).toString("base64url");
 const sha256 = (x) => crypto.createHash("sha256").update(x).digest();
-const pending = new Map(); // state → { provider, verifier, redirect, expires }
 
-function createSocial(db, auth) {
+function createSocial(db, auth, mobile) {
+  const pending = new Map();
   function settings(provider) {
     const p = PROVIDERS[provider];
     const clientId = p && process.env[p.idEnv];
     return clientId ? { ...p, clientId, clientSecret: process.env[p.secretEnv] || "" } : null;
   }
 
-  function begin(provider, origin) {
+  function begin(provider, origin, mobileFlow = null) {
     const p = settings(provider);
     if (!p) return { error: "해당 소셜 로그인 앱 키가 설정되지 않았습니다." };
     const state = b64(crypto.randomBytes(24));
@@ -57,7 +57,7 @@ function createSocial(db, auth) {
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
 
     const t = Date.now();
-    pending.set(state, { provider, verifier, redirect, expires: t + STATE_TTL });
+    pending.set(state, { provider, verifier, redirect, mobileFlow, expires: t + STATE_TTL });
     if (pending.size > 1000) for (const [k, v] of pending) if (v.expires < t) pending.delete(k);
     return { url: url.href, state };
   }
@@ -102,6 +102,10 @@ function createSocial(db, auth) {
 
     const providerId = String(p.providerId(profile) ?? "");
     if (!providerId) throw Error("소셜 계정 식별자를 확인할 수 없습니다.");
+    if (req.mobileFlow) {
+      const mobileUser = mobile.socialUser(provider, providerId, p.nickname(profile), req.mobileFlow.role);
+      return { mobileUser };
+    }
     const linked = db.get("SELECT user_id FROM auth_social_accounts WHERE provider=? AND provider_id=?", [
       provider,
       providerId,
@@ -132,6 +136,6 @@ function createSocial(db, auth) {
     return userId;
   }
 
-  return { begin, complete };
+  return { begin, complete, mobileFlow: (state) => pending.get(state)?.mobileFlow };
 }
 module.exports = { createSocial };

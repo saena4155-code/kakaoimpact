@@ -1,7 +1,8 @@
 "use strict";
 const $ = (s) => document.querySelector(s),
   app = $("#app");
-const INVITE_CODE = (new URLSearchParams(location.search).get("join") || "").trim().toUpperCase();
+const initialQuery = new URLSearchParams(location.search);
+const INVITE_CODE = (initialQuery.get("join") || "").trim().toUpperCase();
 const validInviteCode = (code) => /^[A-F0-9]{6}$/.test(code);
 const S = {
   page: "login",
@@ -98,6 +99,20 @@ function eventLinks(e) {
 }
 const btn = (txt, fn, kind = "") => `<button class="btn ${kind}" data-action="${fn}">${txt}</button>`;
 const title = (t, sub = "") => `<h2>${t}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}`;
+function socialOptions(role) {
+  const query = new URLSearchParams({ app: "ut" });
+  if (role) query.set("role", role);
+  if (S.pendingInvite) query.set("join", S.pendingInvite);
+  const action = role ? "가입하기" : "로그인";
+  return `<div class="social-options">
+    <a class="social-button social-button-kakao" href="/api/oauth/kakao?${h(query.toString())}">
+      <img src="/icons/kakao-sign-in.svg" alt="" width="18" height="18">카카오로 ${action}
+    </a>
+    <a class="social-button social-button-google" href="/api/oauth/google?${h(query.toString())}">
+      <img src="/icons/google-sign-in.png" alt="" width="18" height="18">Google로 ${action}
+    </a>
+  </div>`;
+}
 async function api(path, opts = {}) {
   let r;
   try {
@@ -159,10 +174,10 @@ function card(e) {
 }
 function authView() {
   if (S.page === "login")
-    return `<div class="brand"><div class="gw-brand-symbol">✳</div><h1>귀뜸</h1><p>문화예술을 함께 고르는 앱</p></div><div class="hero">🌳　🏛️　🌼</div><section class="panel center">${title("다시 만나요! 👋", "로그인하고 문화예술을 함께 선택해요.")}<form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form><p class="note">Google·카카오 로그인은 아직 연동되지 않았습니다.</p><div class="install">아직 귀뜸 회원이 아니신가요?${btn("회원가입하기 →", "signup", "outline")}</div></section>`;
+    return `<div class="brand"><div class="gw-brand-symbol">✳</div><h1>귀뜸</h1><p>문화예술을 함께 고르는 앱</p></div><div class="hero">🌳　🏛️　🌼</div><section class="panel center">${title("다시 만나요! 👋", "로그인하고 문화예술을 함께 선택해요.")}<form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>${socialOptions()}<div class="install">아직 귀뜸 회원이 아니신가요?${btn("회원가입하기 →", "signup", "outline")}</div></section>`;
   if (S.page === "signup-role")
     return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("귀뜸을 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
-  return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "세 가지만 입력하면 돼요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" minlength="8" required placeholder="8자 이상 입력해 주세요"></label><button class="btn">회원가입 완료 →</button></form></section>`;
+  return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" minlength="8" required placeholder="8자 이상 입력해 주세요"></label><button class="btn">회원가입 완료 →</button></form>${socialOptions(S.role)}</section>`;
 }
 function home() {
   return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, S.user.role === "worker" ? "함께 볼 전시를 준비해 볼까요?" : "어떤 전시를 보고 싶나요?")}<div class="tiles">${S.user.role === "worker" ? `<button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button>` : `<button class="tile" data-action="page" data-value="join"><span>🎟️</span>참여 코드 입력</button><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button>`}<button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 귀뜸 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
@@ -862,7 +877,36 @@ async function joinPendingInvite() {
   }
 }
 (async () => {
-  if (S.token) {
+  const oauthError = initialQuery.get("oauth_error");
+  if (initialQuery.get("oauth") === "complete" || oauthError) {
+    const clean = new URL(location.href);
+    for (const key of ["oauth", "oauth_error", "role"]) clean.searchParams.delete(key);
+    history.replaceState(null, "", clean);
+    const role = initialQuery.get("role");
+    if (role === "worker" || role === "participant") {
+      S.role = role;
+      S.page = "signup-form";
+    }
+    if (oauthError === "signup_required") {
+      S.page = "signup-role";
+      S.error = "처음 이용한다면 역할을 고른 뒤 같은 소셜 계정으로 가입해 주세요.";
+    } else if (oauthError) {
+      S.error = oauthError === "unconfigured"
+        ? "이 소셜 로그인은 아직 설정되지 않았어요."
+        : "소셜 로그인을 완료하지 못했어요. 다시 시도해 주세요.";
+    } else {
+      try {
+        const result = await post("/api/oauth/mobile-session", {});
+        S.token = result.token;
+        S.user = result.user;
+        sessionStorage.setItem("gw_token", S.token);
+        S.page = S.pendingInvite && S.user.role === "participant" ? "join" : "home";
+      } catch (error) {
+        S.error = error.message;
+      }
+    }
+  }
+  if (S.token && !S.user) {
     try {
       const d = await api("/api/mobile/me");
       S.user = d.user;

@@ -88,7 +88,7 @@ admin/
 | 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차·안내견·점자·오디오가이드) | `ACCESSIBILITY_SERVICE_KEY` |
 | Google Gemini API (`generativelanguage.googleapis.com`) | 검증된 공식 소개를 쉬운 말로 바꾸기 | `GEMINI_API_KEY`, `AI_PROVIDER`, `AI_MODEL`(기본 `gemini-3.5-flash-lite`) |
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| Google OAuth, 카카오 로그인 | /explore 소셜 로그인(선택) | `GOOGLE_CLIENT_ID`·`SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
+| Google OAuth, 카카오 로그인 | `/ut` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
 
 예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선합니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
 

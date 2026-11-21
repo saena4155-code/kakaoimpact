@@ -3,9 +3,13 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const http = require("node:http");
 const { openDatabase } = require("../database");
 const { createAuth } = require("../auth");
 const { createSocial } = require("../social-oauth");
+const { createCore } = require("../core");
+const { config } = require("../config");
+const { handler } = require("../server");
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-social-"));
@@ -91,6 +95,77 @@ test('제공자가 계정 식별자를 주지 않으면 거부("undefined" 문�
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
   } finally {
     global.fetch = original;
+    t.done();
+  }
+});
+
+test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교환", async () => {
+  const t = setup();
+  const originalFetch = global.fetch;
+  const origin = "http://localhost:" + config.port;
+  Object.assign(process.env, ENV);
+  const server = http.createServer(handler(createCore(t.db), {}, {}));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const request = (url, headers = {}, method = "GET") =>
+    new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: "127.0.0.1", port: server.address().port, path: url, method,
+        headers: { Host: new URL(origin).host, Origin: origin, ...headers },
+      }, (res) => {
+        const responseHeaders = new Headers();
+        for (let i = 0; i < res.rawHeaders.length; i += 2)
+          responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (part) => { body += part; });
+        res.on("end", () => resolve({
+          status: res.statusCode, headers: responseHeaders, json: () => JSON.parse(body),
+        }));
+        res.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  async function authorize(provider, role = "") {
+    const start = await request(`/api/oauth/${provider}?app=ut${role ? "&role=" + role : ""}&join=ABC123`);
+    assert.equal(start.status, 302);
+    const state = new URL(start.headers.get("location")).searchParams.get("state");
+    const stateCookie = start.headers.getSetCookie()[0].split(";")[0];
+    const path = `/api/oauth/${provider}/callback?code=mock&state=${state}`;
+    const callback = await request(path, { Cookie: stateCookie });
+    assert.equal(callback.status, 302);
+    return callback;
+  }
+  async function exchange(callback) {
+    assert.match(callback.headers.get("location"), /^\/ut\?oauth=complete/);
+    assert.match(callback.headers.get("location"), /join=ABC123/);
+    const grant = callback.headers.getSetCookie().find((entry) => entry.startsWith("gw_mobile_oauth="));
+    assert.match(grant, /HttpOnly/);
+    const headers = { Cookie: grant.split(";")[0] };
+    const result = await request("/api/oauth/mobile-session", headers, "POST");
+    assert.equal(result.status, 200);
+    assert.equal((await request("/api/oauth/mobile-session", headers, "POST")).status, 401);
+    return result.json();
+  }
+  try {
+    global.fetch = fakeProvider({ sub: "worker-google", name: "지원자" });
+    const noAccount = await authorize("google");
+    assert.match(noAccount.headers.get("location"), /oauth_error=signup_required/);
+    const worker = await exchange(await authorize("google", "worker"));
+    const existing = await exchange(await authorize("google", "participant"));
+    assert.equal(existing.user.id, worker.user.id);
+    assert.equal(existing.user.role, "worker");
+    const me = await request("/api/mobile/me", { Authorization: "Bearer " + worker.token });
+    assert.equal((await me.json()).user.role, "worker");
+    global.fetch = fakeProvider({ id: 12345, properties: { nickname: "참여자" } });
+    const participant = await exchange(await authorize("kakao", "participant"));
+    assert.equal(participant.user.role, "participant");
+    assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
+    assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
+  } finally {
+    global.fetch = originalFetch;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
     t.done();
   }
 });
