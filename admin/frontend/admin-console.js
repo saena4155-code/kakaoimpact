@@ -82,8 +82,65 @@ async function refresh() {
     $("login").hidden = me.authenticated;
     $("panel").hidden = !me.authenticated;
     $("logoutBtn").hidden = !me.authenticated;
+    if (me.authenticated) await loadAccessRequests();
   } catch (error) {
     notice(error.message);
+  }
+}
+
+async function loadAccessRequests() {
+  const data = await api("accessibility-requests");
+  if ($("panel").hidden) return;
+  const count = $("accessRequestCount");
+  count.hidden = !data.total;
+  count.textContent = data.total || "";
+  const list = $("accessRequestList");
+  const visibleIds = data.items.map((request) => request.id).join(",");
+  if (list.dataset.requestIds === visibleIds) return;
+  list.dataset.requestIds = visibleIds;
+  list.replaceChildren();
+  if (!data.total) {
+    list.textContent = "처리할 요청이 없습니다.";
+    return;
+  }
+  for (const request of data.items) {
+    const card = document.createElement("article");
+    card.className = "source-candidate";
+    const heading = document.createElement("strong");
+    heading.textContent = `${request.title || request.event_id} · ${request.label}`;
+    const description = document.createElement("p");
+    description.textContent = `${accessibilityLabels[request.requested_status]}로 수정 요청 · ${request.body}`;
+    const open = document.createElement("button");
+    open.className = "btn secondary";
+    open.type = "button";
+    open.textContent = "전시 열기";
+    open.onclick = () => openEvent(request.event_id);
+    const apply = document.createElement("button");
+    apply.className = "btn primary";
+    apply.type = "button";
+    apply.textContent = "요청대로 수정";
+    apply.onclick = async () => {
+      if (!confirm(`${request.label}을(를) ${accessibilityLabels[request.requested_status]}으로 수정할까요?`)) return;
+      apply.disabled = true;
+      try {
+        const result = await api("accessibility/" + encodeURIComponent(request.event_id), {
+          method: "PUT",
+          body: JSON.stringify({ values: { [request.field]: request.requested_status } }),
+        });
+        if (current === request.event_id) renderAccessibilityEditor(result.accessibility);
+        await loadAccessRequests();
+        await listEvents();
+      } catch (error) {
+        notice(error.message, true);
+      } finally {
+        apply.disabled = false;
+      }
+    };
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.append(open, apply);
+    card.append(heading, description, actions);
+    list.append(card);
   }
 }
 
@@ -422,9 +479,8 @@ function renderAccessibilityEditor(accessibility) {
     for (const [value, text] of Object.entries(accessibilityLabels)) select.add(new Option(text, value));
     select.value = item.status;
     select.dataset.saved = select.value;
-    select.disabled = item.source !== "admin" && item.status !== "UNKNOWN";
     const caption = document.createElement("span");
-    caption.textContent = item.label + (select.disabled ? " · 공공 API 확인" : "");
+    caption.textContent = item.label;
     label.append(caption, select);
     return label;
   });
@@ -460,6 +516,7 @@ $("accessibilityForm").addEventListener("submit", async (event) => {
     if (current !== id || !fields[0].isConnected) return;
     renderAccessibilityEditor(data.accessibility);
     $("accessibilityStatus").textContent = "접근성 정보를 저장했습니다.";
+    await loadAccessRequests();
     await listEvents();
   } catch (error) {
     if (current === id && fields[0].isConnected) $("accessibilityStatus").textContent = error.message;
@@ -578,6 +635,9 @@ refresh().then(() => {
     listEvents();
   }
 });
+setInterval(() => {
+  if (!$("panel").hidden) loadAccessRequests().catch(() => {});
+}, 15000);
 
 // 네이버 검색 후보와 사람이 검증한 공식 원문을 별도로 보관합니다.
 async function loadNaverStatus(id) {

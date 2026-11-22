@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS accessibility_facilities(id INTEGER PRIMARY KEY,name_
 CREATE INDEX IF NOT EXISTS accessibility_facilities_name ON accessibility_facilities(name_key);
 CREATE TABLE IF NOT EXISTS accessibility_results(place_key TEXT PRIMARY KEY,venue TEXT NOT NULL,address TEXT NOT NULL,result TEXT NOT NULL,checked_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS accessibility_event_overrides(event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,items TEXT NOT NULL,updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gw_access_posts(id INTEGER PRIMARY KEY,place_key TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('review','question','answer')),parent_id INTEGER REFERENCES gw_access_posts(id),body TEXT NOT NULL,visited_on TEXT,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS gw_access_posts_place ON gw_access_posts(place_key,id);
+CREATE INDEX IF NOT EXISTS gw_access_posts_parent ON gw_access_posts(parent_id);
+CREATE TABLE IF NOT EXISTS gw_access_requests(id INTEGER PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,field TEXT NOT NULL,requested_status TEXT NOT NULL CHECK(requested_status IN ('AVAILABLE','UNAVAILABLE','UNKNOWN')),body TEXT NOT NULL,created_at TEXT NOT NULL,resolved_at TEXT);
+CREATE INDEX IF NOT EXISTS gw_access_requests_pending ON gw_access_requests(event_id,field,requested_status) WHERE resolved_at IS NULL;
 CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 
 -- 조회·삭제 속도용 인덱스(만료 전시 정리 시 전시마다 전체 테이블을 훑지 않도록)

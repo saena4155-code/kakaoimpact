@@ -27,6 +27,16 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     superAdmin.logout(cookies(req).gw_super_admin);
     return send({ ok: true }, 200, "application/json; charset=utf-8", { "Set-Cookie": adminCookie("", 0) });
   }
+  if (action === "accessibility-requests" && req.method === "GET") {
+    const labels = mapAccessibility(null);
+    const total = db.get("SELECT count(*) AS n FROM gw_access_requests WHERE resolved_at IS NULL").n;
+    const items = db.all(
+      `SELECT r.*,json_extract(e.fields,'$.title.value') AS title
+       FROM gw_access_requests r JOIN events e ON e.id=r.event_id
+       WHERE r.resolved_at IS NULL ORDER BY r.id LIMIT 50`,
+    ).map((row) => ({ ...row, label: labels[row.field]?.label || row.field }));
+    return send({ items, total });
+  }
   if (action === "naver/status" && req.method === "GET") {
     const today = new Date().toISOString().slice(0, 10);
     const used = db.get("SELECT COUNT(*) AS n FROM gw_naver_usage WHERE substr(called_at,1,10)=?", [today]).n;
@@ -183,16 +193,17 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       !Object.hasOwn(items, key) || !["AVAILABLE", "UNAVAILABLE", "UNKNOWN"].includes(status)
     )) throw httpError(400, "접근성 항목 또는 상태가 올바르지 않습니다.");
     const updated = db.tx(() => {
-      const event = db.get("SELECT fields FROM events WHERE id=?", [id]);
+      const event = db.get("SELECT id FROM events WHERE id=?", [id]);
       if (!event) throw httpError(404, "전시를 찾지 못했습니다.");
-      const publicData = accessibility.forFields(loads(event.fields, {}));
-      if (entries.some(([key]) => publicData.items[key].status !== "UNKNOWN"))
-        throw httpError(409, "공공 API에서 확인된 항목은 수정할 수 없습니다. 전시를 다시 열어 주세요.");
       const previous = db.get("SELECT items FROM accessibility_event_overrides WHERE event_id=?", [id]);
+      const timestamp = new Date().toISOString();
       db.run(
         "INSERT INTO accessibility_event_overrides(event_id,items,updated_at) VALUES(?,?,?) ON CONFLICT(event_id) DO UPDATE SET items=excluded.items,updated_at=excluded.updated_at",
-        [id, JSON.stringify({ ...loads(previous?.items, {}), ...values }), new Date().toISOString()],
+        [id, JSON.stringify({ ...loads(previous?.items, {}), ...values }), timestamp],
       );
+      for (const [key, status] of entries)
+        db.run("UPDATE gw_access_requests SET resolved_at=? WHERE event_id=? AND field=? AND requested_status=? AND resolved_at IS NULL",
+          [timestamp, id, key, status]);
       return accessibility.forEvent(id);
     });
     return send({ accessibility: updated });

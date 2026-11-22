@@ -226,7 +226,7 @@ function createAccessibilityStore(db) {
     const items = { ...result.items };
     let applied = false;
     for (const [key, status] of Object.entries(JSON.parse(override.items))) {
-      if (items[key]?.status !== "UNKNOWN") continue;
+      if (!Object.hasOwn(items, key)) continue;
       items[key] = { ...items[key], status, source: "admin" };
       applied = true;
     }
@@ -283,5 +283,6 @@ module.exports = {
   matchFacility,
   evaluate,
   placeOf,
+  placeKey,
   normalize,
 };

@@ -8,6 +8,7 @@
 const crypto = require("node:crypto");
 const { config } = require("./config");
 const { httpError, readJson, pathTail, nowIso } = require("./http");
+const { createAccessCommunity } = require("./access-community");
 
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
@@ -15,6 +16,7 @@ const GALLERY_MAX = 10;
 const validPhoto = (p) => typeof p === "string" && PHOTO_RE.test(p) && p.length <= PHOTO_MAX;
 
 function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI }) {
+  const community = createAccessCommunity(db, mobile);
   const requireWorker = (req, msg) => mobile.requireUser(req, "worker", msg);
   const requireEvent = (id) => {
     if (!events.exists(id)) throw httpError(404, "전시를 찾을 수 없어요.");
@@ -441,6 +443,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       return (send(await explanation(req, pathTail(p, "/api/worker/explanations/"), sameOrigin)), true);
     if (p === "/api/worker/accessibility-check" || p === "/api/worker/accessibility-test")
       return reply(await accessibilityCheck(req, u, sameOrigin));
+    if (p.startsWith("/api/ut/access-community/"))
+      return (send(await community.route(req, p.slice("/api/ut/access-community/".length), sameOrigin)), true);
     if (p.startsWith("/api/ut/")) return reply(await ut(req, p.slice("/api/ut/".length)));
     return false;
   }

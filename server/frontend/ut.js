@@ -5,6 +5,9 @@ const initialQuery = new URLSearchParams(location.search);
 const INVITE_CODE = (initialQuery.get("join") || "").trim().toUpperCase();
 const validInviteCode = (code) => /^[A-F0-9]{6}$/.test(code);
 const S = {
+  community: null,
+  communityTab: "review",
+  communityNotice: "",
   page: "login",
   role: "participant",
   token: sessionStorage.getItem("gw_token") || "",
@@ -312,6 +315,67 @@ function accessibilityView(data) {
  <p class="access-footnote">🔈 소음, 💡 조명, 👥 혼잡도는 별도 확인이 필요해요.</p></section>`;
 }
 
+function communityPath(eventId) {
+  return "/api/ut/access-community/" + encodeURIComponent(eventId);
+}
+
+async function openAccessibility(preferredTab = "review") {
+  const id = S.current?.id;
+  if (!id) return;
+  S.tab = "access";
+  S.community = null;
+  S.communityTab = preferredTab;
+  S.communityNotice = "";
+  render();
+  const data = await api(communityPath(id));
+  if (S.page === "detail" && S.current?.id === id && S.tab === "access") {
+    S.community = data;
+    render();
+  }
+}
+
+function accessCommunityView() {
+  const worker = S.user?.role === "worker";
+  const isReview = S.communityTab === "review";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format();
+  const visitField = `<label class="field">실제 방문일<input type="date" name="visitedOn" value="${day}" max="${day}" required></label>`;
+  const correction = worker ? `<details class="gw-access-compose"><summary>등록 정보 수정 요청</summary>
+    <form data-access-post="request">
+      <label class="field">수정할 편의시설<select name="field">${ACCESS_ITEMS.map(([key, , name]) => `<option value="${key}">${h(name)}</option>`).join("")}</select></label>
+      <label class="field">현장에서 확인한 상태<select name="status"><option value="AVAILABLE">이용 가능</option><option value="UNAVAILABLE">이용 불가</option><option value="UNKNOWN">확인 필요</option></select></label>
+      <label class="field">다르게 표시된 내용<textarea name="body" maxlength="500" rows="2" required></textarea></label>
+      <button class="btn" type="submit">운영자에게 보내기</button>
+    </form></details>` : "";
+  const tabs = `<div class="tabs gw-share-tabs">
+      <button type="button" data-action="community-tab" data-value="review" aria-pressed="${isReview}" class="${isReview ? "active" : ""}">접근성 후기</button>
+      <button type="button" data-action="community-tab" data-value="question" aria-pressed="${!isReview}" class="${isReview ? "" : "active"}">질문과 답변</button>
+    </div>`;
+  const form = worker ? `<details class="gw-access-compose"><summary>${isReview ? "정보 입력하기" : "질문하기"}</summary>
+    <form data-access-post="${S.communityTab}">
+      ${isReview ? visitField : ""}
+      <label class="field">${isReview ? "다음 사람에게 전시에 대해 설명해 주세요." : "어떤 점이 궁금해요?"}
+        <textarea name="body" maxlength="500" rows="3" required></textarea>
+      </label>
+      <button class="btn" type="submit">${isReview ? "접근성 후기 올리기" : "질문 올리기"}</button>
+    </form></details>` : "";
+  const posts = S.community?.posts.filter((post) => post.kind === S.communityTab) || [];
+  const list = posts.map((post) => `<article class="gw-access-post">
+    ${isReview ? `<p class="sub">지원자 · ${h(post.visited_on)} 방문</p>` : '<p class="sub">지원자 질문</p>'}
+    <p class="gw-access-body">${h(post.body)}</p>
+    ${post.answers.map((answer) => `<div class="gw-access-answer"><p class="sub">지원자 답변 · ${h(answer.visited_on)} 방문</p><p class="gw-access-body">${h(answer.body)}</p></div>`).join("")}
+    ${!isReview && !post.answers.length ? '<p class="sub">아직 답변이 없어요.</p>' : ""}
+    ${!isReview && S.community.canAnswer ? `<details class="gw-access-compose"><summary>다녀온 내용 답변하기</summary>
+      <form data-access-post="answer"><input type="hidden" name="questionId" value="${post.id}">
+        ${visitField}<label class="field">직접 확인한 내용<textarea name="body" maxlength="500" rows="2" required></textarea></label>
+        <button class="btn" type="submit">답변 올리기</button>
+      </form></details>` : ""}
+  </article>`).join("");
+  return `${correction}<p class="sub" role="status">${h(S.communityNotice)}</p><section class="gw-access-community">
+    <h3>지원자 접근성 정보</h3>${tabs}${form}
+    ${list || `<p class="sub">${S.community ? (isReview ? "아직 접근성 후기가 없어요." : "아직 질문이 없어요.") : "접근성 정보를 불러오는 중이에요."}</p>`}
+  </section>`;
+}
+
 const exhibitionSentences = typeof Intl.Segmenter === "function"
   ? new Intl.Segmenter("ko", { granularity: "sentence" })
   : null;
@@ -370,7 +434,7 @@ function detailView() {
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
       .join("") +
       `<section class="line"><b>설명</b>${exhibitionDescription(e.verifiedSource?.original?.trim() || val(e, "description"))}</section>`;
-  else if (S.tab === "access") content = accessibilityView(e.accessibility);
+  else if (S.tab === "access") content = accessibilityView(e.accessibility) + accessCommunityView();
   else
     content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 확인된 행사 정보를 쉬운 말로 바꿔요. 새로운 사실을 추가하지 않아요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 생성하려면 검증된 전시 소개 원문이 필요해요. 원문이 없는 전시는 지원자가 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
   return `<button class="back" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" ${S.returnToChoose ? "" : 'data-value="search"'}>← ${S.returnToChoose ? "후보 목록으로" : "전시 목록"}</button>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2><p class="sub">${h(val(e, "venue"))}</p><div class="tabs">${[
@@ -472,7 +536,10 @@ function inviteReadyView() {
   return `<div class="wire-title"><strong>투표 개설 완료</strong></div>${sessionSentPanel(S.session)}<div class="wire-bottom"><button class="btn" data-action="sessions">투표 결과 확인하기</button><button class="btn outline" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
-  return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}<div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
+  return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}
+   <section class="panel"><h3>내 방문 기록</h3><p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
+   <div id="visit-history"><p class="sub">방문 기록을 불러오는 중이에요.</p></div></section>
+   <div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
 }
 function joinView() {
   return `${title("그룹 가입 👥", "지원자 선생님께 받은 참여 코드를 입력해 주세요.")}<section class="panel">${joinForm()}</section>`;
@@ -554,8 +621,23 @@ function render() {
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
       : "");
-  if (S.page === "sessions") loadSessions();
+  if (S.page === "sessions") {
+    loadSessions();
+    loadVisitHistory();
+  }
   if (S.page === "home" && S.user?.role === "participant" && S.groups.length) loadParticipantSessions();
+}
+async function loadVisitHistory() {
+  const target = $("#visit-history");
+  try {
+    const { visits } = await api("/api/ut/access-community/visits");
+    if (!target?.isConnected) return;
+    target.innerHTML = visits.map((item) =>
+      `<button class="btn outline" data-action="visit-questions" data-id="${h(item.id)}">🚩 ${h(item.title)}${item.questions ? ` · 답변 대기 ${item.questions}건` : ""}</button>`
+    ).join("") || '<p class="sub">아직 방문을 결정한 전시가 없어요.</p>';
+  } catch (error) {
+    if (target?.isConnected) target.textContent = error.message;
+  }
 }
 async function loadSessions() {
   try {
@@ -741,8 +823,22 @@ async function run(action, el) {
         }
         break;
       case "tab":
+        if (v === "access") {
+          await openAccessibility();
+          break;
+        }
         S.tab = v;
         render();
+        break;
+      case "community-tab":
+        S.communityTab = v;
+        render();
+        break;
+      case "visit-questions":
+        S.current = await api("/api/events/" + encodeURIComponent(id));
+        S.details[id] = S.current;
+        S.page = "detail";
+        await openAccessibility("question");
         break;
       case "edit-candidate":
         await openExplanationEditor(id);
@@ -962,7 +1058,21 @@ app.addEventListener("submit", async (e) => {
   const d = Object.fromEntries(new FormData(f));
   S.error = "";
   try {
-    if (f.id === "login-form" || f.id === "register-form") {
+    if (f.dataset.accessPost && S.current) {
+      const id = S.current.id;
+      const action = f.dataset.accessPost;
+      const submit = f.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const result = await post(communityPath(id) + "/" + action, d);
+        if (S.current?.id !== id || S.page !== "detail" || S.tab !== "access") return;
+        if (action !== "request") S.community = result;
+        S.communityNotice = action === "request" ? "운영자에게 수정 요청을 보냈어요." : "등록했어요.";
+        render();
+      } finally {
+        submit.disabled = false;
+      }
+    } else if (f.id === "login-form" || f.id === "register-form") {
       const mode = f.id === "login-form" ? "login" : "register";
       const res = await post("/api/mobile/" + mode, {
         ...d,

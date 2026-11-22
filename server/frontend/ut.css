@@ -1566,3 +1566,41 @@ a {
   margin-block: 8px;
   min-height: 36px;
 }
+.gw-access-community {
+  border-top: 1px solid #e1e9dd;
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.gw-access-compose {
+  margin-block: 10px;
+}
+.gw-access-compose summary {
+  color: #365f3c;
+  font-weight: 750;
+  padding-block: 8px;
+}
+.gw-access-compose textarea {
+  box-sizing: border-box;
+  background: #fff;
+  color: inherit;
+  width: 100%;
+  border: 1px solid #dbe5d8;
+  border-radius: 12px;
+  padding: 9px 11px;
+  font: inherit;
+}
+.gw-access-post {
+  border-top: 1px solid #e1e9dd;
+  padding-block: 11px;
+}
+.gw-access-body {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gw-access-answer {
+  background: #edf4e9;
+  border-radius: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+}
