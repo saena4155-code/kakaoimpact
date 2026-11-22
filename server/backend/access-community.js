@@ -4,6 +4,8 @@ const { validDate } = require("./core");
 const { httpError, readJson, nowIso, todayKST } = require("./http");
 
 const statusValues = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN"];
+const photoPattern = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const photoLimit = 350000;
 const scopeOf = (event) => {
   const { venue, address } = placeOf(event.fields);
   return venue && address ? placeKey(venue, address) : "event:" + event.id;
@@ -31,10 +33,13 @@ function createAccessCommunity(db, mobile) {
     return user.role === "worker" && visits(user.id).some((entry) => scopeOf(entry) === scope);
   }
 
-  function threadData(scope, allowed) {
+  function threadData(scope, allowed, user, eventId) {
     const posts = db.all(
-      "SELECT id,kind,body,visited_on,created_at FROM gw_access_posts WHERE place_key=? AND parent_id IS NULL ORDER BY id DESC LIMIT 50",
-      [scope],
+      `SELECT p.id,p.kind,p.body,p.visited_on,p.created_at,
+        (p.kind='review' AND p.author_id=?) AS own,
+        (SELECT count(*) FROM gw_access_review_photos WHERE post_id=p.id) AS photo_count
+       FROM gw_access_posts p WHERE p.place_key=? AND p.parent_id IS NULL ORDER BY p.id DESC LIMIT 50`,
+      [user.id, scope],
     );
     const answers = db.all(
       `SELECT a.id,a.parent_id,a.body,a.visited_on,a.created_at FROM gw_access_posts a
@@ -48,7 +53,25 @@ function createAccessCommunity(db, mobile) {
       if (!byQuestion.has(answer.parent_id)) byQuestion.set(answer.parent_id, []);
       byQuestion.get(answer.parent_id).push(answer);
     }
-    return { posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed };
+    const requests = user.role === "worker" ? db.all(
+      `SELECT id,field,requested_status,body,created_at,resolved_at FROM gw_access_requests
+       WHERE event_id=? AND requester_id=? ORDER BY id DESC`, [eventId, user.id],
+    ) : [];
+    return { posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed, requests };
+  }
+
+  function reviewPhotos(input) {
+    const photos = input.photos ?? [];
+    if (!Array.isArray(photos) || photos.length > 3 ||
+        photos.some((photo) => typeof photo !== "string" || photo.length > photoLimit || !photoPattern.test(photo)))
+      throw httpError(400, "후기 사진은 JPG, PNG, WebP로 최대 3장까지 등록할 수 있어요.");
+    return photos;
+  }
+
+  function replacePhotos(id, photos) {
+    db.run("DELETE FROM gw_access_review_photos WHERE post_id=?", [id]);
+    photos.forEach((data, position) =>
+      db.run("INSERT INTO gw_access_review_photos(post_id,position,data) VALUES(?,?,?)", [id, position, data]));
   }
 
   async function route(req, tail, sameOrigin) {
@@ -65,24 +88,40 @@ function createAccessCommunity(db, mobile) {
         ).n,
       })) };
     }
-    const [encodedId, action, extra] = tail.split("/");
-    if (!encodedId || extra) throw httpError(404, "NOT_FOUND");
+    const [encodedId, action, postId, ...extra] = tail.split("/");
+    if (!encodedId || extra.length || (postId && action !== "review")) throw httpError(404, "NOT_FOUND");
     const selected = event(decodeURIComponent(encodedId));
     const scope = scopeOf(selected);
     const allowed = canAnswer(user, scope);
-    if (req.method === "GET" && !action) return threadData(scope, allowed);
-    if (req.method !== "POST" || !["review", "question", "answer", "request"].includes(action))
+    const data = () => threadData(scope, allowed, user, selected.id);
+    if (req.method === "GET" && !action) return data();
+    let review = null;
+    if (action === "review" && postId) {
+      const id = Number(postId);
+      if (!Number.isSafeInteger(id) || id <= 0) throw httpError(404, "후기를 찾을 수 없어요.");
+      review = db.get("SELECT id,author_id FROM gw_access_posts WHERE id=? AND kind='review' AND place_key=?", [id, scope]);
+      if (!review) throw httpError(404, "후기를 찾을 수 없어요.");
+      if (req.method === "GET")
+        return { photos: db.all("SELECT data FROM gw_access_review_photos WHERE post_id=? ORDER BY position", [id]).map((row) => row.data) };
+    }
+    if (!(review ? ["PUT", "DELETE"].includes(req.method) : req.method === "POST") ||
+        !["review", "question", "answer", "request"].includes(action))
       throw httpError(404, "NOT_FOUND");
     if (!sameOrigin || user.role !== "worker") throw httpError(403, "지원자 계정으로 등록해 주세요.");
-    const input = await readJson(req, 8192, "내용이 너무 길어요.");
+    if (review && review.author_id !== user.id) throw httpError(403, "내 후기만 수정하거나 삭제할 수 있어요.");
+    if (req.method === "DELETE") {
+      db.run("DELETE FROM gw_access_posts WHERE id=? AND author_id=?", [review.id, user.id]);
+      return data();
+    }
+    const input = await readJson(req, action === "review" ? photoLimit * 3 + 8192 : 8192, "내용이나 사진 용량이 너무 커요.");
     const body = typeof input.body === "string" ? input.body.trim() : "";
     if (!body || body.length > 500) throw httpError(400, "내용을 1~500자로 입력해 주세요.");
     if (action === "request") {
       if (!Object.hasOwn(mapAccessibility(null), input.field) || !statusValues.includes(input.status))
         throw httpError(400, "수정할 시설과 상태를 선택해 주세요.");
-      db.run("INSERT INTO gw_access_requests(event_id,field,requested_status,body,created_at) VALUES(?,?,?,?,?)",
-        [selected.id, input.field, input.status, body, nowIso()]);
-      return { ok: true };
+      db.run("INSERT INTO gw_access_requests(event_id,field,requested_status,body,created_at,requester_id) VALUES(?,?,?,?,?,?)",
+        [selected.id, input.field, input.status, body, nowIso(), user.id]);
+      return data();
     }
     let parent = null;
     let visitedOn = null;
@@ -98,9 +137,21 @@ function createAccessCommunity(db, mobile) {
         [questionId, scope])?.id;
       if (!parent) throw httpError(404, "질문을 찾을 수 없어요.");
     }
-    db.run("INSERT INTO gw_access_posts(place_key,kind,parent_id,body,visited_on,created_at) VALUES(?,?,?,?,?,?)",
-      [scope, action, parent, body, visitedOn, nowIso()]);
-    return threadData(scope, allowed);
+    db.tx(() => {
+      if (review) {
+        const changed = db.run("UPDATE gw_access_posts SET body=?,visited_on=? WHERE id=? AND author_id=?",
+          [body, visitedOn, review.id, user.id]);
+        if (!changed.changes) throw httpError(404, "후기를 찾을 수 없어요.");
+        if (Object.hasOwn(input, "photos")) replacePhotos(review.id, reviewPhotos(input));
+      } else {
+        const { lastInsertRowid } = db.run(
+          "INSERT INTO gw_access_posts(place_key,kind,parent_id,body,visited_on,created_at,author_id) VALUES(?,?,?,?,?,?,?)",
+          [scope, action, parent, body, visitedOn, nowIso(), user.id],
+        );
+        if (action === "review") replacePhotos(lastInsertRowid, reviewPhotos(input));
+      }
+    });
+    return data();
   }
 
   return { route };

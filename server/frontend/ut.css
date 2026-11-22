@@ -1604,3 +1604,44 @@ a {
   margin-top: 8px;
   padding: 8px 10px;
 }
+.gw-review-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.gw-review-photos img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.gw-review-photos .btn {
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 4px;
+  font-size: 12px;
+}
+.gw-review-actions,
+.gw-request-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.gw-review-actions details[open] {
+  flex-basis: 100%;
+}
+.gw-review-actions > .btn {
+  width: auto;
+  margin: 0;
+}
+.gw-request-done {
+  color: #32683b;
+  background: #edf4e9;
+  border-radius: 8px;
+  padding: 2px 7px;
+  font-size: 13px;
+  font-weight: 700;
+}

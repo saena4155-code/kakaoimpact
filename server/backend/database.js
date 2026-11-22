@@ -9,6 +9,8 @@ const ADDED_COLUMNS = [
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
   ["ut_sessions", "group_id", "TEXT"],
   ["ut_groups", "deleted_at", "TEXT"],
+  ["gw_access_posts", "author_id", "TEXT"],
+  ["gw_access_requests", "requester_id", "TEXT"],
 ];
 function migrate(db) {
   for (const [table, column, type] of ADDED_COLUMNS) {
@@ -20,6 +22,7 @@ function migrate(db) {
   }
   // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
   db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");
+  db.exec("CREATE INDEX IF NOT EXISTS gw_access_requests_owner ON gw_access_requests(requester_id,event_id,id)");
   // 쉬운 글 작성 가이드가 바뀌어(2026-11-22) 예전 규칙으로 만든 AI 쉬운 글 캐시를 한 번만 비운다.
   // 지원자가 저장한 설명(gw_worker_explanations)과 보낸 투표 속 설명(gw_session_explanations)은 건드리지 않는다.
   const reset = "easy-ai-cache-reset-guide-2026-11-22";

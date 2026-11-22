@@ -319,6 +319,108 @@ function communityPath(eventId) {
   return "/api/ut/access-community/" + encodeURIComponent(eventId);
 }
 
+const reviewPhotoDrafts = new WeakMap();
+const reviewPhotoLimit = 350000;
+
+function reviewPhotoEditor() {
+  return `<label class="field">사진 첨부 <small>선택 · 최대 3장</small>
+    <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-review-photos>
+  </label><div class="gw-review-photos" data-photo-preview></div><p class="sub" data-photo-status role="status"></p>`;
+}
+
+function paintReviewPhotos(container, photos, remove) {
+  const tiles = photos.map((src, index) => {
+    const tile = document.createElement("div");
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = `접근성 후기 사진 ${index + 1}`;
+    tile.append(image);
+    if (remove) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn outline";
+      button.textContent = "사진 빼기";
+      button.setAttribute("aria-label", `${index + 1}번째 사진 빼기`);
+      button.onclick = () => remove(index);
+      tile.append(button);
+    }
+    return tile;
+  });
+  container.replaceChildren(...tiles);
+}
+
+function paintReviewDraft(form) {
+  const photos = reviewPhotoDrafts.get(form) || [];
+  paintReviewPhotos(form.querySelector("[data-photo-preview]"), photos, (index) => {
+    photos.splice(index, 1);
+    paintReviewDraft(form);
+  });
+  form.querySelector("[data-photo-status]").textContent = `${photos.length}/3장`;
+}
+
+app.addEventListener("toggle", async (event) => {
+  const details = event.target;
+  if (!details.open || !details.matches?.("[data-load-review],[data-view-review]") ||
+      details.dataset.loaded || details.dataset.loading) return;
+  const eventId = S.current?.id;
+  if (!eventId || S.tab !== "access") return;
+  const form = details.querySelector("form");
+  const submit = form?.querySelector('[type="submit"]');
+  const input = form?.querySelector("[data-review-photos]");
+  const gallery = !form && details.querySelector(".gw-review-photos");
+  const status = form?.querySelector("[data-photo-status]") || gallery;
+  const id = details.dataset.loadReview || details.dataset.viewReview;
+  details.dataset.loading = "true";
+  if (submit) submit.disabled = true;
+  if (input) input.disabled = true;
+  status.textContent = "사진을 불러오는 중이에요.";
+  try {
+    const { photos } = await api(communityPath(eventId) + "/review/" + encodeURIComponent(id));
+    if (!details.isConnected) return;
+    if (form) {
+      reviewPhotoDrafts.set(form, photos);
+      paintReviewDraft(form);
+      submit.disabled = false;
+      input.disabled = false;
+    } else paintReviewPhotos(gallery, photos);
+    details.dataset.loaded = "true";
+  } catch (error) {
+    if (details.isConnected) status.textContent = "사진을 불러오지 못했어요. 닫았다가 다시 열어 주세요.";
+  } finally {
+    delete details.dataset.loading;
+  }
+}, true);
+
+app.addEventListener("change", async (event) => {
+  const input = event.target;
+  if (!input.matches?.("[data-review-photos]") || !input.files?.length) return;
+  const form = input.form;
+  const files = [...input.files];
+  const photos = reviewPhotoDrafts.get(form) || [];
+  const status = form.querySelector("[data-photo-status]");
+  input.value = "";
+  if (files.length + photos.length > 3) {
+    status.textContent = "사진은 최대 3장까지 첨부할 수 있어요.";
+    return;
+  }
+  const submit = form.querySelector('[type="submit"]');
+  input.disabled = true;
+  submit.disabled = true;
+  status.textContent = "사진을 준비하는 중이에요.";
+  try {
+    const added = [];
+    for (const file of files) added.push(await resizePhoto(file, reviewPhotoLimit));
+    if (!form.isConnected) return;
+    reviewPhotoDrafts.set(form, [...photos, ...added]);
+    paintReviewDraft(form);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    input.disabled = false;
+    submit.disabled = false;
+  }
+});
+
 async function openAccessibility(preferredTab = "review") {
   const id = S.current?.id;
   if (!id) return;
@@ -338,7 +440,8 @@ function accessCommunityView() {
   const worker = S.user?.role === "worker";
   const isReview = S.communityTab === "review";
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format();
-  const visitField = `<label class="field">실제 방문일<input type="date" name="visitedOn" value="${day}" max="${day}" required></label>`;
+  const visitDate = (date = day) => `<label class="field">실제 방문일<input type="date" name="visitedOn" value="${h(date)}" max="${day}" required></label>`;
+  const visitField = visitDate();
   const correction = worker ? `<details class="gw-access-compose"><summary>등록 정보 수정 요청</summary>
     <form data-access-post="request">
       <label class="field">수정할 편의시설<select name="field">${ACCESS_ITEMS.map(([key, , name]) => `<option value="${key}">${h(name)}</option>`).join("")}</select></label>
@@ -347,8 +450,8 @@ function accessCommunityView() {
       <button class="btn" type="submit">운영자에게 보내기</button>
     </form></details>` : "";
   const tabs = `<div class="tabs gw-share-tabs">
-      <button type="button" data-action="community-tab" data-value="review" aria-pressed="${isReview}" class="${isReview ? "active" : ""}">접근성 후기</button>
-      <button type="button" data-action="community-tab" data-value="question" aria-pressed="${!isReview}" class="${isReview ? "" : "active"}">질문과 답변</button>
+      <button type="button" data-action="community-tab" data-value="review" aria-pressed="${isReview}" class="${isReview ? "active" : ""}">후기</button>
+      <button type="button" data-action="community-tab" data-value="question" aria-pressed="${!isReview}" class="${isReview ? "" : "active"}">답변</button>
     </div>`;
   const form = worker ? `<details class="gw-access-compose"><summary>${isReview ? "정보 입력하기" : "질문하기"}</summary>
     <form data-access-post="${S.communityTab}">
@@ -356,12 +459,23 @@ function accessCommunityView() {
       <label class="field">${isReview ? "다음 사람에게 전시에 대해 설명해 주세요." : "어떤 점이 궁금해요?"}
         <textarea name="body" maxlength="500" rows="3" required></textarea>
       </label>
+      ${isReview ? reviewPhotoEditor() : ""}
       <button class="btn" type="submit">${isReview ? "접근성 후기 올리기" : "질문 올리기"}</button>
     </form></details>` : "";
   const posts = S.community?.posts.filter((post) => post.kind === S.communityTab) || [];
   const list = posts.map((post) => `<article class="gw-access-post">
-    ${isReview ? `<p class="sub">지원자 · ${h(post.visited_on)} 방문</p>` : '<p class="sub">지원자 질문</p>'}
+    ${isReview ? `<p class="sub">${post.own ? "내 후기" : "지원자"} · ${h(post.visited_on)} 방문</p>` : '<p class="sub">지원자 질문</p>'}
     <p class="gw-access-body">${h(post.body)}</p>
+    ${isReview && post.photo_count ? `<details data-view-review="${post.id}"><summary>사진 ${post.photo_count}장 보기</summary><div class="gw-review-photos"></div></details>` : ""}
+    ${isReview && worker && post.own ? `<div class="gw-review-actions">
+      <details class="gw-access-compose" data-load-review="${post.id}"><summary>수정</summary>
+        <form data-access-post="review" data-review-id="${post.id}">
+          ${visitDate(post.visited_on)}<label class="field">내 후기<textarea name="body" maxlength="500" rows="3" required>${h(post.body)}</textarea></label>
+          ${reviewPhotoEditor()}<button class="btn" type="submit">후기 수정 저장</button>
+        </form>
+      </details>
+      <button type="button" class="btn outline" data-action="delete-access-review" data-id="${post.id}">삭제</button>
+    </div>` : ""}
     ${post.answers.map((answer) => `<div class="gw-access-answer"><p class="sub">지원자 답변 · ${h(answer.visited_on)} 방문</p><p class="gw-access-body">${h(answer.body)}</p></div>`).join("")}
     ${!isReview && !post.answers.length ? '<p class="sub">아직 답변이 없어요.</p>' : ""}
     ${!isReview && S.community.canAnswer ? `<details class="gw-access-compose"><summary>다녀온 내용 답변하기</summary>
@@ -370,8 +484,18 @@ function accessCommunityView() {
         <button class="btn" type="submit">답변 올리기</button>
       </form></details>` : ""}
   </article>`).join("");
-  return `${correction}<p class="sub" role="status">${h(S.communityNotice)}</p><section class="gw-access-community">
-    <h3>지원자 접근성 정보</h3>${tabs}${form}
+  const requestStatus = { AVAILABLE: "이용 가능", UNAVAILABLE: "이용 불가", UNKNOWN: "확인 필요" };
+  const requests = worker && S.community ? `<section class="gw-access-community"><h3>내 수정 요청</h3>
+    ${S.community.requests.map((request) => {
+      const name = ACCESS_ITEMS.find(([key]) => key === request.field)?.[2] || request.field;
+      return `<article class="gw-access-post">
+        <div class="gw-request-heading"><strong>${h(name)} · ${h(requestStatus[request.requested_status])}</strong>
+          <span class="${request.resolved_at ? "gw-request-done" : "sub"}">${request.resolved_at ? "✓ 반영 완료" : "확인 대기"}</span></div>
+        <p class="gw-access-body">${h(request.body)}</p><p class="sub">${h(request.created_at.slice(0, 10))} 요청</p>
+      </article>`;
+    }).join("") || '<p class="sub">이 전시에 보낸 요청이 없어요.</p>'}</section>` : "";
+  return `${correction}<p class="sub" role="status">${h(S.communityNotice)}</p>${requests}<section class="gw-access-community">
+    ${tabs}${form}
     ${list || `<p class="sub">${S.community ? (isReview ? "아직 접근성 후기가 없어요." : "아직 질문이 없어요.") : "접근성 정보를 불러오는 중이에요."}</p>`}
   </section>`;
 }
@@ -834,6 +958,16 @@ async function run(action, el) {
         S.communityTab = v;
         render();
         break;
+      case "delete-access-review": {
+        const eventId = S.current?.id;
+        if (!eventId || !confirm("내 후기를 삭제할까요?")) break;
+        const data = await api(communityPath(eventId) + "/review/" + encodeURIComponent(id), { method: "DELETE" });
+        if (S.current?.id !== eventId || S.page !== "detail" || S.tab !== "access") break;
+        S.community = data;
+        S.communityNotice = "후기를 삭제했어요.";
+        render();
+        break;
+      }
       case "visit-questions":
         S.current = await api("/api/events/" + encodeURIComponent(id));
         S.details[id] = S.current;
@@ -1062,11 +1196,17 @@ app.addEventListener("submit", async (e) => {
       const id = S.current.id;
       const action = f.dataset.accessPost;
       const submit = f.querySelector('button[type="submit"]');
+      const reviewId = f.dataset.reviewId;
+      if (submit.disabled || (reviewId && !reviewPhotoDrafts.has(f))) return;
       submit.disabled = true;
       try {
-        const result = await post(communityPath(id) + "/" + action, d);
+        if (action === "review") {
+          d.photos = reviewPhotoDrafts.get(f) || [];
+        }
+        const path = communityPath(id) + "/" + action + (reviewId ? "/" + encodeURIComponent(reviewId) : "");
+        const result = reviewId ? await api(path, { method: "PUT", body: JSON.stringify(d) }) : await post(path, d);
         if (S.current?.id !== id || S.page !== "detail" || S.tab !== "access") return;
-        if (action !== "request") S.community = result;
+        S.community = result;
         S.communityNotice = action === "request" ? "운영자에게 수정 요청을 보냈어요." : "등록했어요.";
         render();
       } finally {
@@ -1193,7 +1333,7 @@ app.addEventListener("change", (e) => {
   if (e.target?.id === "gw-group") S.groupId = e.target.value;
 });
 
-async function resizePhoto(file) {
+async function resizePhoto(file, maxCharacters = 1250000) {
   if (!file || !file.size) throw Error("빈 파일이에요. 다른 사진을 선택해 주세요.");
   const allowed = ["image/jpeg", "image/png", "image/webp"];
   const ext = (file.name || "").split(".").pop().toLowerCase();
@@ -1237,11 +1377,11 @@ async function resizePhoto(file) {
     ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
     let quality = 0.76,
       output = canvas.toDataURL("image/jpeg", quality);
-    while (output.length > 1100000 && quality > 0.35) {
+    while (output.length > Math.min(1100000, maxCharacters) && quality > 0.35) {
       quality -= 0.1;
       output = canvas.toDataURL("image/jpeg", quality);
     }
-    if (output.length > 1250000) throw Error("변환 후에도 사진 용량이 커요. 더 작은 사진을 선택해 주세요.");
+    if (output.length > maxCharacters) throw Error("변환 후에도 사진 용량이 커요. 더 작은 사진을 선택해 주세요.");
     return output;
   } finally {
     if (bitmap && picture?.close) picture.close();
