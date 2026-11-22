@@ -88,7 +88,7 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
       "INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES('ev-sea','바다를 그린 그림을 전시합니다.','https://example.com','human_verified','t')",
     );
     const reg = await call("POST", "/api/mobile/register", {
-      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+      body: { username: "worker1", password: "River123!Stone", nickname: "지원자1", role: "worker" },
     });
     const token = reg.json.token;
 

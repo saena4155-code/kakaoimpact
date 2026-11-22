@@ -1,7 +1,7 @@
 "use strict";
 // 지원자(worker)·참여자(participant) 계정. 토큰은 Authorization: Bearer 로 주고받는다(/ut 화면, Expo 앱 공용).
 const crypto = require("node:crypto");
-const { passwordHash, verifyPassword } = require("./auth");
+const { passwordHash, verifyPassword, validateSignupPassword } = require("./auth");
 const { httpError, readJson, sha256, newToken, nowIso } = require("./http");
 
 const SESSION_DAYS = 30;
@@ -62,11 +62,11 @@ function createMobileAuth(db, { authLimit }) {
     const username = String(input.username || "")
       .trim()
       .toLowerCase();
-    const password = String(input.password || "");
+    const password = input.password;
     const nickname = String(input.nickname || "").trim();
     if (!/^[a-z0-9_]{3,30}$/.test(username))
       throw httpError(400, "아이디는 영문 소문자·숫자·밑줄 3~30자로 입력하세요.");
-    if (password.length < 8 || password.length > 128) throw httpError(400, "비밀번호는 8~128자로 입력하세요.");
+    validateSignupPassword(password, username);
     if (nickname.length < 2 || nickname.length > 24) throw httpError(400, "이름 또는 별명은 2~24자로 입력하세요.");
     if (!ROLES.includes(input.role)) throw httpError(400, "이용 방법을 선택하세요.");
     const taken = () => db.get("SELECT id FROM mobile_users WHERE username=?", [username]);

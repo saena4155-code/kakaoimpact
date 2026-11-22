@@ -78,6 +78,7 @@ const STATIC = {
   "/offline.html": "offline.html",
   "/app.js": "app.js",
   "/auth-client.js": "auth-client.js",
+  "/signup-password.js": "signup-password.js",
   "/pwa.js": "pwa.js",
   "/sw.js": "sw.js",
   "/styles.css": "styles.css",

@@ -17,6 +17,26 @@ const emailOf = (value) =>
     .toLowerCase();
 const publicUser = (row) => ({ id: row.id, email: row.email, nickname: row.nickname, createdAt: row.created_at });
 const validToken = (token) => typeof token === "string" && token.length > 0 && token.length <= 256;
+const commonPasswords = new Set([
+  "abc12345!",
+  "password123!",
+  "password1234!",
+  "qwerty123!",
+  "admin123!",
+  "letmein123!",
+]);
+
+function validateSignupPassword(password, accountName) {
+  if (typeof password !== "string" || password.length < 8 || password.length > 15 || /[^!-~]/.test(password) ||
+      (password.match(/[A-Za-z]/g) || []).length < 3 ||
+      (password.match(/[0-9]/g) || []).length < 3 ||
+      !/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/.test(password)) {
+    throw fail(400, "비밀번호는 8~15자로, 영문 3자 이상, 숫자 3자 이상, 특수문자 1자 이상을 넣어 주세요.");
+  }
+  const normalized = password.toLowerCase();
+  if (normalized === accountName.toLowerCase() || commonPasswords.has(normalized))
+    throw fail(400, "너무 쉽게 추측할 수 있는 비밀번호예요. 다른 비밀번호를 입력해 주세요.");
+}
 
 async function passwordHash(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -49,8 +69,7 @@ function createAuth(db) {
     email = emailOf(email);
     nickname = String(nickname || "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw fail(400, "올바른 이메일을 입력하세요.");
-    if (typeof password !== "string" || password.length < 10 || password.length > 128)
-      throw fail(400, "비밀번호는 10~128자로 입력하세요.");
+    validateSignupPassword(password, email);
     if (nickname.length < 2 || nickname.length > 24) throw fail(400, "닉네임은 2~24자로 입력하세요.");
     const duplicate = fail(409, "이미 가입된 이메일입니다.");
     if (userByEmail(email)) throw duplicate;
@@ -105,4 +124,4 @@ function createAuth(db) {
     socialSession: (userId) => signedIn(userById(userId)),
   };
 }
-module.exports = { createAuth, passwordHash, verifyPassword, SESSION_MS };
+module.exports = { createAuth, passwordHash, verifyPassword, validateSignupPassword, SESSION_MS };

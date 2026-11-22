@@ -26,7 +26,7 @@ function setup() {
 test("세션 연장(슬라이딩 만료)과 만료 세션 정리", async () => {
   const t = setup();
   const auth = createAuth(t.db);
-  const { token } = await auth.register({ email: "s@e.com", password: "a-long-password", nickname: "세션" });
+  const { token } = await auth.register({ email: "s@e.com", password: "River123!Stone", nickname: "세션" });
   assert.equal(auth.touch(token).renewedUntil, null); // 새 세션은 연장 불필요
   // 남은 기간이 절반 아래 → 연장
   t.db.run("UPDATE auth_sessions SET expires_at=?", [new Date(Date.now() + SESSION_MS / 4).toISOString()]);
@@ -67,7 +67,7 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
   try {
     const reg = await call(port, "POST", "/api/auth/register", {
       headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "c@e.com", password: "a-long-password", nickname: "쿠키" }),
+      body: JSON.stringify({ email: "c@e.com", password: "River123!Stone", nickname: "쿠키" }),
     });
     assert.equal(reg.status, 201);
     const body = JSON.parse(reg.body);

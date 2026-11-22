@@ -11,6 +11,7 @@
     <meta name="apple-mobile-web-app-title" content="귀뜸" />
     <link rel="stylesheet" href="/auth.css" />
     <script src="/auth-client.js" defer></script>
+    <script src="/signup-password.js" defer></script>
     <script src="/pwa.js" defer></script>
   </head>
   <body>
@@ -77,11 +78,17 @@
                     type="password"
                     name="password"
                     autocomplete="new-password"
-                    minlength="10"
-                    maxlength="128"
-                    placeholder="10자 이상"
+                    data-signup-password
+                    aria-describedby="signupPasswordRules"
                     required /></label
-                ><label
+                >
+                <ul id="signupPasswordRules" class="hint" aria-live="polite">
+                  <li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li>
+                  <li data-password-rule="letters">영문 3자 이상<strong></strong></li>
+                  <li data-password-rule="digits">숫자 3자 이상<strong></strong></li>
+                  <li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li>
+                </ul>
+                <label
                   >비밀번호 확인<input type="password" name="confirm" autocomplete="new-password" required /></label
                 ><label
                   >닉네임<input

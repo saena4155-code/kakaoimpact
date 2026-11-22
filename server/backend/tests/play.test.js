@@ -63,7 +63,7 @@ async function setup() {
 
 async function workerWithSession(t, eventIds = t.ids.slice(0, 3)) {
   const reg = await t.call("POST", "/api/mobile/register", {
-    body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+    body: { username: "worker1", password: "River123!Stone", nickname: "지원자1", role: "worker" },
   });
   const token = reg.json.token;
   for (const id of t.ids)
@@ -217,7 +217,7 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
 
     // 다른 지원자는 볼 수 없다
     const other = await t.call("POST", "/api/mobile/register", {
-      body: { username: "worker2", password: "password123", nickname: "다른", role: "worker" },
+      body: { username: "worker2", password: "River123!Stone", nickname: "다른", role: "worker" },
     });
     assert.equal((await t.call("GET", "/api/play/sessions/" + session.id, { token: other.json.token })).status, 404);
 
@@ -302,7 +302,7 @@ test("만료·잘못된 링크, 참여자 계정 코드 입력도 같은 흐름"
 
     // 참여자 계정
     const p = await t.call("POST", "/api/mobile/register", {
-      body: { username: "part1", password: "password123", nickname: "바다", role: "participant" },
+      body: { username: "part1", password: "River123!Stone", nickname: "바다", role: "participant" },
     });
     const join = await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: session.code } });
     assert.equal(join.status, 200);
@@ -322,7 +322,7 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
   const t = await setup();
   try {
     const reg = await t.call("POST", "/api/mobile/register", {
-      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+      body: { username: "worker1", password: "River123!Stone", nickname: "지원자1", role: "worker" },
     });
     const token = reg.json.token;
     for (const id of t.ids)
@@ -334,7 +334,7 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.match(g.json.code, /^[A-F0-9]{6}$/);
 
     const p = await t.call("POST", "/api/mobile/register", {
-      body: { username: "part1", password: "password123", nickname: "바다", role: "participant" },
+      body: { username: "part1", password: "River123!Stone", nickname: "바다", role: "participant" },
     });
     const pt = p.json.token;
     // 참여자는 그룹을 만들 수 없다
@@ -373,14 +373,14 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
 
     // 나중에 들어온 참여자는 진행 중인 그룹 투표에 바로 초대된다
     const p2 = await t.call("POST", "/api/mobile/register", {
-      body: { username: "part2", password: "password123", nickname: "하늘", role: "participant" },
+      body: { username: "part2", password: "River123!Stone", nickname: "하늘", role: "participant" },
     });
     await t.call("POST", "/api/ut/join", { token: p2.json.token, body: { code: g.json.code } });
     assert.equal((await t.call("GET", "/api/play/me", { token: p2.json.token })).json.todo.length, 2);
 
     // 다른 지원자의 그룹으로는 투표를 열 수 없다
     const other = await t.call("POST", "/api/mobile/register", {
-      body: { username: "worker2", password: "password123", nickname: "다른", role: "worker" },
+      body: { username: "worker2", password: "River123!Stone", nickname: "다른", role: "worker" },
     });
     const bad = await t.call("POST", "/api/ut/sessions", {
       token: other.json.token,
@@ -396,7 +396,7 @@ test("그룹: 투표를 끝내도 그룹은 남고, 참여자 그룹 해제·지
   const t = await setup();
   try {
     const reg = await t.call("POST", "/api/mobile/register", {
-      body: { username: "worker1", password: "password123", nickname: "지원자1", role: "worker" },
+      body: { username: "worker1", password: "River123!Stone", nickname: "지원자1", role: "worker" },
     });
     const token = reg.json.token;
     for (const id of t.ids)
@@ -404,7 +404,7 @@ test("그룹: 투표를 끝내도 그룹은 남고, 참여자 그룹 해제·지
     const g = (await t.call("POST", "/api/ut/groups", { token, body: { name: "햇살반" } })).json;
     const join = async (username) => {
       const p = await t.call("POST", "/api/mobile/register", {
-        body: { username, password: "password123", nickname: username, role: "participant" },
+        body: { username, password: "River123!Stone", nickname: username, role: "participant" },
       });
       await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: g.code } });
       return p.json.token;
