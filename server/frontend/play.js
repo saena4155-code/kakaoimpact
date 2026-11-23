@@ -30,7 +30,11 @@ const COPY = {
   visitsTitle: "가기로 한 곳",
   visitsEmpty: "아직 가기로 한 곳이 없어요.\n지원자와 함께 정하면 여기에 보여요.",
   question: "어느 전시에 가고 싶어요?",
-  howTo: "스티커를 고르고 카드를 눌러요. 카드만 누르면 설명이 나와요.",
+  howTo: "사진을 누르고 스티커를 골라요. 스티커를 먼저 고르고 사진을 눌러도 돼요.",
+  pickTitle: "이 전시는 어때요?",
+  allPicked: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
+  sent: "선택을 보냈어요. ‘내가 고른 것’에 쌓여요.",
+  backToMain: "귀뜸 홈으로",
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
@@ -91,6 +95,7 @@ const P = {
   sending: false,
   error: "",
   notice: "",
+  flash: "", // 탭 화면 위에 잠깐 보이는 안내(선택을 보낸 뒤 등)
   message: null,
   speaking: null,
 };
@@ -159,7 +164,13 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
+  // 참여자 계정으로 들어왔으면 귀뜸 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
+  const back =
+    P.home?.mode === "account"
+      ? `<a class="pl-back-btn pl-top-back" href="/main" aria-label="${h(COPY.backToMain)}">‹</a>`
+      : "";
   return `<header class="pl-top">
+    ${back}
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
     <div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
     <button class="pl-icon-btn" data-act="settings" aria-label="${h(COPY.settingsTitle)}">🔔</button>
@@ -236,7 +247,8 @@ function settingsSheet() {
 
 function tabsView() {
   const body = { home: homeTab, records: recordsTab, visits: visitsTab }[P.tab]();
-  return `<div class="pl-page with-nav">${headerView()}${body}</div>${navView()}${P.settings ? settingsSheet() : ""}`;
+  const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
+  return `<div class="pl-page with-nav">${headerView()}${flash}${body}</div>${navView()}${P.settings ? settingsSheet() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -287,6 +299,13 @@ function detailView() {
     <div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${stickerChip(P.draft[c.id], "pl-sticker-on")}</div>
     ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}
     <p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>
+    <div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
+      <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
+      <div class="pl-tray">${STICKERS.map(
+        (s) =>
+          `<button class="pl-tray-btn ${P.draft[c.id] === s.key ? "is-on" : ""}" data-act="pick" data-id="${h(c.id)}" data-sticker="${s.key}" aria-pressed="${P.draft[c.id] === s.key}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
+      ).join("")}</div>
+    </div>
     <div class="pl-info">${rows}</div>
     <div class="pl-detail-actions">
       ${"speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
@@ -415,6 +434,7 @@ async function act(name, el, event) {
     switch (name) {
       case "tab":
         P.tab = id;
+        P.flash = "";
         render();
         break;
       case "settings":
@@ -428,6 +448,7 @@ async function act(name, el, event) {
         render();
         break;
       case "open-round":
+        P.flash = "";
         location.hash = "round=" + id;
         break;
       case "home":
@@ -454,10 +475,25 @@ async function act(name, el, event) {
         const from = app.querySelector(`.pl-tray-btn[data-id="${P.active}"]`)?.getBoundingClientRect();
         P.draft[id] = P.active;
         P.active = null; // 한 번 붙이면 트레이는 비운다(다음에 카드를 누르면 설명이 열린다)
-        P.notice = "";
+        P.notice = P.round.cards.every((c) => P.draft[c.id]) ? COPY.allPicked : "";
         store.save(P.round.roundId, P.draft);
         render();
         flyFrom(id, from);
+        break;
+      }
+      case "pick": {
+        // 설명 카드 안에서 스티커를 고른다 → 아직 안 고른 다음 전시 설명으로 넘어간다
+        const sticker = el.dataset.sticker;
+        if (!stickerOf(sticker)) break;
+        P.draft[id] = sticker;
+        store.save(P.round.roundId, P.draft);
+        stopSpeaking();
+        const next = P.round.cards.find((c) => !P.draft[c.id]);
+        P.detail = next ? next.id : null;
+        P.notice = next ? "" : COPY.allPicked;
+        render();
+        if (next) app.querySelector(".pl-detail")?.scrollTo?.(0, 0);
+        else app.querySelector(".pl-done-btn")?.focus();
         break;
       }
       case "detail-close":
@@ -498,16 +534,22 @@ async function act(name, el, event) {
         render();
         try {
           await submit(P.draft);
-          P.view = "done";
-          P.notice = "";
         } catch (e) {
           if (e.status === 409 || e.status === 410) await openRound(P.round.roundId).catch(() => {});
           throw e;
         } finally {
           P.sending = false;
         }
-        render();
-        window.scrollTo(0, 0);
+        // 보낸 뒤에는 고른 것들이 쌓이는 '내 기록' 목록으로 돌아간다(고친 내용은 목록에서 다시 열어 바꿀 수 있다)
+        P.tab = "records";
+        P.flash = COPY.sent;
+        P.notice = "";
+        if (location.hash.length > 1) location.hash = ""; // hashchange → route() → 목록
+        else {
+          await loadHome();
+          render();
+          window.scrollTo(0, 0);
+        }
         break;
       }
       case "move": {
