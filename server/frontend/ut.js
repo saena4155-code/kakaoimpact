@@ -557,7 +557,7 @@ function detailView() {
     ]
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
       .join("") +
-      `<section class="line"><b>설명</b>${exhibitionDescription(e.verifiedSource?.original?.trim() || val(e, "description"))}</section>`;
+      `<section class="line"><b>설명</b>${exhibitionDescription(e.descriptionText || val(e, "description"))}</section>`;
   else if (S.tab === "access") content = accessibilityView(e.accessibility) + accessCommunityView();
   else
     content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 확인된 행사 정보를 쉬운 말로 바꿔요. 새로운 사실을 추가하지 않아요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 생성하려면 검증된 전시 소개 원문이 필요해요. 원문이 없는 전시는 지원자가 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;

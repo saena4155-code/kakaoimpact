@@ -6,6 +6,7 @@ const { config } = require("../../server/backend/config");
 const culture = require("../../server/backend/culture-api");
 const { createCore, validDate } = require("../../server/backend/core");
 const { createAI } = require("../../server/backend/ai");
+const { cleanExhibitionDescription } = require("../../server/backend/exhibition-description");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
   String(s || "")
@@ -28,7 +29,7 @@ const known = (f, k) => {
 function trustedCulture(f) {
   const d = f.description;
   if (!d || d.actor !== "api" || !String(d.source?.provider || "").includes("한국문화정보원")) return null;
-  const text = norm(d.value);
+  const text = cleanExhibitionDescription(d.value);
   if (text.length < 100) return null;
   return {
     original: text.slice(0, 10000),
@@ -153,7 +154,14 @@ function extractIntroduction(text, title) {
   const intro = text.slice(start.index).split(
     /(?:\n\s*(?:관람\s*안내|전시\s*정보|전시\s*기간|관람료|입장료|문의|오시는\s*길|목록)(?=\s|[:：]|$)|\s+(?:전시\s*기간|관람료|입장료|문의|주소)\s*[:：])/u,
   )[0].trim();
-  return intro.length >= 30 ? intro.slice(0, 5000).trim() : "";
+  const cleaned = cleanExhibitionDescription(intro);
+  return cleaned.length >= 30 ? cleaned.slice(0, 5000).trim() : "";
+}
+
+function labeledIntroduction(text) {
+  const match = text.match(/(?:전시\s*(?:소개|설명|내용)|기획\s*의도)\s*[:：]\s*/u);
+  if (!match) return "";
+  return cleanExhibitionDescription(text.slice(match.index + match[0].length)).slice(0, 1500).trim();
 }
 
 async function extractImageIntroduction(db, pages, title) {
@@ -186,8 +194,8 @@ function extractFacts(text, f) {
     if (!known(f, "start")) facts.start = period.start;
     if (!known(f, "end")) facts.end = period.end;
   }
-  const description = text.match(/(?:전시\s*(?:소개|설명|내용)|기획\s*의도)(?:\s*[:：]\s*|\s+)(.{40,1500}?)(?=\s+(?:전시\s*기간|관람료|입장료|주소|문의|전시\s*장소)\s*[:：]|$)/u)?.[1];
-  if (description && !known(f, "description")) facts.description = description;
+  const description = labeledIntroduction(text);
+  if (description.length >= 40 && !known(f, "description")) facts.description = description;
   // Only clearly labeled facts from the verified event page, never search snippets.
   const rules = {
     price: /(?:관람료|입장료|티켓\s*가격|이용\s*요금|요금|가격)\s*[:：]?\s*(무료(?=\s|$|[.,。]|관람|입장)|(?:[\d,]+\s*원)(?:\s*[~～–-]\s*[\d,]+\s*원)?)/i,
@@ -293,9 +301,8 @@ async function enrich(db, id, f, candidates) {
     }
     const confirmedIntro = introduction && !introduction.fromImage && introduction.url === main?.url;
     if (!existing && main && !introduction) {
-      const idx = main.text.indexOf(title);
-      const excerpt = main.text.slice(Math.max(0, idx - 80), Math.min(main.text.length, idx + 7000));
-      if (excerpt.length >= 180)
+      const excerpt = labeledIntroduction(main.text);
+      if (excerpt.length >= 40)
         storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
     }
     if (!existing && confirmedIntro) {

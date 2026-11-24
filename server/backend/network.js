@@ -126,9 +126,14 @@ async function request(raw, { hosts, method = "GET", body, headers = {}, limit =
   }
   throw Error("REDIRECT_LIMIT");
 }
-function plain(html) {
+function plain(html, { preserveLines = false } = {}) {
   const $ = cheerio.load(String(html || ""));
   $("script,style,noscript,template").remove();
+  if (preserveLines) {
+    $("br").replaceWith("\n");
+    $("p,div,li,section,article,h1,h2,h3,h4").append("\n");
+    return $.root().text().split(/\r?\n/u).map(normalize).join("\n").trim();
+  }
   return normalize($.root().text());
 }
 async function document(url, hosts, { includeImages = false } = {}) {

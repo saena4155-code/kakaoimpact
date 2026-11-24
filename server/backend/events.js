@@ -5,6 +5,7 @@ const { loads, validDate } = require("./core");
 const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regions");
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
+const { cleanExhibitionDescription } = require("./exhibition-description");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
@@ -80,6 +81,9 @@ function createEvents(db, accessibility) {
       "SELECT original,source_url FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','official_api','auto_matched_official_url')",
       [id],
     ) || null;
+    if (out.fields.description)
+      out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
+    out.descriptionText = cleanExhibitionDescription(out.verifiedSource?.original) || out.fields.description?.value || "";
     out.accessibility = accessibility.forFields(out.fields, id);
     out.history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",

@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { config } = require("./config");
 const { createAI, EASY_GUIDE_VERSION } = require("./ai");
 const { httpError, nowIso } = require("./http");
+const { cleanExhibitionDescription } = require("./exhibition-description");
 
 // 쉬운 글 작성 가이드 검사: 3~5문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
 // 특수문자·문장부호 없음(한글·영문 고유명사·숫자·띄어쓰기만).
@@ -33,7 +34,8 @@ function createEasyDescription(core, events, mobile) {
   async function generate(eventId) {
     const event = events.detail(eventId);
     const verified = event.verifiedSource;
-    if (!String(verified?.original || "").trim())
+    const description = cleanExhibitionDescription(verified?.original);
+    if (!description)
       return [
         422,
         {
@@ -45,7 +47,7 @@ function createEasyDescription(core, events, mobile) {
     const facts = {
       title: event.fields.title?.value || "",
       genre: event.fields.genre?.value || "",
-      description: verified.original,
+      description,
     };
     // 캐시 키: 가이드 버전 + 전시 + 원문. 모델을 바꿔도 같은 원문이면 다시 쓰고(Gemini 호출 절약),
     // 가이드가 바뀌면(EASY_GUIDE_VERSION) 새로 만든다.

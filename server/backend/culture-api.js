@@ -2,6 +2,7 @@ const { XMLParser, XMLValidator } = require("fast-xml-parser");
 const network = require("./network");
 const { config } = require("./config");
 const { validDate } = require("./core");
+const { cleanExhibitionDescription } = require("./exhibition-description");
 const SOURCE = {
   provider: "한국문화정보원_한눈에보는문화정보조회서비스",
   catalog: "https://www.data.go.kr/data/15138937/openapi.do",
@@ -59,7 +60,7 @@ function fields(row) {
     venue: network.plain(row.place),
     region: network.plain(row.area),
     price: network.plain(row.price),
-    description: network.plain(row.contents1).slice(0, 20000),
+    description: cleanExhibitionDescription(network.plain(row.contents1, { preserveLines: true })).slice(0, 20000),
     phone: network.plain(row.phone),
     address: network.plain(row.placeAddr),
     image: link(row.imgUrl || row.thumbnail),
