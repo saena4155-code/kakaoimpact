@@ -7,6 +7,7 @@ const culture = require("../../server/backend/culture-api");
 const { createCore, validDate } = require("../../server/backend/core");
 const { createAI } = require("../../server/backend/ai");
 const { cleanExhibitionDescription } = require("../../server/backend/exhibition-description");
+const { exhibitionUrl } = require("../../server/backend/exhibition-url");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
   String(s || "")
@@ -115,7 +116,7 @@ function editionMatches(f, text, title) {
   return true;
 }
 function matching(f, text, candidate) {
-  const title = val(f, "title"),
+  const title = val(f, "title").replace(/^\[\s*전시\s*\]\s*/u, ""),
     venue = val(f, "venue");
   if (title.length < 4 || !venue || !compact(text).includes(compact(title)) || !compact(text).includes(compact(venue)))
     return false;
@@ -159,9 +160,12 @@ function extractIntroduction(text, title) {
 }
 
 function labeledIntroduction(text) {
-  const match = text.match(/(?:전시\s*(?:소개|설명|내용)|기획\s*의도)\s*[:：]\s*/u);
+  const match = text.match(/(?:^|\n)[\t ]*(?:전시\s*(?:소개|설명|내용)|기획\s*의도)[\t ]*(?:[:：][\t ]*|\r?\n)|(?:전시\s*(?:소개|설명|내용)|기획\s*의도)\s*[:：]\s*/u);
   if (!match) return "";
-  return cleanExhibitionDescription(text.slice(match.index + match[0].length)).slice(0, 1500).trim();
+  const body = text.slice(match.index + match[0].length).split(
+    /\n\s*(?:관람\s*안내|전시\s*정보|전시\s*기간|관람료|입장료|문의|오시는\s*길|목록)(?=\s|[:：]|$)/u,
+  )[0];
+  return cleanExhibitionDescription(body).slice(0, 1500).trim();
 }
 
 async function extractImageIntroduction(db, pages, title) {
@@ -241,28 +245,52 @@ async function enrich(db, id, f, candidates) {
     venue = val(f, "venue");
   if (title.length < 4 || !venue) return "needs_review";
   const unique = new Set();
-  const pages = await Promise.all(candidates.slice(0, naver.candidateLimit).map(async (c) => {
+  const institution = db.get(
+    "SELECT i.official_url FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.status='approved'",
+    [id],
+  );
+  const official = [val(f, "eventUrl") || val(f, "url"), val(f, "placeUrl"), institution?.official_url].filter(Boolean);
+  const approvedHosts = new Set(official.flatMap((url) => {
+    try { return [new URL(network.urlcheck(url)).hostname.replace(/^www\./i, "")]; } catch { return []; }
+  }));
+  const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
+  const names = [...new Set([compact(title), compact(name)])];
+  const namesExhibition = (text) => names.some((candidate) => candidate && compact(text).includes(candidate));
+  const isHeading = (text) => [text, ...String(text).split(/\s+[|｜–—-]\s+/u)].some((part) => names.includes(compact(part)));
+  async function read(c) {
     try {
-      const safe = network.urlcheck(c.url);
+      const safe = network.urlcheck(exhibitionUrl(c.url));
       if (unique.has(safe)) return null;
       unique.add(safe);
       const host = new URL(safe).hostname;
-      const doc = await network.document(safe, [host, "www." + host], { includeImages: true });
-      const text = norm(doc.text);
-      return matching(f, text, c) ? { ...doc, text } : null;
+      const bareHost = host.replace(/^www\./i, "");
+      const doc = await network.document(safe, [bareHost, "www." + bareHost], { includeImages: true });
+      return { ...doc, text: norm(doc.text), candidate: c, official: approvedHosts.has(bareHost) };
     } catch {
       return null;
     }
-  }));
-  const matched = pages.filter(Boolean);
-  const officialUrl = val(f, "eventUrl") || val(f, "url");
-  const officialPage = matched.find((page) => page.url === officialUrl);
-  const orderedPages = officialPage ? [officialPage, ...matched.filter((page) => page !== officialPage)] : matched;
+  }
+  const pages = (await Promise.all([...official.map((url) => ({ url })), ...candidates.slice(0, naver.candidateLimit)].map(read))).filter(Boolean);
+  const detailLinks = new Map();
+  for (const page of pages) {
+    const host = new URL(page.url).hostname.replace(/^www\./i, "");
+    for (const link of page.labeledLinks || []) {
+      if (!namesExhibition(link.label) || unique.has(link.url) || new URL(link.url).hostname.replace(/^www\./i, "") !== host) continue;
+      detailLinks.set(link.url, { url: link.url, title: link.label });
+    }
+  }
+  const details = await Promise.all([...detailLinks.values()].slice(0, 3).map(read));
+  const matched = [...pages, ...details.filter(Boolean)].filter((page) =>
+    (page.headings || []).some(isHeading) && matching(f, page.text, page.candidate),
+  );
+  const orderedPages = [...matched].sort((a, b) => Number(b.official) - Number(a.official));
   let introduction = null;
   for (const page of orderedPages) {
-    const original = extractIntroduction((page.paragraphs || []).join("\n"), title) || extractIntroduction(page.text, title);
-    if (original) {
-      introduction = { original, url: page.url };
+    const blocks = (page.paragraphs || []).join("\n");
+    const original = labeledIntroduction(blocks) || extractIntroduction(blocks, title) ||
+      labeledIntroduction(page.text) || extractIntroduction(page.text, title);
+    if (original.length >= 30) {
+      introduction = { original, url: page.url, official: page.official };
       break;
     }
   }
@@ -291,7 +319,6 @@ async function enrich(db, id, f, candidates) {
       delete facts.end;
     }
     const existing = approved(db, id);
-    const main = matched.find((page) => page.url === (val(latest, "eventUrl") || val(latest, "url")));
     if (!existing && introduction) {
       db.run(
         "INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'intro_draft',?,?,?) ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at",
@@ -299,12 +326,7 @@ async function enrich(db, id, f, candidates) {
       );
       if (!introduction.fromImage) facts.description = { value: introduction.original, url: introduction.url };
     }
-    const confirmedIntro = introduction && !introduction.fromImage && introduction.url === main?.url;
-    if (!existing && main && !introduction) {
-      const excerpt = labeledIntroduction(main.text);
-      if (excerpt.length >= 40)
-        storeSource(db, id, { original: excerpt, url: main.url, verification: "auto_matched_official_url" });
-    }
+    const confirmedIntro = introduction && !introduction.fromImage && introduction.official;
     if (!existing && confirmedIntro) {
       storeSource(db, id, { original: introduction.original, url: introduction.url, verification: "auto_matched_official_url" });
     }

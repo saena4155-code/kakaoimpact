@@ -147,9 +147,16 @@ async function document(url, hosts, { includeImages = false } = {}) {
   if ((!includeImages && text.length < 60) || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
     throw Error("BLOCKED_OR_EMPTY");
   const links = [];
+  const labeledLinks = [];
   $("a[href]").each((_, a) => {
     try {
-      links.push(urlcheck(new URL($(a).attr("href"), r.url).href));
+      const anchor = $(a);
+      const href = urlcheck(new URL(anchor.attr("href"), r.url).href);
+      links.push(href);
+      if (includeImages) {
+        const label = normalize([anchor.text(), anchor.attr("title"), anchor.attr("aria-label"), anchor.find("img").first().attr("alt")].filter(Boolean).join(" "));
+        if (label) labeledLinks.push({ url: href, label });
+      }
     } catch {}
   });
   const result = {
@@ -159,6 +166,12 @@ async function document(url, hosts, { includeImages = false } = {}) {
     links: [...new Set(links)],
   };
   if (includeImages) {
+    result.labeledLinks = labeledLinks;
+    result.headings = [
+      $("meta[property='og:title']").attr("content"),
+      $("h1").first().text(),
+      $("title").text(),
+    ].filter(Boolean);
     const images = new Set();
     const contentImages = $("main img,article img");
     const nodes = [...(contentImages.length ? contentImages : $("img")).toArray(), ...$("meta[property='og:image']").toArray()];
@@ -172,8 +185,8 @@ async function document(url, hosts, { includeImages = false } = {}) {
       if (images.size === 8) break;
     }
     result.images = [...images];
-    const blocks = $("main p,article p");
-    result.paragraphs = (blocks.length ? blocks : $("p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
+    const blocks = $("main,article").find("h2,h3,h4,h5,h6,p");
+    result.paragraphs = (blocks.length ? blocks : $("h2,h3,h4,h5,h6,p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
   }
   return result;
 }

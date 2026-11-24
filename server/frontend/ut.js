@@ -17,6 +17,7 @@ const S = {
   pageNum: 1,
   q: "",
   region: "",
+  exhibitionStatus: "ongoing",
   selected: [],
   details: {},
   current: null,
@@ -86,7 +87,9 @@ function eventLinks(e) {
   const venue = val(e, "venue"),
     address = val(e, "address");
   const query = address || venue;
-  const eventUrl = safeHttpUrl(val(e, "eventUrl"));
+  const source = e.verifiedSource;
+  const detailUrl = ["auto_matched_official_url", "human_verified"].includes(source?.verification) ? safeHttpUrl(source.source_url) : "";
+  const eventUrl = detailUrl || safeHttpUrl(val(e, "eventUrl"));
   const official = e.institution?.status === "approved" ? safeHttpUrl(e.institution.official_url) : "";
   const placeUrl = safeHttpUrl(val(e, "placeUrl"));
   const links = [];
@@ -104,7 +107,7 @@ function eventLinks(e) {
     );
   if (!official && !eventUrl && !placeUrl && venue)
     links.push(
-      `<a class="event-link" href="https://search.naver.com/search.naver?query=${encodeURIComponent(venue + " 공식 홈페이지")}" target="_blank" rel="noopener noreferrer">🔎 공식 홈페이지 검색 ↗</a>`,
+      `<a class="event-link" href="https://search.naver.com/search.naver?query=${encodeURIComponent([val(e, "title"), venue].filter(Boolean).join(" "))}" target="_blank" rel="noopener noreferrer">🔎 전시 공식 안내 검색 ↗</a>`,
     );
   if (query)
     links.push(
@@ -221,7 +224,15 @@ function joinForm(label = "그룹 들어가기") {
   return `<form id="join-form" class="gw-join-form"><label class="field">참여 코드<input name="code" required maxlength="6" placeholder="예: A1B2C3" value="${h(S.pendingInvite || "")}" class="gw-code-input" autocomplete="off" autocapitalize="characters"></label><button class="btn">${label} →</button></form>`;
 }
 function card(e) {
-  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><h3>${h(val(e, "title") || "제목 미확인")}</h3><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p></div></article>`;
+  const schedule = e.schedule;
+  let badge = "";
+  if (schedule) {
+    const label = schedule.status === "ended" ? "종료" :
+      schedule.status === "upcoming" ? `시작 D-${schedule.days}` :
+      schedule.days === 0 ? "오늘 마감" : schedule.startsToday ? "오늘 시작" : `마감 D-${schedule.days}`;
+    badge = `<span class="gw-dday gw-dday-${h(schedule.status)}">${h(label)}</span>`;
+  }
+  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><div class="gw-event-heading"><h3>${h(val(e, "title") || "제목 미확인")}</h3>${badge}</div><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p></div></article>`;
 }
 function authView() {
   if (S.page === "login")
@@ -281,7 +292,11 @@ function searchView() {
   const pages = Math.max(1, Math.ceil(S.total / 24));
   const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
   const to = Math.min(S.pageNum * 24, S.total);
-  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 전시</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form><p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
+  const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
+  const filters = `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
+    `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
+  ).join("")}</div>`;
+  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
 }
 
 const ACCESS_ITEMS = [
@@ -876,6 +891,13 @@ async function run(action, el) {
         }
         break;
       }
+      case "exhibition-status":
+        clearTimeout(searchTimer);
+        S.exhibitionStatus = v;
+        S.pageNum = 1;
+        await search();
+        app.querySelector('[data-action="exhibition-status"][aria-pressed="true"]')?.focus();
+        break;
       case "prev-page":
         if (S.pageNum > 1) {
           S.pageNum--;
@@ -1131,7 +1153,7 @@ async function search() {
   const request = ++searchRequest;
   S.page = "search";
   try {
-    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, page: String(S.pageNum), includeAccessibility: "0" }));
+    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, status: S.exhibitionStatus, page: String(S.pageNum), includeAccessibility: "0" }));
     if (request !== searchRequest) return;
     S.events = d.items || [];
     S.total = d.total || 0;

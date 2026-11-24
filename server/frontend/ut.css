@@ -1634,3 +1634,46 @@ a {
 .result-event > button {
   margin-top: 10px;
 }
+.gw-status-filters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-block: 14px;
+}
+.gw-status-filters button {
+  min-height: 42px;
+  color: #365940;
+  background: #fff;
+  border: 1px solid #dce4d5;
+  border-radius: 24px;
+}
+.gw-status-filters button[aria-pressed="true"] {
+  color: #fff;
+  background: #547652;
+  border-color: #547652;
+  font-weight: 700;
+}
+.gw-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+.gw-dday {
+  flex: none;
+  border-radius: 20px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 750;
+  color: #365940;
+  background: #e8efe3;
+}
+.gw-dday-upcoming {
+  color: #6a4d16;
+  background: #f5ebd3;
+}
+.gw-dday-ended {
+  color: #56574e;
+  background: #eeede8;
+}

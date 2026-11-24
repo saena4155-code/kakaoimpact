@@ -6,14 +6,27 @@ const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regio
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
+const { exhibitionUrl } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
+const STATUSES = new Set(["ongoing", "upcoming", "ended"]);
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+
+function exhibitionSchedule(start, end, today) {
+  if (!validDate(start) || !validDate(end) || start > end) return null;
+  if (today < start) return { status: "upcoming", days: daysBetween(today, start) };
+  if (today > end) return { status: "ended" };
+  return { status: "ongoing", days: daysBetween(today, end), startsToday: start === today };
+}
 
 function createEvents(db, accessibility) {
   const publicEvent = (r, full = false) => {
     const fields = loads(r.fields, {});
     if (!full) delete fields.description;
+    for (const key of ["eventUrl", "url", "placeUrl"]) {
+      if (fields[key]?.value) fields[key].value = exhibitionUrl(fields[key].value);
+    }
     return {
       id: r.id,
       fields,
@@ -32,10 +45,13 @@ function createEvents(db, accessibility) {
     const region = q.get("region") || "";
     const visit = q.get("date") || "";
     const sort = q.get("sort") || "";
+    const status = q.get("status") || "";
+    if (status && !STATUSES.has(status)) throw httpError(400, "전시 상태를 확인하세요.");
     const ids = q.has("ids") ? new Set(q.get("ids").split(",")) : null;
     const page = Math.max(1, parseInt(q.get("page") || "1") || 1);
     if (keyword.length > 100 || (visit && !validDate(visit))) throw httpError(400, "검색어 또는 날짜를 확인하세요.");
-    const date = visit || (q.get("ongoing") === "1" ? todayKST() : "");
+    const today = todayKST();
+    const date = visit || (q.get("ongoing") === "1" ? today : "");
     const tags = new Map(db.all("SELECT event_id,tags FROM features").map((f) => [f.event_id, loads(f.tags, [])]));
 
     const items = [];
@@ -50,6 +66,10 @@ function createEvents(db, accessibility) {
         continue;
       if (region && regionKey(region) !== eventRegion) continue;
       if (date && !(v("start") && v("end") && v("start") <= date && date <= v("end"))) continue;
+      if (status) {
+        e.schedule = exhibitionSchedule(v("start"), v("end"), today);
+        if (e.schedule?.status !== status) continue;
+      }
       if (tags.has(e.id)) e.features = tags.get(e.id);
       items.push(e);
     }
@@ -78,9 +98,10 @@ function createEvents(db, accessibility) {
       ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: inst.api_phone }
       : null;
     out.verifiedSource = db.get(
-      "SELECT original,source_url FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','official_api','auto_matched_official_url')",
+      "SELECT original,source_url,verification FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','official_api','auto_matched_official_url')",
       [id],
     ) || null;
+    if (out.verifiedSource) out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
     if (out.fields.description)
       out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
     out.descriptionText = cleanExhibitionDescription(out.verifiedSource?.original) || out.fields.description?.value || "";
