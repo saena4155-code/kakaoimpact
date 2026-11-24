@@ -9,7 +9,6 @@ const S = {
   communityTab: "review",
   communityNotice: "",
   page: "login",
-  loginRole: "",
   role: "participant",
   token: sessionStorage.getItem("gw_token") || "",
   user: null,
@@ -225,20 +224,12 @@ function card(e) {
   return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><h3>${h(val(e, "title") || "제목 미확인")}</h3><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p></div></article>`;
 }
 function authView() {
-  if (S.page === "login" && !S.loginRole)
-    return `<section class="gw-auth-screen"><div class="brand"><div class="gw-brand-symbol">✳</div><h1>고루다</h1></div>
-      <h2>무엇을 하고 싶나요?</h2>
-      <button class="gw-login-role" data-action="login-role" data-value="worker"><span aria-hidden="true">🤝</span><span><strong>사회복지사</strong><small>함께 볼 전시를 준비하고 참여를 도와요.</small></span><span aria-hidden="true">›</span></button>
-      <button class="gw-login-role" data-action="login-role" data-value="participant"><span aria-hidden="true">🎨</span><span><strong>함께 활동하는 사람</strong><small>전시를 보고 가고 싶은 곳을 골라요.</small></span><span aria-hidden="true">›</span></button>
-    </section>`;
-  if (S.page === "login") {
-    const worker = S.loginRole === "worker";
-    return `<section class="gw-auth-screen"><button class="back" data-action="login-role">← 역할 선택</button>
-      <div class="brand"><div class="gw-brand-symbol">✳</div><h1>로그인</h1><p>${worker ? "사회복지사" : "함께 활동하는 사람"}</p></div>
-      <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">${worker ? "로그인" : "들어가기"}</button></form>
-      <div class="gw-auth-actions">${btn("회원가입", "signup", "outline")}<details><summary>${worker ? "로그인 도움" : "잊어버렸어요 · 도움"}</summary><p class="sub">소셜 계정으로 가입했다면 아래에서 같은 계정을 선택해 주세요. 아이디와 비밀번호가 기억나지 않으면 함께 활동하는 지원자에게 도움을 요청해 주세요.</p></details></div>
+  if (S.page === "login")
+    return `<section class="gw-auth-screen">
+      <div class="brand"><div class="gw-brand-symbol">✳</div><h1>고루다 로그인</h1></div>
+      <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>
+      <div class="gw-auth-actions">${btn("회원가입", "signup", "outline")}<details><summary>로그인 도움</summary><p class="sub">소셜 계정으로 가입했다면 아래에서 같은 계정을 선택해 주세요. 아이디와 비밀번호가 기억나지 않으면 함께 활동하는 지원자에게 도움을 요청해 주세요.</p></details></div>
       ${socialOptions()}</section>`;
-  }
   if (S.page === "signup-role")
     return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("고루다를 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
   return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" data-signup-password aria-describedby="signupPasswordRules" required></label><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><button class="btn">회원가입 완료 →</button></form>${socialOptions(S.role)}</section>`;
@@ -573,7 +564,7 @@ function detailView() {
       `<section class="line"><b>설명</b>${exhibitionDescription(e.descriptionText || val(e, "description"))}</section>`;
   else if (S.tab === "access") content = accessibilityView(e.accessibility) + accessCommunityView();
   else
-    content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 확인된 행사 정보를 쉬운 말로 바꿔요. 새로운 사실을 추가하지 않아요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 생성하려면 검증된 전시 소개 원문이 필요해요. 원문이 없는 전시는 지원자가 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
+    content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 기본정보의 전시 설명을 쉬운 말로 바꿔요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 만들려면 전시 소개가 필요해요. 소개가 없으면 지원자가 쉬운 설명을 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
   return `<button class="back" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : "search"}">← ${S.returnToChoose ? "후보 목록으로" : S.detailFromResults ? "투표 결과" : "전시 목록"}</button>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2><p class="sub">${h(val(e, "venue"))}</p><div class="tabs">${[
     ["basic", "기본정보"],
     ["access", "접근성 정보"],
@@ -910,13 +901,7 @@ async function run(action, el) {
         }
         break;
       case "signup":
-        if (S.loginRole) S.role = S.loginRole;
-        S.page = S.loginRole ? "signup-form" : "signup-role";
-        render();
-        break;
-      case "login-role":
-        S.loginRole = v || "";
-        S.page = "login";
+        S.page = "signup-role";
         render();
         break;
       case "signup-form":

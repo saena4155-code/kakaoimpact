@@ -41,6 +41,7 @@ test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고
     db.close();
     db = openDatabase(file);
     assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -116,6 +117,34 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(bad.status, 502);
     assert.match(bad.json.error, /쉬운 글 작성 가이드/);
     assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+
+    const description = [
+      "걸음의 꼴로 걸음을 보여준다.",
+      "─ 이하림 「가시거리보다 멀리」 中 발췌",
+      "※ 관람료는 무료이며, 예약 없이 방문하실 수 있습니다.",
+      "※ 주차는 인근 유료 주차장을 이용해 주시기 바랍니다.",
+      "※ 이동이나 관람에 도움이 필요하시면 현장 스태프에게 말씀해 주세요.",
+      "프로그램 소개",
+      "공간 소개",
+      "해당 공연·전시 프로그램은 주최자·공연자 등의 사정에 따라 변경될 수 있습니다.",
+      "전체댓글 (0)",
+      "별점 평가 및 댓글 달기를 하시려면 들어가기(로그인) 해 주세요.",
+      "0/1000자",
+      "30119 세종특별자치시 갈매로 388 정부세종청사 15동",
+      "© Ministry of Culture, Sports and Tourism. All rights reserved.",
+    ];
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-walk','s2',?,?)", [
+      JSON.stringify({ title: { value: "걷기 전시" }, description: { value: description.join("\n") } }),
+      new Date().toISOString(),
+    ]);
+    const detail = await call("GET", "/api/events/ev-walk", { token });
+    assert.equal(detail.json.descriptionText, description.slice(0, 2).join("\n"));
+    reply = { sentences: GOOD };
+    const fallback = await call("GET", "/api/easy-description/ev-walk", { token });
+    assert.equal(fallback.status, 200);
+    assert.match(prompts.at(-1), /걸음의 꼴로 걸음을 보여준다/);
+    assert.doesNotMatch(prompts.at(-1), /유료 주차장|전체댓글|정부세종청사/);
+    assert.equal((await call("GET", "/api/easy-description/ev-walk", { token })).json.cached, true);
   } finally {
     Object.assign(network, { request: saved.request });
     Object.assign(config, { aiKey: saved.aiKey, model: saved.model, aiProvider: saved.provider });

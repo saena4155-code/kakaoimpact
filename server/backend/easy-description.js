@@ -1,12 +1,11 @@
 "use strict";
 // GET /api/easy-description/:eventId
-// 사람이 승인한 공식 소개 원문(gw_verified_sources)만 Gemini에 보내 쉬운 설명 초안을 만든다.
+// 전시 상세 화면에 표시하는 정리된 소개로 쉬운 설명 초안을 만든다.
 // 결과는 캐시에 저장하고, 지원자가 저장한 설명은 덮어쓰지 않는다(저장은 지원자가 직접 한다).
 const crypto = require("node:crypto");
 const { config } = require("./config");
 const { createAI, EASY_GUIDE_VERSION } = require("./ai");
 const { httpError, nowIso } = require("./http");
-const { cleanExhibitionDescription } = require("./exhibition-description");
 
 // 쉬운 글 작성 가이드 검사: 3~5문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
 // 특수문자·문장부호 없음(한글·영문 고유명사·숫자·띄어쓰기만).
@@ -34,13 +33,13 @@ function createEasyDescription(core, events, mobile) {
   async function generate(eventId) {
     const event = events.detail(eventId);
     const verified = event.verifiedSource;
-    const description = cleanExhibitionDescription(verified?.original);
+    const description = event.descriptionText;
     if (!description)
       return [
         422,
         {
           error:
-            "검증된 공식 소개 원문이 없습니다. 지원자가 직접 쉬운 설명을 작성하거나, 원문 검토 후 승인·등록해 주세요.",
+            "전시 소개가 없어요. 관리자 화면에서 전시 소개를 입력하거나, 지원자가 쉬운 설명을 직접 작성해 주세요.",
           code: "SOURCE_DESCRIPTION_MISSING",
         },
       ];
@@ -79,7 +78,7 @@ function createEasyDescription(core, events, mobile) {
         inflight.set(key, job);
       }
       const text = await inflight.get(key);
-      return [200, { text, source: "gemini", cached: false, verifiedSourceUrl: verified.source_url }];
+      return [200, { text, source: "gemini", cached: false, ...(verified?.source_url ? { verifiedSourceUrl: verified.source_url } : {}) }];
     } catch (err) {
       const reason = String(err.message || err);
       console.error("[EASY_AI]", reason.slice(0, 200));

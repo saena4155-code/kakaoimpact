@@ -98,7 +98,7 @@ CREATE TRIGGER IF NOT EXISTS play_decisions_no_update BEFORE UPDATE ON play_deci
 CREATE TRIGGER IF NOT EXISTS play_decisions_no_delete BEFORE DELETE ON play_decisions BEGIN SELECT RAISE(ABORT,'play_decisions is append-only'); END;
 
 -- ── [관리자] 공식 소개 원문 검증·네이버 검색 (admin/backend). 이전에는 관리자 코드가 요청마다 만들었다.
--- 검증된 공식 소개 원문: AI 쉬운 설명은 이 원문만 쓴다. verification = official_api | auto_matched_official_url | human_verified
+-- 검증된 공식 소개 원문: 전시 상세 소개에서 우선 사용한다. verification = official_api | auto_matched_official_url | human_verified
 CREATE TABLE IF NOT EXISTS gw_verified_sources(event_id TEXT PRIMARY KEY,original TEXT NOT NULL,source_url TEXT NOT NULL,verification TEXT NOT NULL,verified_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gw_naver_search(event_id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,searched_at TEXT NOT NULL,status TEXT NOT NULL,candidates TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS gw_naver_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,event_id TEXT NOT NULL,called_at TEXT NOT NULL);

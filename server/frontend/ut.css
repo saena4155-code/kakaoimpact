@@ -1617,31 +1617,6 @@ a {
 .gw-auth-screen {
   padding-block: 16px 28px;
 }
-.gw-auth-screen > h2 { margin: 24px 0 12px; }
-.gw-login-role {
-  display: grid;
-  grid-template-columns: 62px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-  padding: 14px;
-  margin-block: 10px;
-  border: 1px solid #dbe5d8;
-  border-radius: 15px;
-  color: inherit;
-  background: #fff;
-  font: inherit;
-}
-.gw-login-role > span:first-child {
-  display: grid;
-  place-items: center;
-  min-height: 60px;
-  border-radius: 12px;
-  background: #edf4e9;
-  font-size: 1.6rem;
-}
-.gw-login-role small { display: block; margin-top: 3px; color: #576957; }
 .gw-auth-actions { margin: 12px 0; }
 .gw-auth-actions details { margin-top: 8px; }
 .gwp-flow form, .gwp-checks {
