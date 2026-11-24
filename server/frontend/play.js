@@ -21,10 +21,10 @@ const COPY = {
   withFriend: (name) => `내 친구 ${name}와 함께하는`,
   space: "나만의 공간",
   tabs: { home: "홈", records: "내 기록", visits: "갈 곳" },
-  todoTitle: "함께 고를 전시가 왔어요",
-  todoItem: (n) => `전시 ${n}개 중에서 골라요`,
   emptyTitle: "아직 함께 고를 전시가 없어요!",
   emptyBody: "조금만 기다려요!\n곧 재미있는 활동이 찾아올 거예요.",
+  todoTitle: "함께 고를 전시가 왔어요",
+  todoItem: (n) => `전시 ${n}개 중에서 골라요`,
   recordsTitle: "내가 고른 것",
   recordsEmpty: "아직 고른 것이 없어요.",
   visitsTitle: "가기로 한 곳",
@@ -54,9 +54,7 @@ const COPY = {
   again: "다시 고르기",
   closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
   restored: "전에 붙이던 스티커를 다시 가져왔어요.",
-  settingsTitle: "알림 설정",
-  notifyLabel: "새로 고를 전시가 오면 알려 주기",
-  notifySoon: "알림은 준비 중이에요.",
+  settingsTitle: "받은 메시지",
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
   backToApp: "고루다 앱으로",
@@ -180,27 +178,22 @@ function headerView() {
 function homeTab() {
   const d = P.home;
   if (!d.todo.length)
-    return `<section class="pl-empty-state">
-      <div class="pl-art" role="img" aria-label="빈 봉투를 든 캐릭터 그림 자리">${ART.empty}</div>
-      <h1>${h(COPY.emptyTitle)}</h1>
-      <p>${lines(COPY.emptyBody)}</p>
-    </section>`;
-  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.todoTitle)}</h1>${d.todo
+    return `<section class="pl-empty-state pl-character-home"><canvas width="320" height="320" role="img" aria-label="인사하는 고루다 캐릭터"></canvas><h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p></section>`;
+  return `<section class="pl-section"><h1 class="pl-h1" aria-live="polite">${h(COPY.todoTitle)}</h1>${d.todo
     .map(
       (t) => `<button class="pl-todo" data-act="open-round" data-id="${h(t.roundId)}">
         <span class="pl-todo-thumbs">${t.events
           .slice(0, 4)
           .map((e) => photoOrEmpty(e.image))
           .join("")}</span>
-        <span class="pl-todo-text">${h(COPY.todoItem(t.count))}</span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
+        <span class="pl-todo-text"><strong>전시 고르러 가기</strong><br><small>${h(COPY.todoItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
     )
     .join("")}</section>`;
 }
 
 function recordsTab() {
   const done = P.home.done;
-  if (!done.length) return `<section class="pl-empty-state small"><p>${h(COPY.recordsEmpty)}</p></section>`;
-  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done
+  return `${memorySection()}<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? done
     .map(
       (r) =>
         `<button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
@@ -210,14 +203,66 @@ function recordsTab() {
           )
           .join("")}</button>`,
     )
-    .join("")}</section>`;
+    .join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}</section>`;
+}
+
+const MOODS = { good: "😊 좋았어요", okay: "😐 보통이었어요", bad: "🙁 별로였어요" };
+
+function memorySection() {
+  const memories = P.home.memories || [];
+  return `<section class="pl-section"><h1 class="pl-h1">나의 공간</h1>
+    ${memories.length ? `<h2>함께한 친구</h2><ul class="pl-list">${memories.map(({ sessionId, event, mood }) =>
+      `<li class="pl-memory"><div class="pl-visit"><img src="/icons/goruda-character.png" alt="고루다 친구"><div><strong>${h(event.title)}</strong><p>${h(MOODS[mood])}</p>
+      <button class="pl-secondary" data-act="memory-photos" data-id="${h(sessionId)}" data-event="${h(event.id)}">관람 사진 보기</button></div></div><div class="pl-memory-photos" aria-live="polite"></div></li>`).join("")}</ul>
+      <h2>모은 배지</h2><p>⭐ 첫 전시 관람</p>
+      <h2>모은 전시 포스터</h2><ul class="pl-list">${memories.map(({ event }) =>
+        `<li class="pl-visit">${photoOrEmpty(event.image)}<strong>${h(event.title)}</strong></li>`).join("")}</ul>` : '<p class="pl-sub">전시를 보고 후기를 남기면 새로운 친구가 찾아와요.</p>'}</section>`;
+}
+
+function visitReviewView() {
+  const v = P.reviewVisit;
+  return `<div class="pl-page"><button class="pl-secondary pl-review-back" data-act="review-close">← 갈 곳</button>
+    <section class="pl-section"><h1 class="pl-h1">관람 후기</h1><div class="pl-visit">${photoOrEmpty(v.event.image)}<strong>${h(v.event.title)}</strong></div>
+    <form id="pl-review-form" class="pl-review-form">
+      <fieldset><legend>전시는 어땠나요?</legend><div class="pl-review-moods">${Object.entries(MOODS).map(([key, label]) =>
+        `<label><input type="radio" name="mood" value="${key}" required> ${h(label)}</label>`).join("")}</div></fieldset>
+      <label>가장 좋았던 순간이 있나요? <small>(선택, 최대 3장)</small><input type="file" name="photos" accept="image/*" multiple></label>
+      <button class="pl-primary pl-wide">저장하기</button>
+    </form></section></div>`;
+}
+
+function visitRewardView() {
+  const { event } = P.reviewVisit;
+  return `<div class="pl-page"><section class="pl-section pl-reward"><h1 class="pl-h1">새 친구가 찾아왔어요!</h1>
+    <div class="pl-character-home"><canvas width="320" height="320" role="img" aria-label="고루다 캐릭터"></canvas></div>
+    <p>${h(event.title)}에서 보낸 시간을 나의 공간에 담았어요.</p>
+    ${P.home.memories.length === 1 ? "<h2>새 배지</h2><p>⭐ 첫 전시 관람</p>" : ""}
+    <h2>전시 포스터</h2><div class="pl-visit">${photoOrEmpty(event.image)}<strong>${h(event.title)}</strong></div>
+    <button class="pl-primary pl-wide" data-act="review-space">내 공간 확인하기</button></section></div>`;
+}
+
+async function reviewPhoto(file) {
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 640 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.68);
+  } finally {
+    image.close();
+  }
 }
 
 function visitsTab() {
   const visits = P.home.visits;
   if (!visits.length) return `<section class="pl-empty-state small"><p>${lines(COPY.visitsEmpty)}</p></section>`;
   return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><ul class="pl-list">${visits
-    .map((v) => `<li class="pl-visit">${photoOrEmpty(v.event.image)}<strong>${h(v.event.title)}</strong></li>`)
+    .map((v) => `<li class="pl-visit">${photoOrEmpty(v.event.image)}<div><strong>${h(v.event.title)}</strong><br>${v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}</div></li>`)
     .join("")}</ul></section>`;
 }
 
@@ -238,8 +283,9 @@ function settingsSheet() {
       : `<a class="pl-secondary pl-wide" href="/main">${h(COPY.backToApp)}</a>`;
   return `<div class="pl-sheet-backdrop" data-act="settings-close"><section class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-settings-title">
     <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
-    <label class="pl-toggle"><input type="checkbox" disabled> ${h(COPY.notifyLabel)}</label>
-    <p class="pl-sub">${h(COPY.notifySoon)}</p>
+    <ul class="pl-list">${(P.home?.messages || []).map((m) => `<li class="pl-inbox-message">
+      ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p>
+      <small>${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small></li>`).join("") || "<li>아직 받은 메시지가 없어요.</li>"}</ul>
     ${leave}
     <button class="pl-primary pl-wide" data-act="settings-close">${h(COPY.close)}</button>
   </section></div>`;
@@ -353,10 +399,48 @@ function messageView() {
 }
 
 function render() {
-  const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView }[P.view];
+  const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
   app.innerHTML =
     (P.error ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
     (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
+  const character = app.querySelector(".pl-character-home canvas");
+  if (character) showHomeCharacter(character);
+}
+
+function showHomeCharacter(canvas) {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return;
+  const video = document.createElement("video");
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  const animated = !reduceMotion();
+  const draw = () => {
+    if (!canvas.isConnected) {
+      video.pause();
+      return;
+    }
+    const { width, height } = canvas;
+    context.drawImage(video, 0, 0, width, height);
+    const frame = context.getImageData(0, 0, width, height);
+    const pixels = frame.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const excess = pixels[i + 1] - Math.max(pixels[i], pixels[i + 2]);
+      if (excess > 9) pixels[i + 3] = Math.max(0, 255 - (excess - 9) * 13);
+    }
+    context.putImageData(frame, 0, 0);
+    canvas.classList.add("has-video-frame");
+    if (animated && !video.paused) {
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
+      else setTimeout(draw, 42);
+    }
+  };
+  video.addEventListener("loadeddata", () => {
+    draw();
+    if (animated && canvas.isConnected) video.play().then(draw).catch(() => {});
+  }, { once: true });
+  video.src = "/icons/goruda-character.mp4";
 }
 
 // ── 연출 ────────────────────────────────────────────────────────────────────
@@ -383,6 +467,25 @@ async function loadHome() {
   P.home = await api("/api/play/me");
   P.view = "tabs";
   P.round = null;
+}
+
+let refreshingEmptyHome = false;
+async function refreshEmptyHome() {
+  const onEmptyHome = () =>
+    !document.hidden && P.view === "tabs" && P.tab === "home" && !P.settings && P.home?.todo.length === 0;
+  if (!onEmptyHome() || refreshingEmptyHome) return;
+  refreshingEmptyHome = true;
+  try {
+    const home = await api("/api/play/me");
+    if (onEmptyHome() && home.todo.length) {
+      P.home = home;
+      render();
+    }
+  } catch {
+    // 화면은 유지하고 다음 확인에서 다시 시도한다.
+  } finally {
+    refreshingEmptyHome = false;
+  }
 }
 
 async function openRound(roundId, { edit = false } = {}) {
@@ -432,12 +535,30 @@ async function act(name, el, event) {
   P.error = "";
   try {
     switch (name) {
+      case "memory-photos": {
+        const gallery = el.closest(".pl-memory").querySelector(".pl-memory-photos");
+        const { photos } = await api("/api/play/reviews/" + encodeURIComponent(id) + "?event=" + encodeURIComponent(el.dataset.event));
+        gallery.innerHTML = photos.length ? photos.map((photo, index) => `<img src="${h(photo)}" alt="관람 사진 ${index + 1}">`).join("") : "<p>저장한 관람 사진이 없어요.</p>";
+        break;
+      }
+      case "review-open":
+        P.reviewVisit = P.home.visits.find((v) => v.sessionId === id);
+        if (P.reviewVisit) P.view = "review";
+        render();
+        break;
+      case "review-close":
+      case "review-space":
+        P.view = "tabs";
+        P.tab = name === "review-space" ? "records" : "visits";
+        render();
+        break;
       case "tab":
         P.tab = id;
         P.flash = "";
         render();
         break;
       case "settings":
+        P.home = await api("/api/play/me");
         P.settings = true;
         render();
         app.querySelector(".pl-sheet .pl-primary")?.focus();
@@ -596,6 +717,36 @@ async function act(name, el, event) {
   }
 }
 
+app.addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (form.id !== "pl-review-form") return;
+  event.preventDefault();
+  const button = form.querySelector("button");
+  if (button.disabled) return;
+  button.disabled = true;
+  const data = new FormData(form);
+  const files = data.getAll("photos").filter((file) => file.size);
+  try {
+    if (files.length > 3 || files.some((file) => !file.type.startsWith("image/") || file.size > 15 * 1024 * 1024))
+      throw Error("15MB 이하의 사진을 최대 3장 골라 주세요.");
+    const photos = await Promise.all(files.map(reviewPhoto)).catch(() => { throw Error("사진을 열 수 없어요. 다른 사진을 골라 주세요."); });
+    const visit = P.reviewVisit;
+    await post("/api/play/reviews/" + encodeURIComponent(visit.sessionId), { eventId: visit.event.id, mood: data.get("mood"), photos });
+    await loadHome();
+    P.error = "";
+    P.view = "reward";
+    render();
+  } catch (error) {
+    app.querySelector(".pl-error")?.remove();
+    const alert = document.createElement("p");
+    alert.className = "pl-error";
+    alert.setAttribute("role", "alert");
+    alert.textContent = error.message;
+    form.prepend(alert);
+    button.disabled = false;
+  }
+});
+
 app.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (b && !b.disabled) act(b.dataset.act, b, e);
@@ -647,4 +798,6 @@ async function route() {
   }
 }
 window.addEventListener("hashchange", route);
+document.addEventListener("visibilitychange", refreshEmptyHome);
+setInterval(refreshEmptyHome, 30000);
 route();

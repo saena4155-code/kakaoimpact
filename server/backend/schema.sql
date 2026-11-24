@@ -106,3 +106,7 @@ CREATE TABLE IF NOT EXISTS gw_naver_auto(event_id TEXT PRIMARY KEY,fingerprint T
 CREATE TABLE IF NOT EXISTS gw_culture_detail_attempts(event_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS gw_source_facts(event_id TEXT NOT NULL,field TEXT NOT NULL,value TEXT NOT NULL,source_url TEXT NOT NULL,checked_at TEXT NOT NULL,PRIMARY KEY(event_id,field));
 CREATE TABLE IF NOT EXISTS gw_auto_migrations(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS play_visit_reviews(session_id TEXT NOT NULL,client_id TEXT NOT NULL,event_id TEXT NOT NULL,mood TEXT NOT NULL,photos TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(session_id,client_id,event_id));
+CREATE TABLE IF NOT EXISTS play_visit_prep(session_id TEXT PRIMARY KEY,details TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS play_coordination_messages(id INTEGER PRIMARY KEY,session_id TEXT NOT NULL,client_id TEXT NOT NULL,event_id TEXT,message TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS play_coordination_recipient ON play_coordination_messages(client_id,id);

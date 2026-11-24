@@ -274,8 +274,10 @@ function createPlay(db, { events, cards, mobile }) {
           });
         else if (sessionOpen(s) && inGroup(s, s.client_id)) todo.push(item);
         const d = latestDecision(s.id);
-        if (d?.decision === "visit" && d.event_id)
-          visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), decidedAt: d.created_at });
+        if (d?.decision === "visit" && d.event_id) {
+          const review = db.get("SELECT mood FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [s.id, s.client_id, d.event_id]);
+          visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), decidedAt: d.created_at, review });
+        }
       }
     }
     const groups = ids.length
@@ -287,7 +289,43 @@ function createPlay(db, { events, cards, mobile }) {
           )
           .map((g) => g.name)
       : [];
-    return { alias: v.alias, mode: v.kind, groups, todo, done, visits };
+    const messages = [], memories = [];
+    for (const id of ids) {
+      for (const row of db.all("SELECT * FROM play_coordination_messages WHERE client_id=? ORDER BY id DESC LIMIT 30", [id])) {
+        messages.push({ id: row.id, text: row.message, createdAt: row.created_at, event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null });
+      }
+      for (const row of db.all("SELECT session_id,event_id,mood,created_at FROM play_visit_reviews WHERE client_id=? ORDER BY created_at DESC LIMIT 30", [id])) {
+        memories.push({ sessionId: row.session_id, event: cards.thumb(row.session_id, row.event_id), mood: row.mood, createdAt: row.created_at });
+      }
+    }
+    messages.sort((a, b) => b.id - a.id);
+    memories.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { alias: v.alias, mode: v.kind, groups, todo, done, visits, messages, memories };
+  }
+
+  function saveVisitReview(viewer, sessionId, input) {
+    const decision = latestDecision(sessionId);
+    const client = viewer.clients.find((c) =>
+      db.get("SELECT 1 FROM play_invites WHERE session_id=? AND client_id=?", [sessionId, c.id]),
+    );
+    if (!client || decision?.decision !== "visit" || decision.event_id !== input.eventId)
+      throw httpError(404, "관람 기록을 찾을 수 없어요.");
+    const photos = input.photos;
+    if (!["good", "okay", "bad"].includes(input.mood) || !Array.isArray(photos) || photos.length > 3 ||
+        photos.some((photo) => typeof photo !== "string" || photo.length > 360000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)))
+      throw httpError(400, "관람 느낌이나 사진을 다시 확인해 주세요.");
+    db.run(`INSERT INTO play_visit_reviews(session_id,client_id,event_id,mood,photos,created_at) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(session_id,client_id,event_id) DO UPDATE SET mood=excluded.mood,photos=excluded.photos`,
+      [sessionId, client.id, decision.event_id, input.mood, JSON.stringify(photos), nowIso()]);
+    return { ok: true };
+  }
+
+  function visitPhotos(viewer, sessionId, eventId) {
+    for (const client of viewer.clients) {
+      const row = db.get("SELECT photos FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [sessionId, client.id, eventId]);
+      if (row) return { photos: JSON.parse(row.photos) };
+    }
+    throw httpError(404, "관람 기록을 찾을 수 없어요.");
   }
 
   // ── 지원자: 결과 요약·참여자·결정·새 라운드 ───────────────────────────────
@@ -299,6 +337,8 @@ function createPlay(db, { events, cards, mobile }) {
     const list = rounds(s);
     const current = list.at(-1);
     const allEventIds = [...new Set(list.flatMap((r) => r.eventIds))];
+    const decision = latestDecision(s.id);
+    const prep = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [s.id])?.details || "{}");
     const people = db.all(
       "SELECT c.*, i.created_at AS invited_at FROM clients c JOIN play_invites i ON i.client_id=c.id WHERE i.session_id=? ORDER BY i.created_at",
       [s.id],
@@ -357,7 +397,8 @@ function createPlay(db, { events, cards, mobile }) {
       events: Object.fromEntries(allEventIds.map((id) => [id, cards.thumb(s.id, id)])),
       participants,
       cases,
-      decision: latestDecision(s.id) || null,
+      decision: decision || null,
+      visitPrep: decision?.decision === "visit" && prep.eventId === decision.event_id ? prep : {},
       decisions: db.all("SELECT * FROM play_decisions WHERE session_id=? ORDER BY id DESC LIMIT 20", [s.id]),
     };
   }
@@ -469,6 +510,12 @@ function createPlay(db, { events, cards, mobile }) {
 
     // 당사자 쪽
     if (parts[0] === "me" && method === "GET") return (send(home(requireViewer(req))), true);
+    if (parts[0] === "reviews" && parts.length === 2 && method === "GET")
+      return (send(visitPhotos(requireViewer(req), parts[1], u.searchParams.get("event"))), true);
+    if (parts[0] === "reviews" && parts.length === 2 && method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      return (send(saveVisitReview(requireViewer(req), parts[1], await body(1100000))), true);
+    }
     if (parts[0] === "logout" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
       const t = cookies(req)[PLAY_COOKIE];
@@ -487,6 +534,32 @@ function createPlay(db, { events, cards, mobile }) {
     const worker = () => mobile.requireUser(req, "worker", "지원자만 할 수 있어요.");
     if (parts[0] === "sessions" && parts.length === 2 && method === "GET")
       return (send(summary(worker().id, parts[1])), true);
+    if (parts[0] === "sessions" && parts.length === 3 && method === "POST" && ["message", "visit-prep"].includes(parts[2])) {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const session = ownSession(worker().id, parts[1]);
+      const input = await body(24000);
+      if (parts[2] === "message") {
+        const message = typeof input.message === "string" ? input.message.trim() : "";
+        if (!db.get("SELECT 1 FROM play_invites WHERE session_id=? AND client_id=?", [session.id, String(input.clientId || "")]))
+          throw httpError(404, "참여자를 찾을 수 없어요.");
+        if (!message || message.length > 1000 || (input.eventId && !rounds(session).some((r) => r.eventIds.includes(input.eventId))))
+          throw httpError(400, "전시와 메시지를 확인해 주세요.");
+        db.run("INSERT INTO play_coordination_messages(session_id,client_id,event_id,message,created_at) VALUES(?,?,?,?,?)",
+          [session.id, input.clientId, input.eventId || null, message, nowIso()]);
+      } else {
+        const decision = latestDecision(session.id);
+        if (decision?.decision !== "visit") throw httpError(400, "먼저 갈 전시를 정해 주세요.");
+        const previous = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [session.id])?.details || "{}");
+        const key = input.section;
+        if (!["attendees", "contact", "checklist", "date"].includes(key) || !Array.isArray(input.values) ||
+            input.values.length > 120 || input.values.some((v) => typeof v !== "string" || v.length > 1000))
+          throw httpError(400, "방문 준비 내용을 확인해 주세요.");
+        const detail = { ...(previous.eventId === decision.event_id ? previous : {}), eventId: decision.event_id, [key]: input.values };
+        db.run("INSERT INTO play_visit_prep(session_id,details) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET details=excluded.details",
+          [session.id, JSON.stringify(detail)]);
+      }
+      return (send({ ok: true }), true);
+    }
     if (parts[0] === "sessions" && parts[2] === "participants" && method === "POST")
       return (send(addParticipant(worker().id, parts[1], await body(), origin), 201), true);
     if (parts[0] === "sessions" && parts[2] === "decisions" && method === "POST")

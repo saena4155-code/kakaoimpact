@@ -9,7 +9,6 @@
   --pl-bg: #f9f8f1;
   --pl-card: #ffffff;
   --pl-focus: #1f5fbf;
-  --pl-max: 560px;
   font-family:
     system-ui,
     -apple-system,
@@ -39,13 +38,10 @@ button:disabled {
   outline-offset: 3px;
 }
 #play {
-  max-width: var(--pl-max);
-  min-height: 100dvh;
-  margin: auto;
   background: #fbfaf4;
 }
 .pl-page {
-  padding: 16px 18px 32px;
+  padding-block: 16px 32px;
 }
 .pl-page.with-nav {
   padding: 0 0 110px;
@@ -98,7 +94,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 18px;
+  padding-block: 18px;
   background: var(--pl-soft);
 }
 .pl-avatar {
@@ -138,11 +134,20 @@ button:disabled {
 /* 빈 화면 */
 .pl-empty-state {
   text-align: center;
-  padding: 36px 24px 20px;
+  padding-block: 36px 20px;
 }
 .pl-empty-state.small {
   padding-top: 60px;
   color: var(--pl-sub);
+}
+.pl-character-home canvas {
+  display: block;
+  width: min(82%, 320px);
+  height: auto;
+  margin-inline: auto;
+}
+.pl-character-home canvas:not(.has-video-frame) {
+  background: url("/icons/goruda-character.png") center / contain no-repeat;
 }
 .pl-art {
   width: min(78%, 300px);
@@ -163,7 +168,7 @@ button:disabled {
   margin: 0;
 }
 .pl-section {
-  padding: 22px 18px 0;
+  padding-block-start: 22px;
 }
 .pl-h1 {
   font-size: 1.3rem;
@@ -250,7 +255,7 @@ button:disabled {
   left: 0;
   right: 0;
   bottom: 0;
-  max-width: var(--pl-max);
+  width: var(--gw-content-width);
   margin: auto;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -392,7 +397,7 @@ button:disabled {
   left: 0;
   right: 0;
   bottom: 0;
-  max-width: var(--pl-max);
+  width: var(--gw-content-width);
   margin: auto;
   display: flex;
   gap: 10px;
@@ -473,12 +478,11 @@ button:disabled {
 }
 .pl-sheet-backdrop.is-center {
   align-items: center;
-  padding: 18px;
+  padding-block: var(--gw-status-dead-zone) 18px;
 }
 .pl-detail {
-  width: 100%;
-  max-width: 480px;
-  max-height: 88dvh;
+  width: var(--gw-content-width);
+  max-height: 100%;
   overflow: auto;
   background: #fff;
   border-radius: 26px;
@@ -691,8 +695,9 @@ button:disabled {
 
 /* 알림 설정 시트 */
 .pl-sheet {
-  width: 100%;
-  max-width: var(--pl-max);
+  width: var(--gw-content-width);
+  max-height: calc(100dvh - var(--gw-status-dead-zone));
+  overflow-y: auto;
   background: #fff;
   border-radius: 26px 26px 0 0;
   padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
@@ -776,5 +781,56 @@ button:disabled {
   text-decoration: none;
 }
 .pl-flash {
-  margin: 12px 18px 0;
+  margin: 12px 0 0;
+}
+
+.pl-review-form, .pl-review-form > label {
+  display: grid;
+  gap: 14px;
+}
+.pl-review-back {
+  margin: 12px 0 0;
+}
+.pl-memory .pl-visit > img {
+  object-fit: contain;
+}
+.pl-review-form fieldset {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #dbe2d3;
+  border-radius: 12px;
+}
+.pl-review-moods {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pl-review-moods label {
+  padding: 8px;
+}
+.pl-review-form input[type="file"] {
+  max-width: 100%;
+}
+.pl-inbox-message {
+  padding: 12px 0;
+  border-bottom: 1px solid #dbe2d3;
+}
+.pl-inbox-message p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pl-reward .pl-character-home {
+  margin-block: 0;
+}
+.pl-reward .pl-visit {
+  margin-bottom: 16px;
+}
+.pl-memory-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  gap: 8px;
+}
+.pl-memory-photos img {
+  width: 100%;
+  border-radius: 12px;
 }

@@ -281,6 +281,36 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
   }
 });
 
+test("조율 메시지와 관람 사진은 해당 참여자에게만 보이고 방문 준비를 저장한다", async () => {
+  const t = await setup();
+  try {
+    const { token, session } = await workerWithSession(t);
+    const base = "/api/play/sessions/" + session.id;
+    const first = await t.call("POST", base + "/participants", { token, body: { alias: "가람" } });
+    const second = await t.call("POST", base + "/participants", { token, body: { alias: "나래" } });
+    const cookie = await enter(t, first.json.link.url);
+    const otherCookie = await enter(t, second.json.link.url);
+    const message = { clientId: first.json.client.id, eventId: "ev-a", message: "이 전시는 어떨까요?" };
+    assert.equal((await t.call("POST", base + "/message", { token, body: message })).status, 200);
+    assert.deepEqual((await t.call("GET", "/api/play/me", { cookie: otherCookie })).json.messages, []);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.messages[0].text, message.message);
+
+    const review = "/api/play/reviews/" + session.id;
+    const data = { eventId: "ev-a", mood: "good", photos: ["data:image/jpeg;base64,/9j/"] };
+    assert.equal((await t.call("POST", review, { cookie, body: data })).status, 404);
+    assert.equal((await t.call("POST", base + "/decisions", { token, body: { decision: "visit", eventId: "ev-a" } })).status, 200);
+    assert.equal((await t.call("POST", review, { cookie, body: data })).status, 200);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.memories[0].mood, "good");
+    assert.equal((await t.call("GET", review + "?event=ev-a", { cookie: otherCookie })).status, 404);
+    assert.deepEqual((await t.call("GET", review + "?event=ev-a", { cookie })).json.photos, data.photos);
+
+    assert.equal((await t.call("POST", base + "/visit-prep", { token, body: { section: "contact", values: ["단체 관람"] } })).status, 200);
+    assert.deepEqual((await t.call("GET", base, { token })).json.visitPrep.contact, ["단체 관람"]);
+  } finally {
+    await t.done();
+  }
+});
+
 test("만료·잘못된 링크, 참여자 계정 코드 입력도 같은 흐름", async () => {
   const t = await setup();
   try {
