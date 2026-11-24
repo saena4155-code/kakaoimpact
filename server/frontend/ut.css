@@ -1654,18 +1654,21 @@ a {
   font-weight: 700;
 }
 .gw-event-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+.gw-event-heading h3 {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .gw-dday {
-  flex: none;
   border-radius: 20px;
   padding: 4px 8px;
   font-size: 12px;
   font-weight: 750;
+  white-space: nowrap;
   color: #365940;
   background: #e8efe3;
 }
