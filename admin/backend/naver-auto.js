@@ -87,6 +87,14 @@ async function cultureDetail(db, id, f, client) {
 function approved(db, id) {
   return db.get("SELECT verification FROM gw_verified_sources WHERE event_id=?", [id]);
 }
+function manuallyEdited(db, id) {
+  return !!db.get(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM changes WHERE event_id=? AND (actor='super-admin' OR source='super-admin'))
+      OR EXISTS (SELECT 1 FROM gw_verified_sources WHERE event_id=? AND verification='human_verified')
+      OR EXISTS (SELECT 1 FROM accessibility_event_overrides WHERE event_id=?)`,
+    [id, id, id],
+  );
+}
 function storeSource(db, id, source) {
   if (approved(db, id)?.verification === "human_verified") return false;
   db.run(
@@ -240,7 +248,8 @@ function saveFacts(db, id, f, facts) {
   if (changed) db.run("UPDATE events SET fields=? WHERE id=?", [JSON.stringify(f), id]);
   return changed;
 }
-async function enrich(db, id, f, candidates) {
+async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
+  if (protectEdits && manuallyEdited(db, id)) return "manual_skip";
   const title = val(f, "title"),
     venue = val(f, "venue");
   if (title.length < 4 || !venue) return "needs_review";
@@ -302,6 +311,7 @@ async function enrich(db, id, f, candidates) {
   }
   if (!matched.length && !introduction) return "needs_review";
   return db.tx(() => {
+    if (protectEdits && manuallyEdited(db, id)) return "manual_skip";
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!row) return "needs_review";
     const latest = JSON.parse(row.fields);
@@ -327,7 +337,7 @@ async function enrich(db, id, f, candidates) {
       if (!introduction.fromImage) facts.description = { value: introduction.original, url: introduction.url };
     }
     const confirmedIntro = introduction && !introduction.fromImage && introduction.official;
-    if (!existing && confirmedIntro) {
+    if (confirmedIntro && (!existing || (protectEdits && existing.verification === "auto_matched_official_url"))) {
       storeSource(db, id, { original: introduction.original, url: introduction.url, verification: "auto_matched_official_url" });
     }
     saveFacts(db, id, latest, facts);
@@ -342,25 +352,29 @@ function createRunner(db) {
   let running = false,
     stop = false;
   const state = { running: false, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
-  async function run() {
-    if (running || stop || ((!config.naverId || !config.naverSecret) && !config.apiKey)) return;
+  const recheck = { running: false, total: 0, skipped: 0, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
+  async function run(batch = false) {
+    if (running || stop || (!batch && (!config.naverId || !config.naverSecret) && !config.apiKey)) return;
     running = true;
-    state.running = true;
-    state.processed = 0;
-    state.found = 0;
-    state.review = 0;
-    state.apiCalls = 0;
-    state.lastRun = new Date().toISOString();
-    state.lastError = null;
+    const progress = batch ? recheck : state;
+    Object.assign(progress, { running: true, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: new Date().toISOString(), lastError: null });
+    if (batch) Object.assign(progress, { total: 0, skipped: 0 });
     try {
-      const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC");
+      const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC").filter(({ fields }) => {
+        const f = JSON.parse(fields || "{}");
+        return isSupportedExhibition(f.region?.value, f.genre?.value);
+      });
+      if (batch) progress.total = rows.length;
       const cultureClient = culture.createCultureAPI({ usage: () => {} });
       for (const row of rows) {
         if (stop) break;
+        if (batch && manuallyEdited(db, row.id)) {
+          progress.skipped++;
+          continue;
+        }
         const f = JSON.parse(row.fields || "{}");
-        if (!isSupportedExhibition(f.region?.value, f.genre?.value)) continue;
         if (
-          config.apiKey &&
+          !batch && config.apiKey &&
           /^culture:\d+$/.test(row.id) &&
           (!known(f, "description") || !known(f, "address") || !known(f, "price"))
         ) {
@@ -371,14 +385,14 @@ function createRunner(db) {
         }
         const fp = naver.fingerprint(f);
         const prior = db.get("SELECT fingerprint,checked_at,result FROM gw_naver_auto WHERE event_id=?", [row.id]);
-        if (prior?.fingerprint === fp) {
+        if (!batch && prior?.fingerprint === fp) {
           const failed = prior.result === "search_error" || prior.result === "error";
           if (!failed || Date.now() - Date.parse(prior.checked_at) < 7 * 86400000) continue;
         }
         const trusted = trustedCulture(f);
-        if (trusted && !approved(db, row.id)) storeSource(db, row.id, trusted);
-        if (approved(db, row.id) && ["price", "start", "end", "description"].every((key) => known(f, key))) continue;
-        if (!config.naverId || !config.naverSecret) continue;
+        if (!batch && trusted && !approved(db, row.id)) storeSource(db, row.id, trusted);
+        if (!batch && approved(db, row.id) && ["price", "start", "end", "description"].every((key) => known(f, key))) continue;
+        if (!batch && (!config.naverId || !config.naverSecret)) continue;
         const previousSearch = db.get("SELECT fingerprint,status,candidates FROM gw_naver_search WHERE event_id=?", [
           row.id,
         ]);
@@ -388,11 +402,15 @@ function createRunner(db) {
           let candidates = [];
           if (previousSearch?.fingerprint === fp && ["ok", "empty"].includes(previousSearch.status)) {
             if (previousSearch.status === "ok") candidates = JSON.parse(previousSearch.candidates || "[]");
-          } else {
+          } else if (config.naverId && config.naverSecret) {
             const title = val(f, "title");
-            if (!title) continue;
+            if (!title) {
+              progress.review++;
+              progress.processed++;
+              continue;
+            }
             db.run("INSERT INTO gw_naver_usage(event_id,called_at) VALUES(?,?)", [row.id, new Date().toISOString()]);
-            state.apiCalls++;
+            progress.apiCalls++;
             try {
               candidates = await naver.lookup(title, val(f, "venue"));
             } catch (e) {
@@ -410,28 +428,32 @@ function createRunner(db) {
               ],
             );
           }
-          if (error) result = "search_error";
-          else result = await enrich(db, row.id, f, candidates);
+          if (!error || batch) result = await enrich(db, row.id, f, candidates, { protectEdits: batch });
+          if (error && result === "needs_review") result = "search_error";
         } catch (e) {
           result = "error";
           error = String(e.message || e).slice(0, 160);
+        }
+        if (batch && (result === "manual_skip" || manuallyEdited(db, row.id))) {
+          progress.skipped++;
+          continue;
         }
         db.run(
           "INSERT INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked_at=excluded.checked_at,result=excluded.result,error=excluded.error",
           [row.id, naver.fingerprint(f), new Date().toISOString(), result, error],
         );
-        state.processed++;
-        if (["official_api", "auto_matched_official_url", "human_verified"].includes(result)) state.found++;
-        else state.review++;
+        progress.processed++;
+        if (["official_api", "auto_matched_official_url", "human_verified"].includes(result)) progress.found++;
+        else progress.review++;
       }
-      if (state.processed)
-        console.log("[NAVER_AUTO]", state.processed, "processed", state.found, "sources", state.apiCalls, "API calls");
+      if (progress.processed)
+        console.log("[NAVER_AUTO]", progress.processed, "processed", progress.found, "sources", progress.apiCalls, "API calls");
     } catch (e) {
-      state.lastError = String(e.message || e).slice(0, 180);
-      console.error("[NAVER_AUTO]", state.lastError);
+      progress.lastError = String(e.message || e).slice(0, 180);
+      console.error("[NAVER_AUTO]", progress.lastError);
     } finally {
       running = false;
-      state.running = false;
+      progress.running = false;
     }
   }
   const timer = setInterval(run, 24 * 60 * 60 * 1000);
@@ -441,6 +463,12 @@ function createRunner(db) {
   return {
     state,
     run,
+    recheck,
+    startRecheck() {
+      if (running || stop) return false;
+      void run(true);
+      return true;
+    },
     stop() {
       stop = true;
       clearTimeout(initial);

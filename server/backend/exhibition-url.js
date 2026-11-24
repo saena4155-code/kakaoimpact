@@ -14,4 +14,14 @@ function exhibitionUrl(value) {
   }
 }
 
-module.exports = { exhibitionUrl };
+function publicExhibitionUrl(value) {
+  const href = exhibitionUrl(value);
+  if (!href) return "";
+  const url = new URL(href);
+  if (!/^(?:www\.)?archivist\.kr$/iu.test(url.hostname)) return href;
+  if (url.pathname === "/exi" && url.searchParams.get("i") === "1793653275")
+    return "https://www.mcst.go.kr/site/s_culture/culture/cultureView.jsp?pRo=462&pSeq=77547";
+  return "";
+}
+
+module.exports = { exhibitionUrl, publicExhibitionUrl };

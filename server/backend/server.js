@@ -113,6 +113,7 @@ function handler(
   accessibilityAPI,
   auth = createAuth(core.db),
   accessibility = createAccessibilityStore(core.db),
+  naverAuto,
 ) {
   const db = core.db;
   const superAdmin = createSuperAdmin(db);
@@ -200,7 +201,7 @@ function handler(
       if (await play.route(ctx)) return;
 
       // 관리자 API는 별도 관리자 백엔드에서 처리
-      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db, accessibility); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
+      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db, accessibility, naverAuto); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
 
       // ── 소셜 로그인 (OAuth): 시작 → 제공자 로그인 → 콜백에서 쿠키 발급 후 afterLogin()으로 이동
       if (u.pathname === MOBILE_OAUTH_PATH) {
@@ -341,8 +342,8 @@ async function main() {
   const accessibilityAPI = createAccessibilityAPI(config.accessibilityKey);
   // 새 전시가 저장되면 그 장소의 배리어프리를 바로 판정해 둔다(24시간 갱신을 기다리지 않음).
   const worker = createWorker(core, createCultureAPI(core), createAI(core), { onEventSaved: accessibility.forEvent });
-  const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility));
   const naverAuto = require("../../admin/backend/naver-auto").createRunner(db);
+  const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto));
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
 

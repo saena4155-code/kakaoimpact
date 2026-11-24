@@ -6,7 +6,7 @@ const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regio
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
-const { exhibitionUrl } = require("./exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
@@ -102,6 +102,10 @@ function createEvents(db, accessibility) {
       [id],
     ) || null;
     if (out.verifiedSource) out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
+    const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
+    out.officialEventUrl = publicExhibitionUrl(approvedUrl) || publicExhibitionUrl(out.fields.eventUrl?.value);
+    if (out.institution) out.publicInstitutionUrl = publicExhibitionUrl(out.institution.official_url);
+    if (out.fields.placeUrl) out.publicPlaceUrl = publicExhibitionUrl(out.fields.placeUrl.value);
     if (out.fields.description)
       out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
     out.descriptionText = cleanExhibitionDescription(out.verifiedSource?.original) || out.fields.description?.value || "";

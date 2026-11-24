@@ -87,11 +87,9 @@ function eventLinks(e) {
   const venue = val(e, "venue"),
     address = val(e, "address");
   const query = address || venue;
-  const source = e.verifiedSource;
-  const detailUrl = ["auto_matched_official_url", "human_verified"].includes(source?.verification) ? safeHttpUrl(source.source_url) : "";
-  const eventUrl = detailUrl || safeHttpUrl(val(e, "eventUrl"));
-  const official = e.institution?.status === "approved" ? safeHttpUrl(e.institution.official_url) : "";
-  const placeUrl = safeHttpUrl(val(e, "placeUrl"));
+  const eventUrl = safeHttpUrl(e.officialEventUrl);
+  const official = e.institution?.status === "approved" ? safeHttpUrl(e.publicInstitutionUrl) : "";
+  const placeUrl = safeHttpUrl(e.publicPlaceUrl);
   const links = [];
   if (eventUrl)
     links.push(
@@ -105,7 +103,7 @@ function eventLinks(e) {
     links.push(
       `<a class="event-link" href="${h(placeUrl)}" target="_blank" rel="noopener noreferrer">🔗 장소 안내 ↗</a>`,
     );
-  if (!official && !eventUrl && !placeUrl && venue)
+  if (!eventUrl && (val(e, "title") || venue))
     links.push(
       `<a class="event-link" href="https://search.naver.com/search.naver?query=${encodeURIComponent([val(e, "title"), venue].filter(Boolean).join(" "))}" target="_blank" rel="noopener noreferrer">🔎 전시 공식 안내 검색 ↗</a>`,
     );
@@ -289,14 +287,18 @@ function groupsView() {
   return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list || '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchView() {
-  const pages = Math.max(1, Math.ceil(S.total / 24));
-  const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
-  const to = Math.min(S.pageNum * 24, S.total);
   const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
   const filters = `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
     `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
   ).join("")}</div>`;
-  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
+  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
+}
+
+function searchResults() {
+  const pages = Math.max(1, Math.ceil(S.total / 24));
+  const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
+  const to = Math.min(S.pageNum * 24, S.total);
+  return `<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
 }
 
 const ACCESS_ITEMS = [
@@ -1144,29 +1146,54 @@ let searchTimer = null,
   searchRequest = 0;
 function queueSearch() {
   clearTimeout(searchTimer);
+  searchRequest++;
   searchTimer = setTimeout(() => {
+    if (S.page !== "search") return;
     S.pageNum = 1;
     search();
   }, 350);
 }
 async function search() {
   const request = ++searchRequest;
+  const status = S.exhibitionStatus;
   S.page = "search";
   try {
-    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, status: S.exhibitionStatus, page: String(S.pageNum), includeAccessibility: "0" }));
-    if (request !== searchRequest) return;
+    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" }));
+    if (request !== searchRequest || S.page !== "search") return;
+    if ((d.items || []).some((event) => event.schedule?.status !== status)) {
+      S.events = [];
+      S.total = 0;
+      throw Error("서버가 전시 상태 필터를 적용하지 않았어요. 서버를 재시작한 뒤 다시 확인해 주세요.");
+    }
     S.events = d.items || [];
     S.total = d.total || 0;
-    render();
+    const results = document.getElementById("gw-search-results");
+    if (results && document.activeElement?.matches('#search-form input[name="q"]')) {
+      results.innerHTML = searchResults();
+    } else render();
   } catch (e) {
-    if (request === searchRequest) alertError(e);
+    if (request !== searchRequest || S.page !== "search") return;
+    const results = document.getElementById("gw-search-results");
+    if (results && document.activeElement?.matches('#search-form input[name="q"]')) {
+      results.innerHTML = `<p class="error" role="alert">${h(e.message)}</p>`;
+    } else alertError(e);
   }
 }
 app.addEventListener("input", (e) => {
   if (e.target.matches('#search-form input[name="q"]')) {
     S.q = e.target.value;
-    queueSearch();
+    if (!e.isComposing) queueSearch();
   }
+});
+app.addEventListener("compositionstart", (e) => {
+  if (!e.target.matches('#search-form input[name="q"]')) return;
+  clearTimeout(searchTimer);
+  searchRequest++;
+});
+app.addEventListener("compositionend", (e) => {
+  if (!e.target.matches('#search-form input[name="q"]')) return;
+  S.q = e.target.value;
+  queueSearch();
 });
 app.addEventListener("change", (e) => {
   if (e.target.matches('#search-form select[name="region"]')) {

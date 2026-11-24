@@ -1,7 +1,25 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const network = require("../network");
-const { enrich } = require("../../../admin/backend/naver-auto");
+const { enrich, createRunner } = require("../../../admin/backend/naver-auto");
+const { openDatabase } = require("../database");
+const { fingerprint } = require("../../../admin/backend/naver-search");
+const { createEvents } = require("../events");
+
+test("지원자 공식 안내는 빈 화면이 보고된 Archivist 링크를 검증된 전시 상세로 대체한다", () => {
+  const db = openDatabase(":memory:");
+  try {
+    const fields = {
+      eventUrl: { value: "https://archivist.kr/exi?m=gov&amp;i=1793653275" },
+      placeUrl: { value: "https://archivist.kr/exi?m=gov&i=1778555809" },
+    };
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES('culture:405885','405885',?,'2026-11-06')", [JSON.stringify(fields)]);
+    const events = createEvents(db, { forFields: () => ({}) });
+    const event = events.detail("culture:405885");
+    assert.equal(event.officialEventUrl, "https://www.mcst.go.kr/site/s_culture/culture/cultureView.jsp?pRo=462&pSeq=77547");
+    assert.equal(event.publicPlaceUrl, "");
+  } finally { db.close(); }
+});
 
 test("공식 목록에서 전시 제목 링크를 따라가 상세 페이지의 소개와 URL을 저장한다", async (t) => {
   const home = "https://gallery.example/exhibitions";
@@ -40,4 +58,35 @@ test("공식 목록에서 전시 제목 링크를 따라가 상세 페이지의 
   assert.equal(await enrich(db, "example:42", fields, []), "auto_matched_official_url");
   assert.deepEqual(source, { original: description, url: detail, verification: "auto_matched_official_url" });
   assert.equal(network.document.mock.callCount(), 2);
+});
+
+test("기존 전시 다시 확인에서 관리자 편집과 승인 기록을 제외하고 검색 캐시를 재사용한다", async (t) => {
+  const db = openDatabase(":memory:");
+  const runner = createRunner(db);
+  t.after(() => { runner.stop(); db.close(); });
+  const fields = {
+    title: { value: "걷기와 기억 사이" }, venue: { value: "한빛 갤러리" },
+    start: { value: "2026-11-01" }, end: { value: "2026-11-30" },
+    eventUrl: { value: "https://gallery.example/detail" }, region: { value: "서울" }, genre: { value: "전시" },
+  };
+  for (const id of ["untouched", "edited", "approved", "access"]) {
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)", [id, id, JSON.stringify(fields), "2026-11-01"]);
+    db.run("INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,'2026-11-01','empty','[]')",
+      [id, fingerprint(fields)]);
+  }
+  db.run("INSERT INTO changes(event_id,actor) VALUES('edited','super-admin')");
+  db.run("INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES('approved','보존할 원문','https://gallery.example/manual','human_verified','2026-11-01')");
+  db.run("INSERT INTO accessibility_event_overrides(event_id,items,updated_at) VALUES('access','{}','2026-11-01')");
+  const document = t.mock.method(network, "document", async (url) => ({
+    url, text: "걷기와 기억 사이 한빛 갤러리 전시 기간 2026-11-01 ~ 2026-11-30",
+    headings: ["걷기와 기억 사이"],
+    paragraphs: ["전시 내용", "골목을 걸으며 마주한 풍경과 사람들의 기억을 그림으로 들려주는 전시입니다."],
+  }));
+  await runner.run(true);
+  assert.equal(runner.recheck.skipped, 3);
+  assert.equal(runner.recheck.processed, 1);
+  assert.equal(runner.recheck.apiCalls, 0);
+  assert.equal(document.mock.callCount(), 1);
+  assert.equal(db.get("SELECT original FROM gw_verified_sources WHERE event_id='approved'").original, "보존할 원문");
+  assert.equal(db.get("SELECT verification FROM gw_verified_sources WHERE event_id='untouched'").verification, "auto_matched_official_url");
 });

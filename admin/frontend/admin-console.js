@@ -82,11 +82,41 @@ async function refresh() {
     $("login").hidden = me.authenticated;
     $("panel").hidden = !me.authenticated;
     $("logoutBtn").hidden = !me.authenticated;
-    if (me.authenticated) await loadAccessRequests();
+    if (me.authenticated) await Promise.all([loadAccessRequests(), loadRecheckStatus()]);
   } catch (error) {
     notice(error.message);
   }
 }
+
+let recheckTimer;
+function showRecheckStatus(state) {
+  clearTimeout(recheckTimer);
+  $("recheckExhibitions").disabled = state.running;
+  $("recheckStatus").textContent = state.lastRun
+    ? `${state.running ? "확인 중" : state.lastError ? "확인 중 오류" : "확인 완료"} · ${state.processed + state.skipped}/${state.total}건 · 관리자 편집 ${state.skipped}건 제외 · 공식 원문 ${state.found}건 · 확인 필요 ${state.review}건 · 네이버 호출 ${state.apiCalls}회`
+    : "";
+  if (state.running) recheckTimer = setTimeout(loadRecheckStatus, 2000);
+}
+
+async function loadRecheckStatus() {
+  if ($("panel").hidden) return;
+  try {
+    showRecheckStatus(await api("naver/recheck"));
+  } catch (error) {
+    $("recheckExhibitions").disabled = false;
+    $("recheckStatus").textContent = error.message;
+  }
+}
+
+$("recheckExhibitions").onclick = async () => {
+  $("recheckExhibitions").disabled = true;
+  try {
+    showRecheckStatus(await api("naver/recheck", { method: "POST" }));
+  } catch (error) {
+    $("recheckExhibitions").disabled = false;
+    $("recheckStatus").textContent = error.message;
+  }
+};
 
 async function loadAccessRequests() {
   const data = await api("accessibility-requests");

@@ -8,7 +8,7 @@ const { mapAccessibility } = require("../../server/backend/accessibility-api");
 const { httpError, readJson, cookie, cookies } = require("../../server/backend/http");
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
-async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility) {
+async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility, naverAuto) {
   const action = u.pathname.slice("/api/super-admin/".length);
   const adminCookie = (value, age) => cookie("gw_super_admin", value, age, secure, "/");
   if (action === "login" && req.method === "POST") {
@@ -36,6 +36,14 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
        WHERE r.resolved_at IS NULL ORDER BY r.id LIMIT 50`,
     ).map((row) => ({ ...row, label: labels[row.field]?.label || row.field }));
     return send({ items, total });
+  }
+  if (action === "naver/recheck" && ["GET", "POST"].includes(req.method)) {
+    if (!naverAuto) throw httpError(503, "전시 재검색을 사용할 수 없습니다.");
+    if (req.method === "POST") {
+      if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
+      if (!naverAuto.startRecheck()) throw httpError(409, "이미 전시 검색이 진행 중입니다.");
+    }
+    return send(naverAuto.recheck, req.method === "POST" ? 202 : 200);
   }
   if (action === "naver/status" && req.method === "GET") {
     const today = new Date().toISOString().slice(0, 10);
