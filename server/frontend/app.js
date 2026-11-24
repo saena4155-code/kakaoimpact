@@ -623,7 +623,7 @@ const main = document.querySelector("main");
 const intro = document.createElement("main");
 intro.className = "wrap welcome-screen";
 intro.innerHTML =
-  '<section class="hero"><div class="herotext"><span class="eyebrow">귀뜸 · 관심 알아보기</span><h1 tabindex="-1">지금 어떤 경험이<br>마음에 드세요?</h1><p>하나를 고르면 전시·공연을 보여드려요.<br>정답은 없어요. 나중에 다시 고를 수 있어요.</p></div></section><section class="welcome-choices" aria-label="관심 선택"></section><button class="secondary welcome-skip">잘 모르겠어요 · 바로 둘러보기</button>';
+  '<section class="hero"><div class="herotext"><span class="eyebrow">고루다 · 관심 알아보기</span><h1 tabindex="-1">지금 어떤 경험이<br>마음에 드세요?</h1><p>하나를 고르면 전시·공연을 보여드려요.<br>정답은 없어요. 나중에 다시 고를 수 있어요.</p></div></section><section class="welcome-choices" aria-label="관심 선택"></section><button class="secondary welcome-skip">잘 모르겠어요 · 바로 둘러보기</button>';
 main.before(intro);
 
 for (const [id, label] of [

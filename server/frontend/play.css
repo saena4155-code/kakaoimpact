@@ -1,4 +1,4 @@
-/* [B 라인] 당사자 화면 /play — 와이어프레임 배치, 색·모양은 지금의 귀뜸 스타일(디자인 시안 전까지) */
+/* [B 라인] 당사자 화면 /play — 와이어프레임 배치, 색·모양은 지금의 고루다 스타일(디자인 시안 전까지) */
 :root {
   --pl-green: #356b3b;
   --pl-green-2: #47794b;
@@ -767,7 +767,7 @@ button:disabled {
 .pl-detail-pick .pl-tray-btn.is-on {
   transform: none;
 }
-/* 탭 화면 머리의 귀뜸 홈(/main)으로 가기 */
+/* 탭 화면 머리의 고루다 홈(/main)으로 가기 */
 .pl-top-back {
   display: grid;
   place-items: center;

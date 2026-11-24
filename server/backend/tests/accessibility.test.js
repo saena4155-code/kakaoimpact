@@ -58,22 +58,22 @@ function tempDb() {
   };
 }
 const FAC = [
-  { 시설명: "귀뜸미술관", 도로명주소: "서울특별시 종로구 1", "장애인용 출입문": "Y", "휠체어 대여 가능 여부": "N" },
+  { 시설명: "고루다미술관", 도로명주소: "서울특별시 종로구 1", "장애인용 출입문": "Y", "휠체어 대여 가능 여부": "N" },
   { 시설명: "같은이름홀", 도로명주소: "부산광역시 해운대구 2", "장애인 화장실 유무": "Y" },
   { 시설명: "같은이름홀", 도로명주소: "대구광역시 중구 3", "장애인 화장실 유무": "N" },
 ];
 
 test("evaluate: 확인 전 / 데이터에 없음 / 동명 시설 / 찾음을 구분", () => {
-  assert.equal(evaluate("귀뜸미술관", "", FAC, false).state, "pending");
+  assert.equal(evaluate("고루다미술관", "", FAC, false).state, "pending");
   const none = evaluate("없는극장", "", FAC, true);
   assert.equal(none.state, "not_listed");
   assert.equal(none.reason, "no_match");
   const amb = evaluate("같은이름홀", "", FAC, true);
   assert.equal(amb.state, "not_listed");
   assert.equal(amb.reason, "ambiguous");
-  const ok = evaluate("귀뜸미술관", "", FAC, true);
+  const ok = evaluate("고루다미술관", "", FAC, true);
   assert.equal(ok.state, "matched");
-  assert.equal(ok.facility.name, "귀뜸미술관");
+  assert.equal(ok.facility.name, "고루다미술관");
   assert.equal(ok.items.disabledEntrance.status, "AVAILABLE");
   assert.equal(ok.items.wheelchairRental.status, "UNAVAILABLE");
   assert.equal(ok.items.guideDog.status, "UNKNOWN");
@@ -83,12 +83,12 @@ test("갱신 뒤에 들어온 새 장소도 저장된 시설 목록으로 즉시
   const t = tempDb();
   const store = createAccessibilityStore(t.db);
   // 시설 목록을 받기 전: 확인 전, 결과를 저장하지 않음
-  assert.equal(store.lookup("귀뜸미술관", "").state, "pending");
+  assert.equal(store.lookup("고루다미술관", "").state, "pending");
   assert.equal(t.db.get("SELECT count(*) AS n FROM accessibility_results").n, 0);
   // 갱신 시점에는 다른 장소만 있었음
   store.replaceFacilities(FAC, [{ venue: "없는극장", address: "" }]);
   // 갱신 이후 처음 보는 장소 → 바로 찾음 + 저장
-  const r = store.lookup("귀뜸미술관", "서울특별시 종로구 1");
+  const r = store.lookup("고루다미술관", "서울특별시 종로구 1");
   assert.equal(r.state, "matched");
   assert.ok(r.checkedAt);
   assert.equal(t.db.get("SELECT count(*) AS n FROM accessibility_results").n, 2);
@@ -100,7 +100,7 @@ test("갱신 뒤에 들어온 새 장소도 저장된 시설 목록으로 즉시
   assert.equal(s.places.matched, 3);
   assert.equal(s.places.not_listed, 1);
   // 다음 갱신 때 현재 전시에 없는 장소 결과는 정리됨
-  store.replaceFacilities(FAC, [{ venue: "귀뜸미술관", address: "" }]);
+  store.replaceFacilities(FAC, [{ venue: "고루다미술관", address: "" }]);
   assert.equal(t.db.get("SELECT count(*) AS n FROM accessibility_results").n, 1);
   t.done();
 });
@@ -111,7 +111,7 @@ test("작업 큐: 전시 상세가 저장되면 배리어프리 결과를 바로
   const store = createAccessibilityStore(t.db);
   store.replaceFacilities(FAC, []);
   const api = {
-    detail: async (seq) => ({ seq, title: "새 전시", place: "귀뜸미술관", placeAddr: "서울특별시 종로구 1" }),
+    detail: async (seq) => ({ seq, title: "새 전시", place: "고루다미술관", placeAddr: "서울특별시 종로구 1" }),
   };
   const worker = createWorker(
     core,
@@ -127,7 +127,7 @@ test("작업 큐: 전시 상세가 저장되면 배리어프리 결과를 바로
   const id = core.merge("777", { title: "새 전시", region: "서울", genre: "전시" }, { provider: "test" });
   core.enqueue("detail", { event: id });
   assert.equal(await worker.processOne(), true);
-  const row = t.db.get("SELECT result FROM accessibility_results WHERE venue=?", ["귀뜸미술관"]);
+  const row = t.db.get("SELECT result FROM accessibility_results WHERE venue=?", ["고루다미술관"]);
   assert.equal(JSON.parse(row.result).state, "matched");
   t.done();
 });

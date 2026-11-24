@@ -1,5 +1,5 @@
 "use strict";
-// 귀뜸 HTTP 서버: 라우트 연결과 정적 파일만 담당한다. 기능별 처리는 각 모듈에 있다.
+// 고루다 HTTP 서버: 라우트 연결과 정적 파일만 담당한다. 기능별 처리는 각 모듈에 있다.
 //   http.js            응답·쿠키·JSON 도우미
 //   events.js          전시 목록·상세·상태
 //   mobile-auth.js     /api/mobile  지원자·참여자 계정(Bearer)
@@ -371,7 +371,7 @@ async function main() {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   server.listen(config.port, config.host, () => {
-    console.log(`귀뜸 http://localhost:${config.port}`);
+    console.log(`고루다 http://localhost:${config.port}`);
     worker.start();
     if (config.accessibilityKey) stopAccessibility = startAccessibilityRefresh(db, accessibilityAPI, accessibility);
   });

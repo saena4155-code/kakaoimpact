@@ -115,7 +115,7 @@ function createSocial(db, auth, mobile) {
 
   function createUser(provider, providerId, p, profile) {
     const userId = crypto.randomUUID();
-    const nickname = String(p.nickname(profile)).slice(0, 24) || "귀뜸 사용자";
+    const nickname = String(p.nickname(profile)).slice(0, 24) || "고루다 사용자";
     // 실제로 쓰지 않는 고유 이메일(auth_users.email은 필수·중복 불가)
     const placeholder = `${provider}-${crypto.createHash("sha256").update(providerId).digest("hex")}@social.gwittum.invalid`;
     db.tx(() => {

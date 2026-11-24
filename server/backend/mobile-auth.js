@@ -49,7 +49,7 @@ function createMobileAuth(db, { authLimit }) {
       const id = crypto.randomUUID();
       // The hyphen keeps generated usernames outside the local signup namespace.
       const username = provider + "-" + id;
-      const user = { id, username, nickname: String(nickname).trim().slice(0, 24) || "귀뜸 사용자", role };
+      const user = { id, username, nickname: String(nickname).trim().slice(0, 24) || "고루다 사용자", role };
       db.run("INSERT INTO mobile_users(id,username,nickname,password_hash,role,created_at) VALUES(?,?,?,?,?,?)", [
         id, username, user.nickname, "oauth-only", role, nowIso(),
       ]);

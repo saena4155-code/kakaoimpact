@@ -11,13 +11,13 @@
 //   완료 화면: "다 골랐어요" + 고른 결과. 스티커를 누르고 다른 전시를 누르면 서로 자리를 바꾼다(바로 저장).
 //     홈으로 가기 / 다시 고르기
 //
-// 디자인이 나오기 전이라 색·모양은 지금 귀뜸 스타일을 쓰고, 그림 자리는 ART의 이모지로 채워 둔다.
+// 디자인이 나오기 전이라 색·모양은 지금 고루다 스타일을 쓰고, 그림 자리는 ART의 이모지로 채워 둔다.
 // 문구는 COPY, 그림은 ART 한곳에 모았다(UX 라이팅·디자인 단계에서 이 두 객체만 바꾸면 된다).
 // 세 스티커는 같은 크기·같은 모양으로 보여 주고, 평가하는 말("잘했어요", "축하")은 쓰지 않는다.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const COPY = {
-  friend: "귀뜸이", // 캐릭터 이름(캐릭터 선택·이름 짓기 기능이 생기면 바꾼다)
+  friend: "고루다", // 캐릭터 이름(캐릭터 선택·이름 짓기 기능이 생기면 바꾼다)
   withFriend: (name) => `내 친구 ${name}와 함께하는`,
   space: "나만의 공간",
   tabs: { home: "홈", records: "내 기록", visits: "갈 곳" },
@@ -34,7 +34,7 @@ const COPY = {
   pickTitle: "이 전시는 어때요?",
   allPicked: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   sent: "선택을 보냈어요. ‘내가 고른 것’에 쌓여요.",
-  backToMain: "귀뜸 홈으로",
+  backToMain: "고루다 홈으로",
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
@@ -59,7 +59,7 @@ const COPY = {
   notifySoon: "알림은 준비 중이에요.",
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
-  backToApp: "귀뜸 앱으로",
+  backToApp: "고루다 앱으로",
   noStory: "아직 설명이 없어요. 지원자에게 물어봐 주세요.",
   linkExpired: "링크를 쓸 수 있는 기간이 지났어요.",
   linkExpiredHelp: "지원자에게 새 링크를 받아 주세요.",
@@ -164,7 +164,7 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
-  // 참여자 계정으로 들어왔으면 귀뜸 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
+  // 참여자 계정으로 들어왔으면 고루다 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
   const back =
     P.home?.mode === "account"
       ? `<a class="pl-back-btn pl-top-back" href="/main" aria-label="${h(COPY.backToMain)}">‹</a>`

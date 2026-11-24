@@ -261,7 +261,7 @@ const GWPlay = (() => {
     const text = COPY.message(link.alias, link.url, dateText(link.expiresAt));
     if (navigator.share) {
       try {
-        await navigator.share({ title: "귀뜸 · 함께 골라요", text });
+        await navigator.share({ title: "고루다 · 함께 골라요", text });
         return;
       } catch (e) {
         if (e.name === "AbortError") return;

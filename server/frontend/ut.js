@@ -189,7 +189,7 @@ function header() {
     S.user.role === "participant" && S.groups.length
       ? `<div class="gw-group-banner" aria-label="내 그룹">👥 ${S.groups.map((g) => h(g.name)).join(" · ")}</div>`
       : "";
-  return `<header class="header"><strong>🌼 귀뜸</strong><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span></header>${groupLine}`;
+  return `<header class="header"><strong>🌼 고루다</strong><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span></header>${groupLine}`;
 }
 async function loadGroups() {
   if (!S.user) return;
@@ -225,14 +225,14 @@ function card(e) {
 }
 function authView() {
   if (S.page === "login")
-    return `<div class="brand"><div class="gw-brand-symbol">✳</div><h1>귀뜸</h1><p>문화예술을 함께 고르는 앱</p></div><div class="hero">🌳　🏛️　🌼</div><section class="panel center">${title("다시 만나요! 👋", "로그인하고 문화예술을 함께 선택해요.")}<form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>${socialOptions()}<div class="install">아직 귀뜸 회원이 아니신가요?${btn("회원가입하기 →", "signup", "outline")}</div></section>`;
+    return `<div class="brand"><div class="gw-brand-symbol">✳</div><h1>고루다</h1><p>문화예술을 함께 고르는 앱</p></div><div class="hero">🌳　🏛️　🌼</div><section class="panel center">${title("다시 만나요! 👋", "로그인하고 문화예술을 함께 선택해요.")}<form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>${socialOptions()}<div class="install">아직 고루다 회원이 아니신가요?${btn("회원가입하기 →", "signup", "outline")}</div></section>`;
   if (S.page === "signup-role")
-    return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("귀뜸을 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
+    return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("고루다를 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
   return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" data-signup-password aria-describedby="signupPasswordRules" required></label><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><button class="btn">회원가입 완료 →</button></form>${socialOptions(S.role)}</section>`;
 }
 function home() {
   if (S.user.role === "participant") return participantHome();
-  return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "함께 볼 전시를 준비해 볼까요?")}<div class="tiles"><button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="groups"><span>👥</span>그룹 관리</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 귀뜸 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
+  return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "함께 볼 전시를 준비해 볼까요?")}<div class="tiles"><button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="groups"><span>👥</span>그룹 관리</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 고루다 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
 }
 // 참여자 홈: 그룹이 없으면 가운데에 그룹 가입 버튼만 크게 보여 준다.
 function participantHome() {
@@ -857,8 +857,8 @@ async function run(action, el) {
         if (navigator.share) {
           try {
             await navigator.share({
-              title: "귀뜸 초대",
-              text: "귀뜸에서 함께 전시를 골라요! 참여 코드: " + el.dataset.code,
+              title: "고루다 초대",
+              text: "고루다에서 함께 전시를 골라요! 참여 코드: " + el.dataset.code,
               url,
             });
           } catch (e) {

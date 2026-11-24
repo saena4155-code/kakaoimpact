@@ -1,6 +1,6 @@
 {
-  "name": "귀뜸 — 문화예술을 함께 고르는 앱",
-  "short_name": "귀뜸",
+  "name": "고루다 — 문화예술을 함께 고르는 앱",
+  "short_name": "고루다",
   "start_url": "/main",
   "scope": "/",
   "display": "standalone",
