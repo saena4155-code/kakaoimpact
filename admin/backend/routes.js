@@ -8,6 +8,8 @@ const { mapAccessibility } = require("../../server/backend/accessibility-api");
 const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
 const { exhibitionSchedule } = require("../../server/backend/events");
 const { unavailableExhibitionUrls } = require("../../server/backend/exhibition-url");
+const { cleanExhibitionDescription } = require("../../server/backend/exhibition-description");
+const cleanSource = (source) => source ? { ...source, original: cleanExhibitionDescription(source.original) } : null;
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
 async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility, naverAuto) {
@@ -96,8 +98,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
             error: row.error,
           }
         : null,
-      approved: approved || null,
-      draft: draft || null,
+      approved: cleanSource(approved),
+      draft: cleanSource(draft),
     });
   }
   if (action.startsWith("naver/search/") && req.method === "POST") {
@@ -117,6 +119,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       const filled = Object.fromEntries(Object.entries(f).filter(([key, field]) =>
         field.actor === "naver-auto" && before[key]?.value !== field.value)
         .map(([key, field]) => [key, field.value]));
+      if (Object.hasOwn(filled, "description")) filled.description = cleanExhibitionDescription(filled.description);
       return send({ cached, candidates, status, matched, filled });
     };
     if (prev && prev.fingerprint === fp && prev.status !== "error" && !force)
@@ -204,6 +207,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const row = db.get("SELECT id,fields FROM events WHERE id=?", [id]);
     if (!row) throw httpError(404, "전시를 찾지 못했습니다.");
     const fields = loads(row.fields, {});
+    if (fields.description?.value) fields.description.value = cleanExhibitionDescription(fields.description.value);
     return send({ id: row.id, fields, unavailableUrls: unavailableExhibitionUrls(id), accessibility: accessibility.forFields(fields, id) });
   }
   if (action.startsWith("accessibility/") && req.method === "PUT") {
