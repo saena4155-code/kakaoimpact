@@ -15,7 +15,7 @@ function isPublic(ip) {
     return false;
   }
 }
-function urlcheck(raw) {
+function urlcheck(raw, { allowWarMemorialSourcePort = false } = {}) {
   let u;
   try {
     u = new URL(String(raw));
@@ -23,7 +23,9 @@ function urlcheck(raw) {
     throw Error("UNSAFE_URL");
   }
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.port)
+  const warMemorialSource = allowWarMemorialSourcePort && u.protocol === "https:" &&
+    u.hostname === "www.warmemo.or.kr" && u.port === "8443";
+  if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || (u.port && !warMemorialSource))
     throw Error("UNSAFE_URL_OR_PORT");
   if (host === "localhost" || (!host.includes(".") && !net.isIP(host)) || (net.isIP(host) && !isPublic(host)))
     throw Error("UNSAFE_HOST");

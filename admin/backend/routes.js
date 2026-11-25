@@ -140,13 +140,13 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const id = decodeURIComponent(action.slice("naver/approve/".length));
     if (!db.get("SELECT id FROM events WHERE id=?", [id])) throw httpError(404, "전시를 찾지 못했습니다.");
     const input = await readJson(req, 128000, "원문이 너무 큽니다.");
-    const original = String(input.original || "").trim(),
-      source = String(input.url || "").trim();
+    const original = String(input.original || "").trim();
+    let source;
     if (original && (original.length < 30 || original.length > 20000))
       throw httpError(400, "공식 소개 원문을 입력할 경우 30~20,000자로 입력해 주세요.");
     const network = require("../../server/backend/network");
     try {
-      network.urlcheck(source);
+      source = network.urlcheck(String(input.url || "").trim(), { allowWarMemorialSourcePort: true });
     } catch {
       throw httpError(400, "올바른 공개 웹 URL을 입력해 주세요.");
     }
