@@ -162,7 +162,7 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
-  const messageCount = P.home?.messages?.filter((message) => !message.readAt).length || 0;
+  const messageCount = (P.home?.messages?.filter((message) => !message.readAt).length || 0) + unreadVisits().length;
   // 참여자 계정으로 들어왔으면 고루다 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
   const back =
     P.home?.mode === "account"
@@ -283,6 +283,19 @@ function navView() {
 
 const REPLIES = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
 
+function unreadVisits() {
+  return (P.home?.visits || []).filter((visit) => {
+    try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visit.decidedAt; }
+    catch { return !visit.review; }
+  });
+}
+
+function markVisitsRead() {
+  for (const visit of unreadVisits()) {
+    try { localStorage.setItem("goruda-visit:" + visit.sessionId, visit.decidedAt); } catch {}
+  }
+}
+
 function settingsSheet() {
   const leave =
     P.home?.mode === "link"
@@ -290,6 +303,7 @@ function settingsSheet() {
       : `<a class="pl-secondary pl-wide" href="/main">${h(COPY.backToApp)}</a>`;
   return `<div class="pl-sheet-backdrop" data-act="settings-close"><section class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-settings-title">
     <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
+    ${unreadVisits().map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</button>`).join("")}
     <ul class="pl-list">${(P.home?.messages || []).map((m) => `<li class="pl-inbox-message">
       ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p>
       <small>${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
@@ -508,7 +522,8 @@ async function refreshHomeNotifications() {
       }
       return;
     }
-    if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
+    const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt]).join("|");
+    if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
       render();
@@ -591,8 +606,15 @@ async function act(name, el, event) {
         P.tab = name === "review-space" ? "records" : "visits";
         render();
         break;
+      case "visit-notice":
+        P.settings = false;
+        P.tab = "visits";
+        markVisitsRead();
+        render();
+        break;
       case "tab":
         P.tab = id;
+        if (id === "visits") markVisitsRead();
         P.flash = "";
         render();
         break;
@@ -851,7 +873,11 @@ async function route() {
     if (m) await openRound(m[1]);
     else {
       await loadHome();
-      if (location.hash === "#messages") {
+      if (location.hash === "#visits") {
+        P.tab = "visits";
+        markVisitsRead();
+        history.replaceState(history.state, "", location.pathname + location.search);
+      } else if (location.hash === "#messages") {
         P.settings = true;
         history.replaceState(history.state, "", location.pathname + location.search);
         await markInboxRead();

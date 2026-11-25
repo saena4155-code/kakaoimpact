@@ -31,9 +31,7 @@ const GWPlay = (() => {
     roundTitle: "🔁 다시 고르기",
     roundHelp: "고를 후보를 다시 정해 새로 고르게 해요. 이전 응답은 기록으로 남아요.",
     keep: "이번 후보에서 남길 것",
-    add: "새로 넣을 후보 (전시 찾기에서 담은 후보)",
-    addEmpty:
-      "담아 둔 새 후보가 없어요. ‘전시 찾기’에서 후보를 담으면 여기에 보여요. 쉬운 설명이 있어야 넣을 수 있어요.",
+    add: "새로 넣을 후보",
     roundReason: "다시 고르는 이유(선택)",
     makeRound: "새로 고르기 시작",
     loading: "참여자 정보를 불러오는 중…",
@@ -233,25 +231,52 @@ const GWPlay = (() => {
   }
   function roundSection(s) {
     const current = s.rounds.at(-1);
-    const extra = S.selected.filter((id) => !current.eventIds.includes(id));
+    const draft = G.roundDraft?.sessionId === s.session.id && G.roundDraft.roundNo === current.no ? G.roundDraft : null;
+    const extra = draft?.extra || S.selected.filter((id) => !current.eventIds.includes(id));
+    const candidate = (id, name, selected) =>
+      `<label><input type="checkbox" name="eventIds" value="${h(id)}" ${selected ? "checked" : ""}> ${h(name)}</label>`;
     return `<section class="panel gwp"><h3>${COPY.roundTitle}</h3><p class="sub">${COPY.roundHelp}</p>
       <form id="gwp-round-form">
-        <fieldset class="gwp-checks"><legend>${COPY.keep}</legend>${current.eventIds
-          .map((id) => `<label><input type="checkbox" name="eventIds" value="${h(id)}"> ${h(titleOf(s, id))}</label>`)
-          .join("")}</fieldset>
-        <fieldset class="gwp-checks"><legend>${COPY.add}</legend>${
-          extra.length
-            ? extra
-                .map(
-                  (id) =>
-                    `<label><input type="checkbox" name="eventIds" value="${h(id)}" checked> ${h(basketTitle(id))}</label>`,
-                )
-                .join("")
-            : `<p class="sub">${COPY.addEmpty}</p>`
-        }</fieldset>
-        <label class="field">${COPY.roundReason}<input name="reason" maxlength="500" autocomplete="off"></label>
-        <button class="btn outline">${COPY.makeRound}</button>
+        <fieldset class="gwp-checks"><legend>${COPY.keep}</legend>${current.eventIds.map((id) => candidate(id, titleOf(s, id), draft?.checked.has(id))).join("")}</fieldset>
+        <fieldset class="gwp-checks"><legend>${COPY.add}</legend>
+          ${extra.map((id) => candidate(id, basketTitle(id), !draft || draft.checked.has(id))).join("")}
+          <button type="button" class="btn outline" data-action="gwp-round-browse">전시 추가하기</button>
+        </fieldset>
+        <label class="field">${COPY.roundReason}<input name="reason" value="${h(draft?.reason || "")}" maxlength="500" autocomplete="off"></label>
+        <button type="submit" class="btn outline">${COPY.makeRound}</button>
+        <div data-round-feedback aria-live="polite"></div>
       </form></section>`;
+  }
+
+  function browsingRound() {
+    return !!G.roundDraft?.browsing && G.roundDraft.sessionId === S.results?.id;
+  }
+
+  function rememberRound(form, summary) {
+    const round = summary.rounds.at(-1);
+    const fields = new FormData(form);
+    const current = round.eventIds;
+    G.roundDraft = {
+      sessionId: summary.session.id, roundNo: round.no, current, browsing: true,
+      reason: fields.get("reason"),
+      checked: new Set(fields.getAll("eventIds")),
+      extra: [...form.querySelectorAll('[name="eventIds"]')].map((input) => input.value).filter((id) => !current.includes(id)),
+    };
+  }
+
+  function returnToRound(event) {
+    if (!browsingRound()) return false;
+    const draft = G.roundDraft;
+    if (event) {
+      S.details[event.id] = event;
+      if (!draft.current.includes(event.id) && !draft.extra.includes(event.id)) draft.extra.push(event.id);
+      draft.checked.add(event.id);
+    }
+    draft.browsing = false;
+    S.page = "resultDetail";
+    render();
+    document.getElementById("gwp-round-form")?.scrollIntoView({ block: "start" });
+    return true;
   }
 
   // ut.js resultsDetailView()가 부른다
@@ -279,6 +304,19 @@ const GWPlay = (() => {
   async function run(action, el) {
     const sessionId = S.results?.id;
     switch (action) {
+      case "gwp-round-browse": {
+        rememberRound(el.form, G.summary[sessionId]);
+        S.page = "search";
+        render();
+        await search();
+        return true;
+      }
+      case "gwp-round-return":
+        return returnToRound();
+      case "gwp-round-edit":
+        rememberRound(el.form, G.summary[sessionId]);
+        await openExplanationEditor(el.dataset.id);
+        return true;
       case "gwp-screen":
         G.screen = el.dataset.id ? { sessionId, name: el.dataset.id } : null;
         G.accessNotes = null;
@@ -371,19 +409,38 @@ const GWPlay = (() => {
     }
     if (form.id === "gwp-round-form") {
       const eventIds = fd.getAll("eventIds");
-      if (eventIds.length < 1 || eventIds.length > 10) throw Error("새 후보를 1~10개 골라 주세요.");
-      const button = form.querySelector("button");
+      const feedback = form.querySelector("[data-round-feedback]");
+      if (eventIds.length < 1 || eventIds.length > 10) {
+        feedback.textContent = "새 후보를 1~10개 골라 주세요.";
+        return true;
+      }
+      const button = form.querySelector('button[type="submit"]');
       if (button.disabled) return true;
       button.disabled = true;
+      feedback.textContent = "";
       try {
+        const sent = new Set(G.summary[sessionId].rounds.flatMap((round) => round.eventIds));
+        const missing = (await Promise.all(eventIds.filter((id) => !sent.has(id)).map(async (id) => {
+          const result = await api("/api/worker/explanations/" + encodeURIComponent(id));
+          return result.text?.trim() ? null : id;
+        }))).filter(Boolean);
+        if (missing.length) {
+          feedback.innerHTML = '<p class="error">새 후보의 쉬운 설명을 저장한 뒤 다시 시작해 주세요.</p>' +
+            missing.map((id) => `<button type="button" class="btn outline" data-action="gwp-round-edit" data-id="${h(id)}">${h(basketTitle(id))} · 쉬운 설명 작성</button>`).join("");
+          return true;
+        }
         const result = await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/rounds`, {
           eventIds,
           reason: String(fd.get("reason") || "").trim(),
         });
+        G.roundDraft = null;
         G.screen = { sessionId, name: "round-ready", roundNo: result.roundNo, count: eventIds.length };
         render();
         S.results = await api("/api/ut/results/" + encodeURIComponent(sessionId));
         await reload(sessionId);
+      } catch (error) {
+        if (feedback.isConnected) feedback.textContent = error.message;
+        else throw error;
       } finally {
         button.disabled = false;
       }
@@ -399,5 +456,5 @@ const GWPlay = (() => {
     }
   });
 
-  return { panel, screen, run, submit };
+  return { panel, screen, run, submit, browsingRound, returnToRound };
 })();

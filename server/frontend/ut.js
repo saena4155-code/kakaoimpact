@@ -254,8 +254,36 @@ function participantHome() {
     ? `<section class="panel"><h3>함께 고를 전시</h3><div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`
     : "";
   const sub = hasGroup ? "함께 고를 전시를 살펴볼까요?" : "지원자 선생님께 받은 참여 코드를 넣으면 그룹에 들어가요.";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, sub)}${joinPrompt}${tiles}</section>${sessions}<p class="note">그룹에서 함께 고를 전시가 오면 이 화면에 보여요.</p>`;
+  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, sub)}${joinPrompt}<div id="gw-visit-notices" aria-live="polite"></div>${tiles}</section>${sessions}<p class="note">그룹에서 함께 고를 전시가 오면 이 화면에 보여요.</p>`;
 }
+let loadingVisitNotices = false;
+async function loadVisitNotices() {
+  const target = document.getElementById("gw-visit-notices");
+  if (!target || document.hidden || loadingVisitNotices) return;
+  loadingVisitNotices = true;
+  try {
+    const { visits } = await api("/api/play/me");
+    const unread = (visits || []).filter((visit) => {
+      try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visit.decidedAt; }
+      catch { return !visit.review; }
+    });
+    const markup = unread.map((visit) =>
+      `<a class="btn outline" href="/play#visits">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</a>`
+    ).join("");
+    if (target.isConnected && target.innerHTML !== markup) target.innerHTML = markup;
+  } catch {
+    // Keep the home screen usable and retry on the next refresh.
+  } finally {
+    loadingVisitNotices = false;
+  }
+}
+
+setInterval(() => {
+  if (document.hidden || S.page !== "home" || S.user?.role !== "participant") return;
+  loadVisitNotices();
+  if (S.groups.length) loadParticipantSessions();
+}, 15000);
+
 async function loadParticipantSessions() {
   try {
     const d = await api("/api/ut/sessions");
@@ -291,7 +319,8 @@ function searchView() {
   const filters = `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
     `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
   ).join("")}</div>`;
-  return `${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
+  const roundBack = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? btn("← 다시 고르기로 돌아가기", "gwp-round-return", "outline") : "";
+  return `${roundBack}${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
 }
 
 function searchResults() {
@@ -599,7 +628,7 @@ function detailView() {
     .map(([k, t]) => `<button data-action="tab" data-value="${k}" class="${S.tab === k ? "active" : ""}">${t}</button>`)
     .join(
       "",
-    )}</div><div class="panel">${content}</div>${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}${btn(S.selected.includes(e.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가", "add", S.selected.includes(e.id) ? "ghost" : "")}`;
+    )}</div><div class="panel">${content}</div>${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}${btn(typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(e.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가", "add", S.selected.includes(e.id) ? "ghost" : "")}`;
 }
 function explanationState(id) {
   return S.explanationStatus[id] || { loaded: false, text: "" };
@@ -782,6 +811,7 @@ function render() {
     loadVisitHistory();
   }
   if (S.page === "home" && S.user?.role === "participant" && S.groups.length) loadParticipantSessions();
+  if (S.page === "home" && S.user?.role === "participant") loadVisitNotices();
 }
 async function loadVisitHistory() {
   const target = $("#visit-history");
@@ -1056,6 +1086,7 @@ async function run(action, el) {
         await generateEasyExplanation();
         break;
       case "add":
+        if (typeof GWPlay !== "undefined" && GWPlay.returnToRound(S.current)) break;
         if (!S.selected.includes(S.current.id)) {
           if (S.selected.length >= 10) throw Error("후보는 최대 10개까지 선택할 수 있어요.");
           S.selected.push(S.current.id);
@@ -1311,6 +1342,11 @@ app.addEventListener("submit", async (e) => {
       S.workerText = verified.text;
       S.explanationStatus[eventId] = { loaded: true, text: verified.text.trim() };
       S.easyText = "";
+      if (typeof GWPlay !== "undefined" && GWPlay.browsingRound()) {
+        S.returnToChoose = false;
+        GWPlay.returnToRound();
+        return;
+      }
       if (S.returnToChoose) {
         S.returnToChoose = false;
         S.page = "choose";

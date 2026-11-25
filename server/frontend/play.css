@@ -473,6 +473,10 @@ button:disabled {
 }
 
 /* 설명 카드(뒤집히며 열림) */
+html:has(.pl-sheet-backdrop.is-center),
+body:has(.pl-sheet-backdrop.is-center) {
+  overflow: hidden;
+}
 .pl-sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -489,7 +493,9 @@ button:disabled {
 .pl-detail {
   width: var(--gw-content-width);
   max-height: 100%;
-  overflow: auto;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: manipulation;
   background: #fff;
   border-radius: 26px;
   padding: 20px 18px;
