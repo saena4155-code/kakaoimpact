@@ -9,3 +9,5 @@ server/data/*.bak
 server/reports/
 *.log
 __pycache__/
+server/data/exhibitions-export-*.sqlite3
+server/data/exhibitions-pull-*.sqlite3
