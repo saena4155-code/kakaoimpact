@@ -9,6 +9,7 @@ function number(name, fallback, min = 1, max = 100000) {
   return Math.floor(v);
 }
 const port = number("PORT", 3001, 1, 65535);
+const aiProvider = (process.env.AI_PROVIDER || "openai").trim().toLowerCase();
 const config = {
   root: ROOT,
   port,
@@ -19,13 +20,12 @@ const config = {
     .filter(Boolean),
   db: path.resolve(ROOT, process.env.MUSEUM_DB || "data/museum.sqlite3"),
   apiKey: (process.env.DATA_SERVICE_KEY || "").trim(),
-  aiKey: (process.env.GEMINI_API_KEY || "").trim(),
+  aiKey: ((aiProvider === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY) || "").trim(),
   naverId: (process.env.NAVER_CLIENT_ID || "").trim(),
   naverSecret: (process.env.NAVER_CLIENT_SECRET || "").trim(),
   accessibilityKey: (process.env.ACCESSIBILITY_SERVICE_KEY || "").trim(),
-  aiProvider: (process.env.AI_PROVIDER || "gemini").trim().toLowerCase(),
-  // AI_MODEL이 우선, GEMINI_MODEL은 예전 이름(호환용)
-  model: (process.env.AI_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim(),
+  aiProvider,
+  model: (process.env.AI_MODEL || (aiProvider === "gemini" ? process.env.GEMINI_MODEL || "gemini-3.5-flash-lite" : "gpt-5.6-luna")).trim(),
   pageSize: number("API_PAGE_SIZE", 100, 1, 1000),
   maxPages: number("MAX_SYNC_PAGES", 1000),
   attempts: number("MAX_ATTEMPTS", 5, 1, 20),

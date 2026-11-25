@@ -12,6 +12,36 @@ const { followsEasyDescriptionRules } = require("../easy-description");
 
 const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"];
 
+test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and search", async () => {
+  const { createAI } = require("../ai");
+  const { aiProvider, aiKey, model } = config;
+  const calls = [];
+  const official = "https://gallery.example/exhibitions/42";
+  try {
+    Object.assign(config, { aiProvider: "openai", aiKey: "mock-key", model: "gpt-5.6-luna" });
+    const ai = createAI({ usage() {} }, async (url, options) => {
+      assert.equal(url, "https://api.openai.com/v1/responses");
+      const body = JSON.parse(options.body);
+      calls.push(body);
+      const blocks = body.input[0].content;
+      const result = body.tools
+        ? { candidates: [{ url: official }, { url: "https://unverified.example/" }] }
+        : blocks.length > 1 ? { text: "포스터 글" } : { sentences: GOOD };
+      const output = [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(result) }] }];
+      if (body.tools) output.unshift({ type: "web_search_call", action: { sources: [{ url: official }] } });
+      return { raw: Buffer.from(JSON.stringify({ status: "completed", output })) };
+    });
+    assert.equal(await ai.easyDescription({ description: "바다를 그린 그림" }), GOOD.join("\n"));
+    assert.equal(await ai.transcribeExhibitionImage(Buffer.from("image"), "image/jpeg"), "포스터 글");
+    assert.deepEqual(await ai.discover({ name: "갤러리" }), [{ url: official }]);
+    assert(calls.every((request) => request.model === "gpt-5.6-luna" && request.max_output_tokens === 4000));
+    assert.equal(calls[1].input[0].content[1].type, "input_image");
+    assert.equal(calls[2].tools[0].type, "web_search");
+  } finally {
+    Object.assign(config, { aiProvider, aiKey, model });
+  }
+});
+
 test("쉬운 글 작성 가이드 검사: 3~5문장·45자·해요체·문장부호 없음", () => {
   assert.equal(followsEasyDescriptionRules(GOOD.join("\n")), true);
   assert.equal(followsEasyDescriptionRules(GOOD.slice(0, 2).join("\n")), false); // 2문장

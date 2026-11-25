@@ -177,7 +177,7 @@ function labeledIntroduction(text) {
 }
 
 async function extractImageIntroduction(db, pages, title) {
-  if (!config.aiKey || config.aiProvider !== "gemini") return null;
+  if (!config.aiKey) return null;
   const ai = createAI(createCore(db));
   const seen = new Set();
   for (const page of pages) {

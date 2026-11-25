@@ -17,10 +17,12 @@ function followsEasyDescriptionRules(text) {
 }
 
 function failureHint(reason) {
+  const provider = config.aiProvider === "openai" ? "OpenAI" : "Gemini";
   if (reason === "EASY_DESCRIPTION_FORMAT") return "생성된 글이 쉬운 글 작성 가이드(문장 수·길이·말투·문장부호)를 지키지 못했어요. 다시 시도하거나 직접 수정해 주세요.";
-  if (/404|NOT_FOUND|model/i.test(reason)) return "Gemini 모델 이름을 확인해 주세요.";
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "Gemini 사용량 제한을 확인해 주세요.";
-  if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return "Gemini API 키와 권한을 확인해 주세요.";
+  if (/max_output_tokens/i.test(reason)) return "출력 토큰 한도에 도달했어요.";
+  if (/404|NOT_FOUND|model/i.test(reason)) return `${provider} 모델 이름과 사용 권한을 확인해 주세요.`;
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return `${provider} 사용량 제한을 확인해 주세요.`;
+  if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return `${provider} API 키와 권한을 확인해 주세요.`;
   return "서버 터미널의 [EASY_AI] 오류와 네트워크를 확인해 주세요.";
 }
 
@@ -51,15 +53,15 @@ function createEasyDescription(core, events, mobile) {
     // 캐시 키: 가이드 버전 + 전시 + 원문. 모델을 바꿔도 같은 원문이면 다시 쓰고(Gemini 호출 절약),
     // 가이드가 바뀌면(EASY_GUIDE_VERSION) 새로 만든다.
     const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, eventId, facts]));
-    const cached = db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
+    const cached = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
     if (cached && followsEasyDescriptionRules(cached.text))
-      return [200, { text: cached.text, source: "gemini", cached: true }];
+      return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
     if (!config.aiKey)
       return [
         503,
         {
           configured: false,
-          error: "Gemini API 키가 설정되지 않았어요. server/.env의 GEMINI_API_KEY를 확인해 주세요.",
+          error: `AI API 키가 설정되지 않았어요. server/.env의 ${config.aiProvider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY"}를 확인해 주세요.`,
         },
       ];
     try {
@@ -78,7 +80,7 @@ function createEasyDescription(core, events, mobile) {
         inflight.set(key, job);
       }
       const text = await inflight.get(key);
-      return [200, { text, source: "gemini", cached: false, ...(verified?.source_url ? { verifiedSourceUrl: verified.source_url } : {}) }];
+      return [200, { text, source: config.aiProvider, cached: false, ...(verified?.source_url ? { verifiedSourceUrl: verified.source_url } : {}) }];
     } catch (err) {
       const reason = String(err.message || err);
       console.error("[EASY_AI]", reason.slice(0, 200));
