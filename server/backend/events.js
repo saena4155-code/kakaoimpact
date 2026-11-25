@@ -59,7 +59,7 @@ function createEvents(db, accessibility) {
       const e = publicEvent(row);
       const v = (k) => e.fields[k]?.value || "";
       const eventRegion = regionKey(v("region"));
-      if (!isSupportedExhibition(eventRegion, v("genre"))) continue;
+      if (!isSupportedExhibition(eventRegion, v("genre"), v("title"))) continue;
       e.fields.region = { ...e.fields.region, value: eventRegion };
       if (ids && !ids.has(e.id)) continue;
       if (keyword && !["title", "venue", "region", "address"].map(v).join(" ").toLowerCase().includes(keyword))

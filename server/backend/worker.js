@@ -168,7 +168,7 @@ function createWorker(core, api, ai, hooks = {}) {
         p.realm,
       );
       for (const r of items)
-        if (r.seq && r.title && regionKey(r.area) === p.region && isSupportedExhibition(r.area, r.realmName)) {
+        if (r.seq && r.title && regionKey(r.area) === p.region && isSupportedExhibition(r.area, r.realmName, r.title)) {
           const id = core.merge(r.seq, fields(r), {
             ...SOURCE,
             operation: "realm2",
@@ -190,7 +190,7 @@ function createWorker(core, api, ai, hooks = {}) {
       const row = event(p.event);
       if (!row) return; // 만료 정리로 삭제된 전시: 재시도할 이유가 없으므로 완료 처리
       const current = loads(row.fields, {});
-      if (!isSupportedExhibition(current.region?.value, current.genre?.value)) return;
+      if (!isSupportedExhibition(current.region?.value, current.genre?.value, current.title?.value)) return;
       const r = await api.detail(row.seq);
       core.merge(row.seq, fields(r), {
         ...SOURCE,

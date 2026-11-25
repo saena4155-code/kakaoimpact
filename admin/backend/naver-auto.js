@@ -391,7 +391,7 @@ function createRunner(db) {
     try {
       const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC").filter(({ fields }) => {
         const f = JSON.parse(fields || "{}");
-        return isSupportedExhibition(f.region?.value, f.genre?.value);
+        return isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value);
       });
       if (batch) progress.total = rows.length;
       const cultureClient = culture.createCultureAPI({ usage: () => {} });

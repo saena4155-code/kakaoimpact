@@ -168,7 +168,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const filtered = rows
       .flatMap((r) => {
         const f = loads(r.fields, {});
-        if (!isSupportedExhibition(f.region?.value, f.genre?.value)) return [];
+        if (!isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value)) return [];
         if (status && exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status) return [];
         return [{
           id: r.id,
