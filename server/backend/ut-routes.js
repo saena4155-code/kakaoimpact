@@ -215,6 +215,14 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     return { group: { id: group.id, name: group.name } };
   }
 
+  // 참여자: 그룹 해제. 이미 한 투표 응답은 그대로 남고, 그 그룹의 새 투표는 더 보이지 않는다.
+  function leaveGroup(user, groupId) {
+    if (user.role !== "participant") throw httpError(403, "참여자만 그룹을 해제할 수 있어요.");
+    const left = db.run("DELETE FROM ut_group_members WHERE group_id=? AND user_id=?", [groupId, user.id]);
+    if (!left.changes) throw httpError(404, "가입한 그룹이 아니에요.");
+    return { ok: true };
+  }
+
   // 지원자: 그룹 삭제. 모든 참여자의 그룹에서도 빠지고, 진행 중이던 그 그룹 투표는 끝낸다.
   // 그룹으로 했던 투표·응답·결과는 지우지 않는다.
   function deleteGroup(user, groupId) {
@@ -369,8 +377,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (action === "sessions" && req.method === "POST") return [201, await createSession(req, user)];
     if (action === "groups" && req.method === "GET") return [200, { items: listGroups(user) }];
     if (action === "groups" && req.method === "POST") return [201, await createGroup(req, user)];
-    if (/^groups\/[0-9a-f-]{36}\/leave$/.test(action) && req.method === "POST")
-      throw httpError(403, "그룹 소속은 지원자가 그룹을 삭제할 때 해제돼요.");
+    const leave = /^groups\/([0-9a-f-]{36})\/leave$/.exec(action);
+    if (leave && req.method === "POST") return [200, leaveGroup(user, leave[1])];
     const groupAction = /^groups\/([0-9a-f-]{36})$/.exec(action);
     if (groupAction && req.method === "DELETE") return [200, deleteGroup(user, groupAction[1])];
     if (action === "join" && req.method === "POST") return [200, await join(req, user)];

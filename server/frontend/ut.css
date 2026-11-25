@@ -1516,6 +1516,14 @@ a {
   letter-spacing: 2px;
   color: #376d40;
 }
+.gw-group-leave {
+  width: auto;
+  flex: none;
+  min-height: 40px;
+  padding: 8px 12px;
+  margin: 0;
+  font-size: 14px;
+}
 .gw-group-delete {
   color: #b3261e;
   margin-bottom: 0;

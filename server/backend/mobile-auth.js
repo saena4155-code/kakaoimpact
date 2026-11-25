@@ -45,7 +45,7 @@ function createMobileAuth(db, { authLimit }) {
         [provider, providerId],
       );
       if (linked) return linked;
-      if (role !== "worker") return null;
+      if (!ROLES.includes(role)) return null;
       const id = crypto.randomUUID();
       // The hyphen keeps generated usernames outside the local signup namespace.
       const username = provider + "-" + id;
@@ -68,7 +68,7 @@ function createMobileAuth(db, { authLimit }) {
       throw httpError(400, "아이디는 영문 소문자·숫자·밑줄 3~30자로 입력하세요.");
     validateSignupPassword(password, username);
     if (nickname.length < 2 || nickname.length > 24) throw httpError(400, "이름 또는 별명은 2~24자로 입력하세요.");
-    if (input.role != null && input.role !== "worker") throw httpError(403, "지원자만 회원가입할 수 있어요. 참여자는 초대 링크로 들어와 주세요.");
+    if (!ROLES.includes(input.role)) throw httpError(400, "이용 방법을 선택하세요.");
     const taken = () => db.get("SELECT id FROM mobile_users WHERE username=?", [username]);
     if (taken()) throw httpError(409, "이미 사용 중인 아이디입니다.");
     const id = crypto.randomUUID();
@@ -79,7 +79,7 @@ function createMobileAuth(db, { authLimit }) {
         username,
         nickname,
         hash,
-        "worker",
+        input.role,
         nowIso(),
       ]);
     } catch (e) {

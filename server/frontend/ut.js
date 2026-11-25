@@ -9,6 +9,7 @@ const S = {
   communityTab: "review",
   communityNotice: "",
   page: "login",
+  role: "participant",
   token: sessionStorage.getItem("gw_token") || "",
   user: null,
   events: [],
@@ -54,6 +55,8 @@ const inviteActions = (code) =>
   `<div class="code">${h(code)}</div><div class="invite-link">${h(inviteUrl(code))}</div><div class="invite-actions"><button class="btn" data-action="share-invite" data-code="${h(code)}">🔗 링크 공유하기</button><button class="btn outline" data-action="copy-invite" data-code="${h(code)}">링크 복사</button><button class="btn outline" data-action="copy-code" data-code="${h(code)}">참여 코드 복사</button></div>`;
 const invitePanel = (code) =>
   `<section class="panel center invite-panel"><h3>🎟️ 투표 초대가 준비됐어요!</h3><p class="sub">참여코드나 링크를 참여자에게 전달해 주세요.</p>${inviteActions(code)}<p class="sub">링크를 받은 참여자는 로그인 후 해당 투표로 이동해요.</p></section>`;
+const groupInvitePanel = (g) =>
+  `<section class="panel center invite-panel"><h3>🎟️ ‘${h(g.name)}’ 참여 코드가 준비됐어요!</h3><p class="sub">참여 코드나 링크를 참여자에게 전달해 주세요.</p>${inviteActions(g.code)}<p class="sub">참여자가 참여 코드를 입력하면 그룹에 들어와요. 그 뒤로 이 그룹에 보내는 전시 후보는 코드 없이 자동으로 보여요.</p></section>`;
 // 그룹으로 보낸 투표 안내(참여코드 대신)
 const groupSentPanel = (s) =>
   `<section class="panel center invite-panel"><h3>✅ ‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">그룹 참여자 ${Number(s.memberCount) || 0}명의 화면에 자동으로 보여요.<br>나중에 그룹에 들어온 참여자에게도 마감 전까지 보여요.</p></section>`;
@@ -227,7 +230,9 @@ function authView() {
       <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>
       <div class="gw-auth-actions">${btn("회원가입", "signup", "outline")}<details><summary>로그인 도움</summary><p class="sub">소셜 계정으로 가입했다면 아래에서 같은 계정을 선택해 주세요. 아이디와 비밀번호가 기억나지 않으면 함께 활동하는 지원자에게 도움을 요청해 주세요.</p></details></div>
       ${socialOptions()}</section>`;
-  return `<button class="back" data-action="page" data-value="login">← 로그인</button><div class="center">${title("지원자 회원가입")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" data-signup-password aria-describedby="signupPasswordRules" required></label><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><button class="btn">회원가입 완료 →</button></form>${socialOptions("worker")}</section>`;
+  if (S.page === "signup-role")
+    return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("고루다를 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
+  return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" data-signup-password aria-describedby="signupPasswordRules" required></label><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><button class="btn">회원가입 완료 →</button></form>${socialOptions(S.role)}</section>`;
 }
 function home() {
   if (S.user.role === "participant") return participantHome();
@@ -241,7 +246,7 @@ function participantHome() {
     return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}${inbox}</section>`;
   const joined = S.joinedGroup;
   S.joinedGroup = "";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b></div>`).join("")}</section>`;
+  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`;
 }
 async function loadParticipantSessions() {
   try {
@@ -262,44 +267,16 @@ async function loadParticipantSessions() {
     if (target) target.textContent = e.message;
   }
 }
-
-function refreshParticipantSessions() {
-  if (!document.hidden && S.page === "home" && S.user?.role === "participant" && S.groups.length) {
-    void loadParticipantSessions();
-  }
-}
-document.addEventListener("visibilitychange", refreshParticipantSessions);
-setInterval(refreshParticipantSessions, 30000);
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupsView() {
   if (S.user.role !== "worker") return home();
-  const guestInvite = (g) => {
-    const invite = S.groupInvite;
-    if (invite?.groupId !== g.id) return "";
-    return `<section class="panel"><h4>참여자 개인 링크</h4><p class="sub">한 사람씩 링크를 만들어요. 받은 사람은 가입 없이 들어올 수 있어요.</p>
-      <form id="group-guest-form"><label class="field">부를 이름<input name="alias" maxlength="24" required></label><button class="btn">링크 만들기</button></form>
-      ${(g.members || []).filter((m) => m.guestClientId).map((m) => `<div class="gw-p-session"><b>${h(m.nickname)}</b><button class="btn outline" data-action="group-guest-renew" data-id="${h(m.guestClientId)}">새 링크</button></div>`).join("")}
-      ${invite.link ? `<div class="invite-link">${h(invite.link.url)}</div><div class="invite-list-actions">
-        <button class="btn outline" data-action="group-guest-share">링크 공유</button>
-        <button class="btn outline" data-action="group-guest-copy">복사</button>
-        <a class="btn outline" href="${h(safeHttpUrl(invite.link.url))}">이 기기에서 열기</a></div>` : ""}</section>`;
-  };
   const list = S.groups
     .map(
       (g) =>
-        `<article class="panel gw-group-card"><div class="gw-code-line"><h3>👥 ${h(g.name)}</h3><span class="pill">참여자 ${g.memberCount}명</span></div>${g.members?.length ? `<p class="sub">${g.members.map((m) => h(m.nickname)).join(", ")}</p>` : '<p class="sub">아직 초대한 참여자가 없어요.</p>'}<button class="btn outline" data-action="group-guest-open" data-id="${h(g.id)}" aria-expanded="${S.groupInvite?.groupId === g.id}">🔗 초대 링크 공유</button>${guestInvite(g)}<button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">🗑️ 그룹 삭제</button></article>`,
+        `<article class="panel gw-group-card"><div class="gw-code-line"><h3>👥 ${h(g.name)}</h3><span class="pill">참여자 ${g.memberCount}명</span></div><p class="sub">참여 코드 <b class="gw-group-code">${h(g.code)}</b> · ${h(String(g.createdAt || "").slice(0, 10))} 만듦</p>${g.members?.length ? `<p class="sub">${g.members.map((m) => h(m.nickname)).join(", ")}</p>` : '<p class="sub">아직 들어온 참여자가 없어요.</p>'}<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(g.code)}">🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-code" data-code="${h(g.code)}">참여 코드 복사</button></div><button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">🗑️ 그룹 삭제</button></article>`,
     )
     .join("");
-  return `${title("그룹 관리 👥", "그룹을 만들고 참여자에게 개인 링크를 공유해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "그룹 만들기"}</button></form></section><h3>내 그룹</h3>${list || '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
-}
-
-async function issueGroupGuestLink(input) {
-  const invite = S.groupInvite;
-  const data = await post("/api/play/groups/" + encodeURIComponent(invite.groupId) + "/participants", input);
-  if (S.groupInvite !== invite) return;
-  invite.link = data.link;
-  await loadGroups();
-  if (S.page === "groups") render();
+  return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list || '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchView() {
   const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
@@ -706,8 +683,8 @@ function inviteReadyView() {
 }
 function sessionsView() {
   return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}
-   <details class="panel gw-visit-history" open><summary>내 방문 기록</summary><p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
-   <div id="visit-history"><p class="sub">방문 기록을 불러오는 중이에요.</p></div></details>
+   <section class="panel"><h3>내 방문 기록</h3><p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
+   <div id="visit-history"><p class="sub">방문 기록을 불러오는 중이에요.</p></div></section>
    <div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
 }
 function joinView() {
@@ -903,26 +880,6 @@ async function run(action, el) {
         await navigator.clipboard.writeText(inviteUrl(el.dataset.code));
         alert("초대 링크를 복사했어요.");
         break;
-      case "group-guest-open":
-        S.groupInvite = S.groupInvite?.groupId === id ? null : { groupId: id };
-        render();
-        break;
-      case "group-guest-renew":
-        await issueGroupGuestLink({ clientId: id });
-        break;
-      case "group-guest-share":
-      case "group-guest-copy": {
-        const url = S.groupInvite?.link?.url;
-        if (!url) break;
-        if (action === "group-guest-share" && navigator.share) {
-          try { await navigator.share({ title: "고루다 그룹 초대", url }); }
-          catch (error) { if (error.name !== "AbortError") throw error; }
-        } else {
-          await navigator.clipboard.writeText(url);
-          alert("개인 초대 링크를 복사했어요.");
-        }
-        break;
-      }
       case "share-invite": {
         const url = inviteUrl(el.dataset.code);
         if (navigator.share) {
@@ -973,14 +930,21 @@ async function run(action, el) {
         }
         break;
       case "signup":
+        S.page = "signup-role";
+        render();
+        break;
+      case "signup-form":
         S.page = "signup-form";
+        render();
+        break;
+      case "role":
+        S.role = v;
         render();
         break;
       case "logout":
         await api("/api/mobile/logout", { method: "POST" }).catch(() => {});
         S.token = "";
         S.user = null;
-        S.groupInvite = null;
         S.session = null;
         S.groups = [];
         S.groupsLoaded = false;
@@ -1151,6 +1115,14 @@ async function run(action, el) {
         S.page = "home";
         render();
         break;
+      case "leave-group": {
+        if (!confirm(`‘${v}’ 그룹을 해제할까요?
+이 그룹의 새 투표는 더 이상 보이지 않아요. 이미 고른 기록은 남아요.`)) break;
+        await post("/api/ut/groups/" + encodeURIComponent(id) + "/leave", {});
+        await loadGroups();
+        render();
+        break;
+      }
       case "delete-group": {
         if (!confirm(`‘${v}’ 그룹을 삭제할까요?
 그룹에 있던 참여자들에게서도 그룹이 사라지고, 진행 중인 이 그룹 투표는 끝나요.
@@ -1310,7 +1282,7 @@ app.addEventListener("submit", async (e) => {
       const mode = f.id === "login-form" ? "login" : "register";
       const res = await post("/api/mobile/" + mode, {
         ...d,
-        ...(mode === "register" ? { role: "worker" } : {}),
+        ...(mode === "register" ? { role: S.role } : {}),
       });
       S.token = res.token;
       S.user = res.user;
@@ -1349,19 +1321,12 @@ app.addEventListener("submit", async (e) => {
       await GWPlay.submit(f);
     } else if (f.id === "join-form") {
       await joinWithCode(String(d.code || "").trim().toUpperCase());
-    } else if (f.id === "group-guest-form") {
-      const button = f.querySelector("button");
-      if (button.disabled) return;
-      button.disabled = true;
-      try { await issueGroupGuestLink({ alias: d.alias }); }
-      finally { button.disabled = false; }
     } else if (f.id === "group-form") {
       if (S.user?.role !== "worker") throw Error("지원자만 그룹을 만들 수 있어요.");
       S.groupCreating = true;
       render();
       try {
         S.newGroup = await post("/api/ut/groups", { name: d.name });
-        S.groupInvite = { groupId: S.newGroup.id };
         await loadGroups();
       } finally {
         S.groupCreating = false;
@@ -1388,10 +1353,14 @@ async function joinPendingInvite() {
     const clean = new URL(location.href);
     for (const key of ["oauth", "oauth_error", "role"]) clean.searchParams.delete(key);
     history.replaceState(null, "", clean);
-    if (initialQuery.get("role") === "worker") S.page = "signup-form";
-    if (oauthError === "signup_required") {
+    const role = initialQuery.get("role");
+    if (role === "worker" || role === "participant") {
+      S.role = role;
       S.page = "signup-form";
-      S.error = "지원자는 같은 소셜 계정으로 회원가입할 수 있어요. 참여자는 지원자에게 받은 초대 링크로 들어와 주세요.";
+    }
+    if (oauthError === "signup_required") {
+      S.page = "signup-role";
+      S.error = "처음 이용한다면 역할을 고른 뒤 같은 소셜 계정으로 가입해 주세요.";
     } else if (oauthError) {
       S.error = oauthError === "unconfigured"
         ? "이 소셜 로그인은 아직 설정되지 않았어요."

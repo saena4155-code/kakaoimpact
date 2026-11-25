@@ -82,13 +82,10 @@ const enter = async (t, url) => {
   return c.split(";")[0];
 };
 
-async function existingParticipant(t, username, nickname = username) {
-  const response = await t.call("POST", "/api/mobile/register", {
-    body: { username, password: "River123!Stone", nickname, role: "worker" },
+async function registerParticipant(t, username, nickname = username) {
+  return t.call("POST", "/api/mobile/register", {
+    body: { username, password: "River123!Stone", nickname, role: "participant" },
   });
-  assert.equal(response.status, 201);
-  t.db.run("UPDATE mobile_users SET role='participant' WHERE username=?", [username]);
-  return response;
 }
 
 test("링크 진입 → 스티커 일괄 확정(전체 필수, 한 번만) → 홈", async () => {
@@ -362,11 +359,9 @@ test("만료·잘못된 링크, 참여자 계정 코드 입력도 같은 흐름"
     await enter(t, again.json.link.url);
 
     // 참여자 계정
-    const blocked = await t.call("POST", "/api/mobile/register", {
+    const p = await t.call("POST", "/api/mobile/register", {
       body: { username: "part1", password: "River123!Stone", nickname: "바다", role: "participant" },
     });
-    assert.equal(blocked.status, 403);
-    const p = await existingParticipant(t, "part1", "바다");
     const join = await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: session.code } });
     assert.equal(join.status, 200);
     assert.equal(join.json.events.length, 3); // 예전 응답 모양 유지
@@ -396,7 +391,9 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.equal(g.status, 201);
     assert.match(g.json.code, /^[A-F0-9]{6}$/);
 
-    const p = await existingParticipant(t, "part1", "바다");
+    const p = await t.call("POST", "/api/mobile/register", {
+      body: { username: "part1", password: "River123!Stone", nickname: "바다", role: "participant" },
+    });
     const pt = p.json.token;
     // 참여자는 그룹을 만들 수 없다
     assert.equal((await t.call("POST", "/api/ut/groups", { token: pt, body: { name: "x" } })).status, 403);
@@ -444,7 +441,7 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.equal((await t.call("POST", `/api/play/rounds/${r1}/confirm`, { cookie: guestCookie, body: { answers } })).status, 200);
 
     // 나중에 들어온 참여자는 진행 중인 그룹 투표에 바로 초대된다
-    const p2 = await existingParticipant(t, "part2", "하늘");
+    const p2 = await registerParticipant(t, "part2", "하늘");
     await t.call("POST", "/api/ut/join", { token: p2.json.token, body: { code: g.json.code } });
     assert.equal((await t.call("GET", "/api/play/me", { token: p2.json.token })).json.todo.length, 2);
 
@@ -489,7 +486,9 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
       await t.call("POST", "/api/worker/explanations/" + id, { token, body: { text: id + " 쉬운 설명" } });
     const g = (await t.call("POST", "/api/ut/groups", { token, body: { name: "햇살반" } })).json;
     const join = async (username) => {
-      const p = await existingParticipant(t, username);
+      const p = await t.call("POST", "/api/mobile/register", {
+        body: { username, password: "River123!Stone", nickname: username, role: "participant" },
+      });
       await t.call("POST", "/api/ut/join", { token: p.json.token, body: { code: g.code } });
       return p.json.token;
     };
@@ -509,16 +508,18 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
     await t.call("POST", `/api/ut/sessions/${s1.id}/close`, { token });
     assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 2);
 
-    // 2) 참여자가 그룹에서 직접 빠질 수 없다.
+    // 2) 참여자 그룹 해제: 기록은 남고, 그 그룹의 새 투표는 안 보이고 고를 수도 없다
     const s2 = (await open(t.ids.slice(2, 4))).json;
     const r2 = (await t.call("GET", "/api/play/me", { token: a })).json.todo[0].roundId;
     assert.equal((await t.call("POST", `/api/ut/groups/${g.id}/leave`, { token: token, body: {} })).status, 403);
-    assert.equal((await t.call("POST", `/api/ut/groups/${g.id}/leave`, { token: a, body: {} })).status, 403);
-    assert.equal((await t.call("GET", "/api/ut/groups", { token: a })).json.items.length, 1);
+    assert.equal((await t.call("POST", `/api/ut/groups/${g.id}/leave`, { token: a, body: {} })).status, 200);
+    assert.deepEqual((await t.call("GET", "/api/ut/groups", { token: a })).json.items, []);
     let me = (await t.call("GET", "/api/play/me", { token: a })).json;
-    assert.equal(me.todo[0].roundId, r2);
+    assert.equal(me.todo.length, 0);
     assert.equal(me.done[0].sessionId, s1.id);
-    assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 2);
+    const late = t.ids.slice(2, 4).map((eventId) => ({ eventId, value: "like" }));
+    assert.equal((await t.call("POST", `/api/play/rounds/${r2}/confirm`, { token: a, body: { answers: late } })).status, 403);
+    assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 1);
 
     // 3) 지원자 그룹 삭제: 모든 참여자에게서 사라지고, 진행 중 투표는 끝나고, 결과는 남는다
     assert.equal((await answer(b)).status, 200);

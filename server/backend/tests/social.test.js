@@ -158,10 +158,8 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     const me = await request("/api/mobile/me", { Authorization: "Bearer " + worker.token });
     assert.equal((await me.json()).user.role, "worker");
     global.fetch = fakeProvider({ id: 12345, properties: { nickname: "참여자" } });
-    const blocked = await authorize("kakao", "participant");
-    assert.match(blocked.headers.get("location"), /oauth_error=signup_required/);
-    const kakaoWorker = await exchange(await authorize("kakao", "worker"));
-    assert.equal(kakaoWorker.user.role, "worker");
+    const participant = await exchange(await authorize("kakao", "participant"));
+    assert.equal(participant.user.role, "participant");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
   } finally {
