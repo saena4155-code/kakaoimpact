@@ -1,4 +1,5 @@
 "use strict";
+const unavailableLinks = require("./unavailable-exhibition-links.json");
 
 function exhibitionUrl(value) {
   try {
@@ -34,4 +35,8 @@ function publicExhibitionDetailUrl(value) {
   return href;
 }
 
-module.exports = { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl };
+function unavailableExhibitionUrls(eventId) {
+  return Object.hasOwn(unavailableLinks, eventId) ? unavailableLinks[eventId] : [];
+}
+
+module.exports = { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls };

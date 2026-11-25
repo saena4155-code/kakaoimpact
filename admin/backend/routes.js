@@ -7,6 +7,7 @@ const { isSupportedExhibition } = require("../../server/backend/regions");
 const { mapAccessibility } = require("../../server/backend/accessibility-api");
 const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
 const { exhibitionSchedule } = require("../../server/backend/events");
+const { unavailableExhibitionUrls } = require("../../server/backend/exhibition-url");
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
 async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility, naverAuto) {
@@ -141,8 +142,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const input = await readJson(req, 128000, "원문이 너무 큽니다.");
     const original = String(input.original || "").trim(),
       source = String(input.url || "").trim();
-    if (original.length < 30 || original.length > 20000)
-      throw httpError(400, "공식 소개 원문은 30~20,000자로 입력해 주세요.");
+    if (original && (original.length < 30 || original.length > 20000))
+      throw httpError(400, "공식 소개 원문을 입력할 경우 30~20,000자로 입력해 주세요.");
     const network = require("../../server/backend/network");
     try {
       network.urlcheck(source);
@@ -193,7 +194,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const row = db.get("SELECT id,fields FROM events WHERE id=?", [id]);
     if (!row) throw httpError(404, "전시를 찾지 못했습니다.");
     const fields = loads(row.fields, {});
-    return send({ id: row.id, fields, accessibility: accessibility.forFields(fields, id) });
+    return send({ id: row.id, fields, unavailableUrls: unavailableExhibitionUrls(id), accessibility: accessibility.forFields(fields, id) });
   }
   if (action.startsWith("accessibility/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");

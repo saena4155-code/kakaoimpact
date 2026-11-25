@@ -442,14 +442,48 @@ $("nextBtn").onclick = () => {
 // 13. 전시정보 수정 화면 열기
 // ========================================
 
+let unavailableEventUrls = [];
+let eventSearchUrl = "";
+
+function navigationUrl(value) {
+  try {
+    const url = new URL(String(value || "").replace(/&(?:amp|#0*38|#x0*26);/giu, "&"));
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    return unavailableEventUrls.includes(url.href) ? eventSearchUrl : url.href;
+  } catch {
+    return "";
+  }
+}
+
+function addSearchFallback(input) {
+  const link = document.createElement("a");
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "네이버에서 검색 ↗";
+  const update = () => {
+    link.hidden = !eventSearchUrl || navigationUrl(input.value) !== eventSearchUrl;
+    if (!link.hidden) link.href = eventSearchUrl;
+  };
+  input.addEventListener("input", update);
+  input.parentElement.append(link);
+  update();
+  return update;
+}
+
+const updateOfficialSearchFallback = addSearchFallback($("officialUrl"));
+
 async function openEvent(id) {
   try {
     const data = await api("event/" + encodeURIComponent(id));
 
     current = id;
+    unavailableEventUrls = data.unavailableUrls || [];
+    const query = [data.fields.title?.value, data.fields.venue?.value].filter(Boolean).join(" ");
+    eventSearchUrl = query ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(query) : "";
     $("naverCandidates").replaceChildren();
     $("officialUrl").defaultValue = data.fields.eventUrl?.value || data.fields.url?.value || "";
     $("officialUrl").value = $("officialUrl").defaultValue;
+    updateOfficialSearchFallback();
     $("officialText").defaultValue = data.fields.description?.value || "";
     $("officialText").value = $("officialText").defaultValue;
     renderAccessibilityEditor(data.accessibility);
@@ -508,6 +542,7 @@ function renderEventFields(newValues = {}) {
       input.defaultValue = value;
       input.value = value;
       label.append(input);
+      if (key === "placeUrl" || key === "eventUrl" || key === "url") addSearchFallback(input);
       grid.append(label);
     }
     if (keys.includes("title")) grid.append(officialSourceEditor);
@@ -721,6 +756,7 @@ async function loadNaverStatus(id) {
         input.defaultValue = value || "";
         input.value = input.defaultValue;
       }
+      updateOfficialSearchFallback();
       if (!detail.approved) $("naverStatus").textContent += " · 추출한 원문 승인 대기";
     }
   } catch (e) {
@@ -741,10 +777,11 @@ function showCandidates(candidates) {
     const item = document.createElement("div");
     item.className = "source-candidate";
     const a = document.createElement("a");
-    a.href = candidate.url;
+    const href = navigationUrl(candidate.url);
+    if (href) a.href = href;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    a.textContent = candidate.title || candidate.url;
+    a.textContent = href && href === eventSearchUrl ? "네이버에서 검색 ↗" : candidate.title || candidate.url;
     const p = document.createElement("p");
     p.textContent = candidate.snippet || "";
     const b = document.createElement("button");
@@ -753,6 +790,7 @@ function showCandidates(candidates) {
     b.textContent = "출처 URL 선택";
     b.onclick = () => {
       $("officialUrl").value = candidate.url;
+      updateOfficialSearchFallback();
       $("officialUrl").focus();
     };
     item.append(a, p, b);
@@ -802,8 +840,8 @@ $("officialApproveBtn").onclick = async () => {
   const id = current;
   const url = $("officialUrl").value.trim();
   const original = $("officialText").value.trim();
-  if (!url || !original) return notice("공식 출처 URL과 전시 소개 원문을 입력해 주세요.", true);
-  if (!confirm("전시 제목과 공식 출처가 일치하는지 확인하셨나요? 원문을 승인·저장할까요?")) return;
+  if (!url) return notice("공식 출처 URL을 입력해 주세요.", true);
+  if (!confirm(original ? "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 원문을 승인·저장할까요?" : "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 소개 원문을 비워 두고 출처를 저장할까요?")) return;
   $("officialApproveBtn").disabled = true;
   try {
     await api("naver/approve/" + encodeURIComponent(id), {
@@ -816,7 +854,7 @@ $("officialApproveBtn").onclick = async () => {
       if (input.value.trim() === value) input.value = value;
       input.defaultValue = value;
     }
-    notice("공식 원문을 승인·저장했습니다.");
+    notice(original ? "공식 원문을 승인·저장했습니다." : "공식 출처를 저장했습니다.");
     await loadNaverStatus(id);
   } catch (e) {
     if (current === id) notice(e.message, true);

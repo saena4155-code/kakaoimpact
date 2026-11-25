@@ -6,7 +6,7 @@ const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regio
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
-const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl } = require("./exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
@@ -105,10 +105,19 @@ function createEvents(db, accessibility) {
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
     const institutionalDetail = db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='official_detail'", [id])?.source_url;
     const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
-    out.officialEventUrl = publicExhibitionDetailUrl(manualUrl) || publicExhibitionDetailUrl(institutionalDetail) ||
+    const detailUrl = publicExhibitionDetailUrl(manualUrl) || publicExhibitionDetailUrl(institutionalDetail) ||
       publicExhibitionDetailUrl(approvedUrl) || publicExhibitionDetailUrl(out.fields.eventUrl?.value);
-    if (out.institution) out.publicInstitutionUrl = publicExhibitionUrl(out.institution.official_url);
-    if (out.fields.placeUrl) out.publicPlaceUrl = publicExhibitionUrl(out.fields.placeUrl.value);
+    // The audited URL is suppressed only while it is still the selected link for this exhibition.
+    const unavailable = unavailableExhibitionUrls(id);
+    out.officialEventUrl = unavailable.includes(detailUrl) ? "" : detailUrl;
+    if (out.institution) {
+      const url = publicExhibitionUrl(out.institution.official_url);
+      out.publicInstitutionUrl = unavailable.includes(url) ? "" : url;
+    }
+    if (out.fields.placeUrl) {
+      const url = publicExhibitionUrl(out.fields.placeUrl.value);
+      out.publicPlaceUrl = unavailable.includes(url) ? "" : url;
+    }
     if (out.fields.description)
       out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
     out.descriptionText = cleanExhibitionDescription(out.verifiedSource?.original) || out.fields.description?.value || "";
