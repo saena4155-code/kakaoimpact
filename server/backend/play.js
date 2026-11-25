@@ -291,8 +291,10 @@ function createPlay(db, { events, cards, mobile }) {
       : [];
     const messages = [], memories = [];
     for (const id of ids) {
-      for (const row of db.all("SELECT * FROM play_coordination_messages WHERE client_id=? ORDER BY id DESC LIMIT 30", [id])) {
-        messages.push({ id: row.id, text: row.message, createdAt: row.created_at, event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null });
+      for (const row of db.all(`SELECT m.*,r.read_at,r.reply FROM play_coordination_messages m
+        LEFT JOIN play_coordination_receipts r ON r.message_id=m.id WHERE m.client_id=? ORDER BY m.id DESC LIMIT 30`, [id])) {
+        messages.push({ id: row.id, text: row.message, createdAt: row.created_at, readAt: row.read_at, reply: row.reply,
+          event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null });
       }
       for (const row of db.all("SELECT session_id,event_id,mood,created_at FROM play_visit_reviews WHERE client_id=? ORDER BY created_at DESC LIMIT 30", [id])) {
         memories.push({ sessionId: row.session_id, event: cards.thumb(row.session_id, row.event_id), mood: row.mood, createdAt: row.created_at });
@@ -300,7 +302,25 @@ function createPlay(db, { events, cards, mobile }) {
     }
     messages.sort((a, b) => b.id - a.id);
     memories.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { alias: v.alias, mode: v.kind, groups, todo, done, visits, messages, memories };
+    return { alias: v.alias, mode: v.kind, groups, todo, done, visits, messages: messages.slice(0, 30), memories };
+  }
+
+  function updateMessages(viewer, ids, reply = null) {
+    if (!Array.isArray(ids) || ids.length > 30 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0))
+      throw httpError(400, "메시지를 확인해 주세요.");
+    const clients = new Set(viewer.clients.map((client) => client.id));
+    const at = nowIso();
+    db.tx(() => {
+      for (const id of new Set(ids)) {
+        const row = db.get("SELECT client_id FROM play_coordination_messages WHERE id=?", [id]);
+        if (!row || !clients.has(row.client_id)) throw httpError(404, "메시지를 찾을 수 없어요.");
+        const changed = db.run(`INSERT INTO play_coordination_receipts(message_id,read_at,reply,replied_at) VALUES(?,?,?,?)
+          ON CONFLICT(message_id) DO UPDATE SET reply=excluded.reply,replied_at=excluded.replied_at
+          WHERE play_coordination_receipts.reply IS NULL AND excluded.reply IS NOT NULL`, [id, at, reply, reply ? at : null]);
+        if (reply && !changed.changes) throw httpError(409, "이미 답장을 보냈어요.");
+      }
+    });
+    return { readAt: at, reply };
   }
 
   function saveVisitReview(viewer, sessionId, input) {
@@ -400,6 +420,9 @@ function createPlay(db, { events, cards, mobile }) {
       decision: decision || null,
       visitPrep: decision?.decision === "visit" && prep.eventId === decision.event_id ? prep : {},
       decisions: db.all("SELECT * FROM play_decisions WHERE session_id=? ORDER BY id DESC LIMIT 20", [s.id]),
+      messageReplies: db.all(`SELECT c.alias,m.event_id,m.message,r.reply,r.replied_at
+        FROM play_coordination_messages m JOIN play_coordination_receipts r ON r.message_id=m.id
+        JOIN clients c ON c.id=m.client_id WHERE m.session_id=? AND r.reply IS NOT NULL ORDER BY r.replied_at DESC LIMIT 30`, [s.id]),
     };
   }
 
@@ -510,6 +533,15 @@ function createPlay(db, { events, cards, mobile }) {
 
     // 당사자 쪽
     if (parts[0] === "me" && method === "GET") return (send(home(requireViewer(req))), true);
+    if (parts[0] === "messages" && method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const v = requireViewer(req);
+      const input = await body();
+      if (parts.length === 2 && parts[1] === "read") return (send(updateMessages(v, input.ids)), true);
+      if (parts.length === 3 && parts[2] === "reply" && ["like", "dislike", "think"].includes(input.reply))
+        return (send(updateMessages(v, [Number(parts[1])], input.reply)), true);
+      throw httpError(400, "답장을 선택해 주세요.");
+    }
     if (parts[0] === "reviews" && parts.length === 2 && method === "GET")
       return (send(visitPhotos(requireViewer(req), parts[1], u.searchParams.get("event"))), true);
     if (parts[0] === "reviews" && parts.length === 2 && method === "POST") {

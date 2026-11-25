@@ -6,7 +6,7 @@ const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regio
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
-const { exhibitionUrl, publicExhibitionUrl } = require("./exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
@@ -103,7 +103,10 @@ function createEvents(db, accessibility) {
     ) || null;
     if (out.verifiedSource) out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
-    out.officialEventUrl = publicExhibitionUrl(approvedUrl) || publicExhibitionUrl(out.fields.eventUrl?.value);
+    const institutionalDetail = db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='official_detail'", [id])?.source_url;
+    const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
+    out.officialEventUrl = publicExhibitionDetailUrl(manualUrl) || publicExhibitionDetailUrl(institutionalDetail) ||
+      publicExhibitionDetailUrl(approvedUrl) || publicExhibitionDetailUrl(out.fields.eventUrl?.value);
     if (out.institution) out.publicInstitutionUrl = publicExhibitionUrl(out.institution.official_url);
     if (out.fields.placeUrl) out.publicPlaceUrl = publicExhibitionUrl(out.fields.placeUrl.value);
     if (out.fields.description)

@@ -90,3 +90,28 @@ test("기존 전시 다시 확인에서 관리자 편집과 승인 기록을 제
   assert.equal(db.get("SELECT original FROM gw_verified_sources WHERE event_id='approved'").original, "보존할 원문");
   assert.equal(db.get("SELECT verification FROM gw_verified_sources WHERE event_id='untouched'").verification, "auto_matched_official_url");
 });
+
+test("등록된 박물관 전시 목록에서 제목과 기간이 맞는 상세 링크를 저장한다", async (t) => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const title = "천년의 봉인을 열다";
+  const detail = "https://www.museum.go.kr/MUSEUM/contents/M0202010000.do?exhiSpThemId=3832496&schM=view";
+  const fields = Object.fromEntries(Object.entries({
+    title, venue: "국립중앙박물관", region: "서울", start: "2026-10-23", end: "2027-01-24",
+  }).map(([key, value]) => [key, { value }]));
+  db.run("INSERT INTO events(id,seq,fields) VALUES('museum','museum',?)", [JSON.stringify(fields)]);
+  let period = "2026-10-23~2027-01-23";
+  t.mock.method(network, "document", async (url) => ({
+    url,
+    text: url === detail ? `전시기간 ${period}` : "현재 전시",
+    exhibitionNames: url === detail ? [title] : [],
+    labeledLinks: url === detail ? [] : [{ url: detail, label: title }],
+  }));
+  const check = () => enrich(db, "museum", fields, [], { protectEdits: true, registeredOnly: true });
+  assert.equal(await check(), "needs_review");
+  assert.equal(db.get("SELECT source_url FROM gw_source_facts WHERE event_id='museum'"), undefined);
+  period = "2026-10-23~2027-01-24";
+  assert.equal(await check(), "official_detail_matched");
+  const view = createEvents(db, { forFields: () => ({}) });
+  assert.equal(view.detail("museum").officialEventUrl, detail);
+});

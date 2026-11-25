@@ -8,6 +8,7 @@ const { createCore, validDate } = require("../../server/backend/core");
 const { createAI } = require("../../server/backend/ai");
 const { cleanExhibitionDescription } = require("../../server/backend/exhibition-description");
 const { exhibitionUrl } = require("../../server/backend/exhibition-url");
+const { museumWebsites } = require("./museum-websites");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
   String(s || "")
@@ -154,7 +155,7 @@ function extractIntroduction(text, title) {
   const names = [name, quotedName].filter(Boolean).map((value) =>
     value.split(/\s+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"),
   );
-  const generic = String.raw`이번\s*전시(?=는|에서는|를|에는|에서|의|가|로|와|도|[\s,.:：]|$)`;
+  const generic = String.raw`(?:이번\s*전시|이\s+전시|본\s+전시)(?=는|에서는|를|에는|에서|의|가|로|와|도|[\s,.:：]|$)`;
   const named = names.length
     ? String.raw`|[《〈「『“‘"']?(?:${names.join("|")})[》〉」』”’"']?\s*(?:은|는)(?=\s|[,.:：]|$)`
     : "";
@@ -206,8 +207,6 @@ function extractFacts(text, f) {
     if (!known(f, "start")) facts.start = period.start;
     if (!known(f, "end")) facts.end = period.end;
   }
-  const description = labeledIntroduction(text);
-  if (description.length >= 40 && !known(f, "description")) facts.description = description;
   // Only clearly labeled facts from the verified event page, never search snippets.
   const rules = {
     price: /(?:관람료|입장료|티켓\s*가격|이용\s*요금|요금|가격)\s*[:：]?\s*(무료(?=\s|$|[.,。]|관람|입장)|(?:[\d,]+\s*원)(?:\s*[~～–-]\s*[\d,]+\s*원)?)/i,
@@ -248,7 +247,7 @@ function saveFacts(db, id, f, facts) {
   if (changed) db.run("UPDATE events SET fields=? WHERE id=?", [JSON.stringify(f), id]);
   return changed;
 }
-async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
+async function enrich(db, id, f, candidates, { protectEdits = false, registeredOnly = false } = {}) {
   if (protectEdits && manuallyEdited(db, id)) return "manual_skip";
   const title = val(f, "title"),
     venue = val(f, "venue");
@@ -258,7 +257,8 @@ async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
     "SELECT i.official_url FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.status='approved'",
     [id],
   );
-  const official = [val(f, "eventUrl") || val(f, "url"), val(f, "placeUrl"), institution?.official_url].filter(Boolean);
+  const registry = new Set(museumWebsites(f));
+  const official = registeredOnly ? [...registry] : [val(f, "eventUrl") || val(f, "url"), val(f, "placeUrl"), institution?.official_url].filter(Boolean);
   const approvedHosts = new Set(official.flatMap((url) => {
     try { return [new URL(network.urlcheck(url)).hostname.replace(/^www\./i, "")]; } catch { return []; }
   }));
@@ -279,31 +279,44 @@ async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
       return null;
     }
   }
-  const pages = (await Promise.all([...official.map((url) => ({ url })), ...candidates.slice(0, naver.candidateLimit)].map(read))).filter(Boolean);
+  const pages = (await Promise.all([...official.map((url) => ({ url, registry: registeredOnly, listing: registeredOnly })), ...candidates.slice(0, naver.candidateLimit)].map(read))).filter(Boolean);
+  if (registeredOnly) {
+    const listings = pages.flatMap((page) => (page.labeledLinks || []).filter((link) =>
+      !unique.has(link.url) && new URL(link.url).hostname === new URL(page.url).hostname &&
+      /^(?:현재|예정|지난|과거|기획|특별)?\s*전시(?:\s*(?:안내|목록))?$/u.test(link.label),
+    ));
+    const children = await Promise.all([...new Map(listings.map(({ url }) => [url, { url, registry: true, listing: true }])).values()].slice(0, 3).map(read));
+    pages.push(...children.filter(Boolean));
+  }
   const detailLinks = new Map();
   for (const page of pages) {
     const host = new URL(page.url).hostname.replace(/^www\./i, "");
     for (const link of page.labeledLinks || []) {
-      if (!namesExhibition(link.label) || unique.has(link.url) || new URL(link.url).hostname.replace(/^www\./i, "") !== host) continue;
-      detailLinks.set(link.url, { url: link.url, title: link.label });
+      const url = new URL(link.url);
+      if (!namesExhibition(link.label) || unique.has(link.url) || url.hostname.replace(/^www\./i, "") !== host) continue;
+      const museumId = host === "museum.go.kr" && url.searchParams.get("exhiSpThemId");
+      const key = museumId ? `${host}/exhibition/${museumId}` : link.url;
+      if (!detailLinks.has(key)) detailLinks.set(key, { url: link.url, title: link.label, registry: page.candidate.registry });
     }
   }
   const details = await Promise.all([...detailLinks.values()].slice(0, 3).map(read));
-  const matched = [...pages, ...details.filter(Boolean)].filter((page) =>
-    (page.headings || []).some(isHeading) && matching(f, page.text, page.candidate),
-  );
+  const matched = [...pages, ...details.filter(Boolean)].filter((page) => {
+    if (page.candidate.listing || ![...(page.headings || []), ...(page.exhibitionNames || [])].some(isHeading)) return false;
+    if (!page.candidate.registry) return matching(f, page.text, page.candidate);
+    const period = extractPeriod(page.text);
+    return period && period.start === val(f, "start") && period.end === val(f, "end");
+  });
   const orderedPages = [...matched].sort((a, b) => Number(b.official) - Number(a.official));
   let introduction = null;
   for (const page of orderedPages) {
     const blocks = (page.paragraphs || []).join("\n");
-    const original = labeledIntroduction(blocks) || extractIntroduction(blocks, title) ||
-      labeledIntroduction(page.text) || extractIntroduction(page.text, title);
+    const original = cleanExhibitionDescription(page.exhibitionSummary) || labeledIntroduction(blocks) || extractIntroduction(blocks, title);
     if (original.length >= 30) {
       introduction = { original, url: page.url, official: page.official };
       break;
     }
   }
-  if (!introduction && !approved(db, id) && !known(f, "description") &&
+  if (!registeredOnly && !introduction && !approved(db, id) && !known(f, "description") &&
       !db.get("SELECT 1 FROM gw_source_facts WHERE event_id=? AND field='intro_draft'", [id])) {
     const poster = val(f, "image") || val(f, "poster") || val(f, "thumbnail");
     const imagePages = poster ? [...orderedPages, { url: poster, images: [poster] }] : orderedPages;
@@ -329,6 +342,14 @@ async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
       delete facts.end;
     }
     const existing = approved(db, id);
+    if (registeredOnly && existing?.verification !== "human_verified") {
+      const uniqueDetails = [...new Set(matched.map((page) => page.url))];
+      if (uniqueDetails.length !== 1) return "needs_review";
+      db.run(
+        "INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'official_detail',?,?,?) ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at",
+        [id, uniqueDetails[0], uniqueDetails[0], new Date().toISOString()],
+      );
+    }
     if (!existing && introduction) {
       db.run(
         "INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'intro_draft',?,?,?) ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at",
@@ -345,7 +366,7 @@ async function enrich(db, id, f, candidates, { protectEdits = false } = {}) {
       naver.fingerprint(latest), id, naver.fingerprint(f),
     ]);
     Object.assign(f, latest);
-    return approved(db, id)?.verification || "candidate_matched";
+    return approved(db, id)?.verification || (registeredOnly ? "official_detail_matched" : "candidate_matched");
   });
 }
 function createRunner(db) {
@@ -354,7 +375,7 @@ function createRunner(db) {
   const state = { running: false, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
   const recheck = { running: false, total: 0, skipped: 0, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
   async function run(batch = false) {
-    if (running || stop || (!batch && (!config.naverId || !config.naverSecret) && !config.apiKey)) return;
+    if (running || stop) return;
     running = true;
     const progress = batch ? recheck : state;
     Object.assign(progress, { running: true, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: new Date().toISOString(), lastError: null });
@@ -373,6 +394,7 @@ function createRunner(db) {
           continue;
         }
         const f = JSON.parse(row.fields || "{}");
+        const registered = museumWebsites(f).length > 0;
         if (
           !batch && config.apiKey &&
           /^culture:\d+$/.test(row.id) &&
@@ -391,14 +413,28 @@ function createRunner(db) {
         }
         const trusted = trustedCulture(f);
         if (!batch && trusted && !approved(db, row.id)) storeSource(db, row.id, trusted);
-        if (!batch && approved(db, row.id) && ["price", "start", "end", "description"].every((key) => known(f, key))) continue;
-        if (!batch && (!config.naverId || !config.naverSecret)) continue;
+        if (!batch && !registered && approved(db, row.id) && ["price", "start", "end", "description"].every((key) => known(f, key))) continue;
+        if (!batch && !registered && (!config.naverId || !config.naverSecret)) continue;
         const previousSearch = db.get("SELECT fingerprint,status,candidates FROM gw_naver_search WHERE event_id=?", [
           row.id,
         ]);
         let result = "needs_review",
           error = "";
         try {
+          if (registered) {
+            const direct = await enrich(db, row.id, f, [], { protectEdits: true, registeredOnly: true });
+            if (["official_api", "auto_matched_official_url", "official_detail_matched"].includes(direct)) {
+              progress.processed++;
+              progress.found++;
+              db.run("INSERT OR REPLACE INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?,'')",
+                [row.id, naver.fingerprint(f), new Date().toISOString(), direct]);
+              continue;
+            }
+            if (direct === "manual_skip" && batch) {
+              progress.skipped++;
+              continue;
+            }
+          }
           let candidates = [];
           if (previousSearch?.fingerprint === fp && ["ok", "empty"].includes(previousSearch.status)) {
             if (previousSearch.status === "ok") candidates = JSON.parse(previousSearch.candidates || "[]");

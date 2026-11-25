@@ -90,22 +90,13 @@ function eventLinks(e) {
   const eventUrl = safeHttpUrl(e.officialEventUrl);
   const official = e.institution?.status === "approved" ? safeHttpUrl(e.publicInstitutionUrl) : "";
   const placeUrl = safeHttpUrl(e.publicPlaceUrl);
+  const exhibitionQuery = [val(e, "title"), venue].filter(Boolean).join(" ");
+  const searchUrl = exhibitionQuery ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(exhibitionQuery) : "";
+  const guideUrl = eventUrl || searchUrl || official || placeUrl;
   const links = [];
-  if (eventUrl)
+  if (guideUrl)
     links.push(
-      `<a class="event-link" href="${h(eventUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 공식 안내 ↗</a>`,
-    );
-  if (official && official !== eventUrl)
-    links.push(
-      `<a class="event-link" href="${h(official)}" target="_blank" rel="noopener noreferrer">🏛️ 기관 공식 홈페이지 ↗</a>`,
-    );
-  if (!official && !eventUrl && placeUrl)
-    links.push(
-      `<a class="event-link" href="${h(placeUrl)}" target="_blank" rel="noopener noreferrer">🔗 장소 안내 ↗</a>`,
-    );
-  if (!eventUrl && (val(e, "title") || venue))
-    links.push(
-      `<a class="event-link" href="https://search.naver.com/search.naver?query=${encodeURIComponent([val(e, "title"), venue].filter(Boolean).join(" "))}" target="_blank" rel="noopener noreferrer">🔎 전시 공식 안내 검색 ↗</a>`,
+      `<a class="event-link" href="${h(guideUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 안내 보기 ↗</a>`,
     );
   if (query)
     links.push(
@@ -250,11 +241,12 @@ function home() {
 // 참여자 홈: 그룹이 없으면 가운데에 그룹 가입 버튼만 크게 보여 준다.
 function participantHome() {
   if (!S.groupsLoaded) return '<p class="sub center">불러오는 중이에요…</p>';
+  const inbox = '<button class="btn outline" data-action="go-play" data-value="messages">🔔 받은 메시지</button>';
   if (!S.groups.length)
-    return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}</section><div class="gw-home-logout"><button class="btn ghost" data-action="logout">로그아웃</button></div>`;
+    return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}${inbox}</section><div class="gw-home-logout"><button class="btn ghost" data-action="logout">로그아웃</button></div>`;
   const joined = S.joinedGroup;
   S.joinedGroup = "";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`;
+  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`;
 }
 async function loadParticipantSessions() {
   try {
@@ -485,7 +477,7 @@ function accessCommunityView() {
     </form></details>` : "";
   const posts = S.community?.posts.filter((post) => post.kind === S.communityTab) || [];
   const list = posts.map((post) => `<article class="gw-access-post">
-    ${isReview ? `<p class="sub">${post.own ? "내 후기" : "지원자"} · ${h(post.visited_on)} 방문</p>` : '<p class="sub">지원자 질문</p>'}
+    ${isReview ? `<p class="sub">${post.own ? "내 후기" : "지원자"} · ${h(post.visited_on)} 방문</p>` : `<p class="sub">${post.own ? "내 질문" : "지원자 질문"}</p>`}
     <p class="gw-access-body">${h(post.body)}</p>
     ${isReview && post.photo_count ? `<details data-view-review="${post.id}"><summary>사진 ${post.photo_count}장 보기</summary><div class="gw-review-photos"></div></details>` : ""}
     ${isReview && worker && post.own ? `<div class="gw-review-actions">
@@ -496,6 +488,15 @@ function accessCommunityView() {
         </form>
       </details>
       <button type="button" class="btn outline" data-action="delete-access-review" data-id="${post.id}">삭제</button>
+    </div>` : ""}
+    ${!isReview && worker && post.own ? `<div class="gw-review-actions">
+      <details class="gw-access-compose"><summary>수정</summary>
+        <form data-access-post="question" data-question-id="${post.id}">
+          <label class="field">내 질문<textarea name="body" maxlength="500" rows="3" required>${h(post.body)}</textarea></label>
+          <button class="btn" type="submit">질문 수정 저장</button>
+        </form>
+      </details>
+      <button type="button" class="btn outline" data-action="delete-access-question" data-id="${post.id}">삭제</button>
     </div>` : ""}
     ${post.answers.map((answer) => `<div class="gw-access-answer"><p class="sub">지원자 답변 · ${h(answer.visited_on)} 방문</p><p class="gw-access-body">${h(answer.body)}</p></div>`).join("")}
     ${!isReview && !post.answers.length ? '<p class="sub">아직 답변이 없어요.</p>' : ""}
@@ -991,13 +992,15 @@ async function run(action, el) {
         S.communityTab = v;
         render();
         break;
-      case "delete-access-review": {
+      case "delete-access-review":
+      case "delete-access-question": {
         const eventId = S.current?.id;
-        if (!eventId || !confirm("내 후기를 삭제할까요?")) break;
-        const data = await api(communityPath(eventId) + "/review/" + encodeURIComponent(id), { method: "DELETE" });
+        const question = action === "delete-access-question";
+        if (!eventId || !confirm(question ? "내 질문을 삭제할까요? 달린 답변도 함께 삭제돼요." : "내 후기를 삭제할까요?")) break;
+        const data = await api(communityPath(eventId) + (question ? "/question/" : "/review/") + encodeURIComponent(id), { method: "DELETE" });
         if (S.current?.id !== eventId || S.page !== "detail" || S.tab !== "access") break;
         S.community = data;
-        S.communityNotice = "후기를 삭제했어요.";
+        S.communityNotice = question ? "질문을 삭제했어요." : "후기를 삭제했어요.";
         render();
         break;
       }
@@ -1132,7 +1135,7 @@ async function run(action, el) {
         $("#join-form input[name=code]")?.focus();
         break;
       case "go-play":
-        location.href = "/play";
+        location.href = v === "messages" ? "/play#messages" : "/play";
         break;
       default:
         // [B] 참여자 링크·방문 결정 패널(ut-play.js)
@@ -1255,17 +1258,18 @@ app.addEventListener("submit", async (e) => {
       const action = f.dataset.accessPost;
       const submit = f.querySelector('button[type="submit"]');
       const reviewId = f.dataset.reviewId;
+      const postId = reviewId || f.dataset.questionId;
       if (submit.disabled || (reviewId && !reviewPhotoDrafts.has(f))) return;
       submit.disabled = true;
       try {
         if (action === "review") {
           d.photos = reviewPhotoDrafts.get(f) || [];
         }
-        const path = communityPath(id) + "/" + action + (reviewId ? "/" + encodeURIComponent(reviewId) : "");
-        const result = reviewId ? await api(path, { method: "PUT", body: JSON.stringify(d) }) : await post(path, d);
+        const path = communityPath(id) + "/" + action + (postId ? "/" + encodeURIComponent(postId) : "");
+        const result = postId ? await api(path, { method: "PUT", body: JSON.stringify(d) }) : await post(path, d);
         if (S.current?.id !== id || S.page !== "detail" || S.tab !== "access") return;
         S.community = result;
-        S.communityNotice = action === "request" ? "운영자에게 수정 요청을 보냈어요." : "등록했어요.";
+        S.communityNotice = action === "request" ? "운영자에게 수정 요청을 보냈어요." : postId ? "수정했어요." : "등록했어요.";
         render();
       } finally {
         submit.disabled = false;

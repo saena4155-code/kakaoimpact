@@ -162,6 +162,7 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
+  const messageCount = P.home?.messages?.filter((message) => !message.readAt).length || 0;
   // 참여자 계정으로 들어왔으면 고루다 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
   const back =
     P.home?.mode === "account"
@@ -171,7 +172,7 @@ function headerView() {
     ${back}
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
     <div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
-    <button class="pl-icon-btn" data-act="settings" aria-label="${h(COPY.settingsTitle)}">🔔</button>
+    <button class="pl-icon-btn pl-inbox-trigger" data-act="settings" aria-label="${h(COPY.settingsTitle)}${messageCount ? ` ${messageCount}건` : ""}">🔔${messageCount ? `<span class="pl-inbox-count" aria-hidden="true">${messageCount}</span>` : ""}</button>
   </header>`;
 }
 
@@ -179,7 +180,11 @@ function homeTab() {
   const d = P.home;
   if (!d.todo.length)
     return `<section class="pl-empty-state pl-character-home"><canvas width="320" height="320" role="img" aria-label="인사하는 고루다 캐릭터"></canvas><h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p></section>`;
-  return `<section class="pl-section"><h1 class="pl-h1" aria-live="polite">${h(COPY.todoTitle)}</h1>${d.todo
+  return `<section class="pl-section"><picture class="pl-ready-character">
+    <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
+    <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
+    <img src="/icons/goruda-lets-go.png" width="320" height="320" alt="가자고 손짓하는 고루다 캐릭터">
+  </picture><h1 class="pl-h1" aria-live="polite">${h(COPY.todoTitle)}</h1>${d.todo
     .map(
       (t) => `<button class="pl-todo" data-act="open-round" data-id="${h(t.roundId)}">
         <span class="pl-todo-thumbs">${t.events
@@ -276,6 +281,8 @@ function navView() {
     .join("")}</nav>`;
 }
 
+const REPLIES = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
+
 function settingsSheet() {
   const leave =
     P.home?.mode === "link"
@@ -285,7 +292,12 @@ function settingsSheet() {
     <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
     <ul class="pl-list">${(P.home?.messages || []).map((m) => `<li class="pl-inbox-message">
       ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p>
-      <small>${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small></li>`).join("") || "<li>아직 받은 메시지가 없어요.</li>"}</ul>
+      <small>${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
+      ${m.reply ? `<p class="pl-sub">보낸 답장 · ${h(REPLIES[m.reply])}</p>` : `<details class="pl-reply"><summary>답장하기</summary>
+        <form data-message-reply="${h(m.id)}"><fieldset><legend>답장을 골라요</legend>
+          ${Object.entries(REPLIES).map(([key, text]) => `<label><input type="radio" name="reply" value="${key}" required> ${text}</label>`).join("")}
+        </fieldset><button class="pl-secondary" type="submit">답장 보내기</button></form>
+      </details>`}</li>`).join("") || "<li>아직 받은 메시지가 없어요.</li>"}</ul>
     ${leave}
     <button class="pl-primary pl-wide" data-act="settings-close">${h(COPY.close)}</button>
   </section></div>`;
@@ -469,22 +481,33 @@ async function loadHome() {
   P.round = null;
 }
 
-let refreshingEmptyHome = false;
-async function refreshEmptyHome() {
-  const onEmptyHome = () =>
-    !document.hidden && P.view === "tabs" && P.tab === "home" && !P.settings && P.home?.todo.length === 0;
-  if (!onEmptyHome() || refreshingEmptyHome) return;
-  refreshingEmptyHome = true;
+async function markInboxRead() {
+  const unread = (P.home.messages || []).filter((message) => !message.readAt);
+  if (!unread.length) return;
+  try {
+    const { readAt } = await post("/api/play/messages/read", { ids: unread.map((message) => message.id) });
+    unread.forEach((message) => { message.readAt = readAt; });
+  } catch (error) {
+    P.error = error.message;
+  }
+}
+
+let refreshingHome = false;
+async function refreshHomeNotifications() {
+  const canRefresh = () => !document.hidden && P.view === "tabs" && P.tab === "home" && !P.settings && P.home;
+  if (!canRefresh() || refreshingHome) return;
+  refreshingHome = true;
   try {
     const home = await api("/api/play/me");
-    if (onEmptyHome() && home.todo.length) {
+    if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
+        home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
       render();
     }
   } catch {
     // 화면은 유지하고 다음 확인에서 다시 시도한다.
   } finally {
-    refreshingEmptyHome = false;
+    refreshingHome = false;
   }
 }
 
@@ -560,6 +583,7 @@ async function act(name, el, event) {
       case "settings":
         P.home = await api("/api/play/me");
         P.settings = true;
+        await markInboxRead();
         render();
         app.querySelector(".pl-sheet .pl-primary")?.focus();
         break;
@@ -719,6 +743,25 @@ async function act(name, el, event) {
 
 app.addEventListener("submit", async (event) => {
   const form = event.target;
+  if (form.dataset.messageReply) {
+    event.preventDefault();
+    const button = form.querySelector("button[type='submit']");
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const message = P.home.messages.find((entry) => String(entry.id) === form.dataset.messageReply);
+      const { reply, readAt } = await post("/api/play/messages/" + encodeURIComponent(form.dataset.messageReply) + "/reply",
+        { reply: new FormData(form).get("reply") });
+      if (message) Object.assign(message, { reply, readAt });
+      P.error = "";
+      render();
+      app.querySelector(".pl-sheet .pl-primary")?.focus();
+    } catch (error) {
+      P.error = error.message;
+      render();
+    }
+    return;
+  }
   if (form.id !== "pl-review-form") return;
   event.preventDefault();
   const button = form.querySelector("button");
@@ -790,14 +833,22 @@ async function route() {
     stopSpeaking();
     P.settings = false;
     if (m) await openRound(m[1]);
-    else await loadHome();
+    else {
+      await loadHome();
+      if (location.hash === "#messages") {
+        P.settings = true;
+        history.replaceState(history.state, "", location.pathname + location.search);
+        await markInboxRead();
+      }
+    }
     render();
+    if (P.settings) app.querySelector(".pl-sheet .pl-primary")?.focus();
     window.scrollTo(0, 0);
   } catch (e) {
     showError(e);
   }
 }
 window.addEventListener("hashchange", route);
-document.addEventListener("visibilitychange", refreshEmptyHome);
-setInterval(refreshEmptyHome, 30000);
+document.addEventListener("visibilitychange", refreshHomeNotifications);
+setInterval(refreshHomeNotifications, 30000);
 route();

@@ -149,6 +149,12 @@ button:disabled {
 .pl-character-home canvas:not(.has-video-frame) {
   background: url("/icons/goruda-character.png") center / contain no-repeat;
 }
+.pl-ready-character img {
+  display: block;
+  width: min(72%, 260px);
+  height: auto;
+  margin: 0 auto 12px;
+}
 .pl-art {
   width: min(78%, 300px);
   aspect-ratio: 1;
@@ -819,6 +825,14 @@ button:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.pl-reply {
+  margin-top: 8px;
+}
+.pl-reply fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
 .pl-reward .pl-character-home {
   margin-block: 0;
 }
@@ -833,4 +847,18 @@ button:disabled {
 .pl-memory-photos img {
   width: 100%;
   border-radius: 12px;
+}
+.pl-inbox-trigger {
+  position: relative;
+}
+.pl-inbox-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  border-radius: 12px;
+  background: var(--pl-green);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
 }

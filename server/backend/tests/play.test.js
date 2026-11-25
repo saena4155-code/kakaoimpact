@@ -293,7 +293,19 @@ test("조율 메시지와 관람 사진은 해당 참여자에게만 보이고 �
     const message = { clientId: first.json.client.id, eventId: "ev-a", message: "이 전시는 어떨까요?" };
     assert.equal((await t.call("POST", base + "/message", { token, body: message })).status, 200);
     assert.deepEqual((await t.call("GET", "/api/play/me", { cookie: otherCookie })).json.messages, []);
-    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.messages[0].text, message.message);
+    const received = (await t.call("GET", "/api/play/me", { cookie })).json.messages[0];
+    assert.equal(received.text, message.message);
+    assert.equal(received.readAt, null);
+    const read = "/api/play/messages/read";
+    const reply = "/api/play/messages/" + received.id + "/reply";
+    assert.equal((await t.call("POST", read, { cookie: otherCookie, body: { ids: [received.id] } })).status, 404);
+    assert.equal((await t.call("POST", read, { cookie, body: { ids: [received.id] } })).status, 200);
+    assert.ok((await t.call("GET", "/api/play/me", { cookie })).json.messages[0].readAt);
+    assert.equal((await t.call("POST", reply, { cookie: otherCookie, body: { reply: "like" } })).status, 404);
+    assert.equal((await t.call("POST", reply, { cookie, body: { reply: "think" } })).status, 200);
+    assert.equal((await t.call("POST", reply, { cookie, body: { reply: "like" } })).status, 409);
+    const replies = (await t.call("GET", base, { token })).json.messageReplies;
+    assert.deepEqual(replies.map(({ alias, reply }) => [alias, reply]), [["가람", "think"]]);
 
     const review = "/api/play/reviews/" + session.id;
     const data = { eventId: "ev-a", mood: "good", photos: ["data:image/jpeg;base64,/9j/"] };

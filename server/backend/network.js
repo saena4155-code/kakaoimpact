@@ -172,6 +172,12 @@ async function document(url, hosts, { includeImages = false } = {}) {
       $("h1").first().text(),
       $("title").text(),
     ].filter(Boolean);
+    const exhibitionFields = $("dt + dd, li > strong + p").toArray().map((node) => ({
+      label: normalize($(node).prev().text()),
+      value: $(node).text().trim(),
+    }));
+    result.exhibitionNames = exhibitionFields.filter(({ label }) => /^전시\s*명$/u.test(label)).map(({ value }) => value);
+    result.exhibitionSummary = exhibitionFields.find(({ label }) => /^전시\s*(?:요약|소개|내용)$/u.test(label))?.value || "";
     const images = new Set();
     const contentImages = $("main img,article img");
     const nodes = [...(contentImages.length ? contentImages : $("img")).toArray(), ...$("meta[property='og:image']").toArray()];
@@ -185,8 +191,10 @@ async function document(url, hosts, { includeImages = false } = {}) {
       if (images.size === 8) break;
     }
     result.images = [...images];
-    const blocks = $("main,article").find("h2,h3,h4,h5,h6,p");
-    result.paragraphs = (blocks.length ? blocks : $("h2,h3,h4,h5,h6,p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
+    const body = $("body").clone();
+    body.find("nav,header,footer,aside,[role='navigation'],[role='banner'],[role='contentinfo']").remove();
+    const blocks = body.find("main,article").find("h2,h3,h4,h5,h6,p");
+    result.paragraphs = (blocks.length ? blocks : body.find("h2,h3,h4,h5,h6,p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
   }
   return result;
 }

@@ -110,3 +110,4 @@ CREATE TABLE IF NOT EXISTS play_visit_reviews(session_id TEXT NOT NULL,client_id
 CREATE TABLE IF NOT EXISTS play_visit_prep(session_id TEXT PRIMARY KEY,details TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS play_coordination_messages(id INTEGER PRIMARY KEY,session_id TEXT NOT NULL,client_id TEXT NOT NULL,event_id TEXT,message TEXT NOT NULL,created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS play_coordination_recipient ON play_coordination_messages(client_id,id);
+CREATE TABLE IF NOT EXISTS play_coordination_receipts(message_id INTEGER PRIMARY KEY REFERENCES play_coordination_messages(id) ON DELETE CASCADE,read_at TEXT NOT NULL,reply TEXT CHECK(reply IN ('like','dislike','think')),replied_at TEXT);

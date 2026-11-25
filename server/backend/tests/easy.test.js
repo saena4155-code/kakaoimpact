@@ -9,8 +9,17 @@ const network = require("../network");
 const { config } = require("../config");
 const { openDatabase } = require("../database");
 const { followsEasyDescriptionRules } = require("../easy-description");
+const { cleanExhibitionDescription } = require("../exhibition-description");
 
 const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"];
+
+test("페이지 전체가 한 줄에 저장된 경우 메뉴·일정·후원 정보를 제거한다", () => {
+  const intro = "이 전시는 서로 다른 도시에서 살아온 작가들의 작품과 이야기를 소개합니다.";
+  const original = "전시 제목 기관 소개 관람 안내 단체 관람 오시는 길 소장품 검색 회원가입 로그인 KR EN 전시 장소 전시실 일시 2026. 11. 5.—2027. 3. 28. 참여작가 작가 이름 " +
+    intro + " 공동주최·주관 기관명 공식후원 후원사 개인정보처리방침";
+  assert.equal(cleanExhibitionDescription(original), intro);
+  assert.equal(cleanExhibitionDescription(intro), intro);
+});
 
 test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and search", async () => {
   const { createAI } = require("../ai");

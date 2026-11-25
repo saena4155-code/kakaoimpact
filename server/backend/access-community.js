@@ -36,7 +36,7 @@ function createAccessCommunity(db, mobile) {
   function threadData(scope, allowed, user, eventId) {
     const posts = db.all(
       `SELECT p.id,p.kind,p.body,p.visited_on,p.created_at,
-        (p.kind='review' AND p.author_id=?) AS own,
+        (p.author_id=?) AS own,
         (SELECT count(*) FROM gw_access_review_photos WHERE post_id=p.id) AS photo_count
        FROM gw_access_posts p WHERE p.place_key=? AND p.parent_id IS NULL ORDER BY p.id DESC LIMIT 50`,
       [user.id, scope],
@@ -89,28 +89,32 @@ function createAccessCommunity(db, mobile) {
       })) };
     }
     const [encodedId, action, postId, ...extra] = tail.split("/");
-    if (!encodedId || extra.length || (postId && action !== "review")) throw httpError(404, "NOT_FOUND");
+    if (!encodedId || extra.length || (postId && !["review", "question"].includes(action))) throw httpError(404, "NOT_FOUND");
     const selected = event(decodeURIComponent(encodedId));
     const scope = scopeOf(selected);
     const allowed = canAnswer(user, scope);
     const data = () => threadData(scope, allowed, user, selected.id);
     if (req.method === "GET" && !action) return data();
-    let review = null;
-    if (action === "review" && postId) {
+    let post = null;
+    const postName = action === "question" ? "질문" : "후기";
+    if (postId) {
       const id = Number(postId);
-      if (!Number.isSafeInteger(id) || id <= 0) throw httpError(404, "후기를 찾을 수 없어요.");
-      review = db.get("SELECT id,author_id FROM gw_access_posts WHERE id=? AND kind='review' AND place_key=?", [id, scope]);
-      if (!review) throw httpError(404, "후기를 찾을 수 없어요.");
-      if (req.method === "GET")
+      if (!Number.isSafeInteger(id) || id <= 0) throw httpError(404, `${postName}을 찾을 수 없어요.`);
+      post = db.get("SELECT id,author_id FROM gw_access_posts WHERE id=? AND kind=? AND place_key=?", [id, action, scope]);
+      if (!post) throw httpError(404, `${postName}을 찾을 수 없어요.`);
+      if (req.method === "GET" && action === "review")
         return { photos: db.all("SELECT data FROM gw_access_review_photos WHERE post_id=? ORDER BY position", [id]).map((row) => row.data) };
     }
-    if (!(review ? ["PUT", "DELETE"].includes(req.method) : req.method === "POST") ||
+    if (!(post ? ["PUT", "DELETE"].includes(req.method) : req.method === "POST") ||
         !["review", "question", "answer", "request"].includes(action))
       throw httpError(404, "NOT_FOUND");
     if (!sameOrigin || user.role !== "worker") throw httpError(403, "지원자 계정으로 등록해 주세요.");
-    if (review && review.author_id !== user.id) throw httpError(403, "내 후기만 수정하거나 삭제할 수 있어요.");
+    if (post && post.author_id !== user.id) throw httpError(403, `내 ${postName}만 수정하거나 삭제할 수 있어요.`);
     if (req.method === "DELETE") {
-      db.run("DELETE FROM gw_access_posts WHERE id=? AND author_id=?", [review.id, user.id]);
+      db.tx(() => {
+        if (action === "question") db.run("DELETE FROM gw_access_posts WHERE parent_id=?", [post.id]);
+        db.run("DELETE FROM gw_access_posts WHERE id=? AND author_id=?", [post.id, user.id]);
+      });
       return data();
     }
     const input = await readJson(req, action === "review" ? photoLimit * 3 + 8192 : 8192, "내용이나 사진 용량이 너무 커요.");
@@ -138,11 +142,11 @@ function createAccessCommunity(db, mobile) {
       if (!parent) throw httpError(404, "질문을 찾을 수 없어요.");
     }
     db.tx(() => {
-      if (review) {
+      if (post) {
         const changed = db.run("UPDATE gw_access_posts SET body=?,visited_on=? WHERE id=? AND author_id=?",
-          [body, visitedOn, review.id, user.id]);
-        if (!changed.changes) throw httpError(404, "후기를 찾을 수 없어요.");
-        if (Object.hasOwn(input, "photos")) replacePhotos(review.id, reviewPhotos(input));
+          [body, visitedOn, post.id, user.id]);
+        if (!changed.changes) throw httpError(404, `${postName}을 찾을 수 없어요.`);
+        if (action === "review" && Object.hasOwn(input, "photos")) replacePhotos(post.id, reviewPhotos(input));
       } else {
         const { lastInsertRowid } = db.run(
           "INSERT INTO gw_access_posts(place_key,kind,parent_id,body,visited_on,created_at,author_id) VALUES(?,?,?,?,?,?,?)",

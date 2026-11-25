@@ -30,7 +30,6 @@ const GWPlay = (() => {
     viaAccount: "계정",
     olderRounds: "이전 고르기 기록",
     noParticipants: "아직 초대한 참여자가 없어요. 위에서 링크를 만들거나 참여 코드를 전달해 주세요.",
-    guideTitle: "🧭 조율 안내",
     guideWaiting: (names) => `아직 보내지 않은 분: ${names}`,
     guideNoLike: (name) =>
       `${name}님은 이번 후보 중에서 가고 싶은 곳을 아직 찾지 못했어요. 다른 후보를 섞어 다시 골라 볼 수 있어요.`,
@@ -38,7 +37,6 @@ const GWPlay = (() => {
       `${name}님은 여러 곳(${titles})이 좋다고 했어요. 어떤 점이 좋았는지 함께 이야기해 보세요.`,
     guideAll: (titles) => `모두 좋아요를 붙인 곳: ${titles}`,
     guideDislike: (titles) => `싫어요가 있는 곳: ${titles}. 이유를 들어 보면 좋아요.`,
-    guideRule: "방문할 곳은 자동으로 정하지 않아요. 함께 이야기한 뒤 아래에서 정해 주세요.",
     decisionTitle: "📍 방문 결정",
     decisions: { visit: "방문해요", hold: "보류해요", skip: "이번엔 안 가요" },
     decisionNow: (label) => `지금 결정: ${label}`,
@@ -111,13 +109,19 @@ const GWPlay = (() => {
       content = `<h2>초대 링크 생성</h2>${linksSection(s)}`;
     } else if (name === "coordinate") {
       const lines = [...guideLines(s), ...(G.accessNotes || [])];
+      const replyLabels = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
+      const replies = (s.messageReplies || []).map((reply) => `<li><strong>${h(reply.alias)} · ${h(replyLabels[reply.reply])}</strong>
+        ${reply.event_id ? `<p>${h(titleOf(s, reply.event_id))}</p>` : ""}<p class="sub">${h(reply.message)}</p></li>`).join("");
       content = `<h2>전시 조율하기</h2><h3>확인이 필요한 사항</h3>
         ${lines.length ? `<ul class="gwp-guide">${lines.map((line) => `<li>${h(line)}</li>`).join("")}</ul>` : '<p>투표에서 확인된 조율 사항이 없어요.</p>'}
         <form id="gwp-coordinate-form"><fieldset class="gwp-checks"><legend>어떤 방향으로 조율할까요?</legend>
           <label><input type="radio" name="direction" value="propose" required> 다른 전시 제안하기</label>
           <label><input type="radio" name="direction" value="talk" required> 당사자와 먼저 이야기하기</label>
         </fieldset><button class="btn" ${s.participants.length ? "" : "disabled"}>메시지 작성하기</button></form>
-        ${s.participants.length ? "" : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}`;
+        ${s.participants.length ? "" : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
+        <h3>받은 답장</h3>
+        ${replies ? `<ul class="gwp-guide">${replies}</ul>` : "<p>아직 받은 답장이 없어요.</p>"}
+        <button class="btn outline" data-action="gwp-reload" data-id="${h(s.session.id)}">답장 새로고침</button>`;
     } else if (name === "compose") {
       content = `<h2>메시지 작성</h2><form id="gwp-message-form">
         <label class="field">받는 사람<select name="clientId" required>${s.participants.map((person) =>
@@ -246,11 +250,7 @@ const GWPlay = (() => {
     const allIds = [...new Set(s.rounds.flatMap((r) => r.eventIds))];
     const d = s.decision;
     const label = d ? COPY.decisions[d.decision] + (d.event_id ? ` · ${titleOf(s, d.event_id)}` : "") : "";
-    const lines = guideLines(s);
-    return `<section class="panel gwp"><h3>${COPY.guideTitle}</h3>
-      ${lines.length ? `<ul class="gwp-guide">${lines.map((x) => `<li>${h(x)}</li>`).join("")}</ul>` : ""}
-      <p class="gwp-rule">${COPY.guideRule}</p></section>
-      <section class="panel gwp"><h3>${COPY.decisionTitle}</h3>
+    return `<section class="panel gwp"><h3>${COPY.decisionTitle}</h3>
       ${d ? `<p class="gw-explain-ok">${h(COPY.decisionNow(label))}${d.reason ? ` — ${h(d.reason)}` : ""}</p>` : ""}
       <form id="gwp-decision-form">
         <fieldset class="gwp-radios"><legend class="sr-only">결정</legend>${Object.entries(COPY.decisions)
@@ -365,6 +365,8 @@ const GWPlay = (() => {
         render();
         if (G.screen?.name === "coordinate") {
           const shown = G.screen;
+          await reload(sessionId);
+          if (G.screen !== shown || S.results?.id !== sessionId) return true;
           const eventIds = G.summary[sessionId]?.rounds.at(-1)?.eventIds || [];
           const details = await Promise.allSettled(eventIds.map((id) => api("/api/events/" + encodeURIComponent(id))));
           if (G.screen !== shown || S.results?.id !== sessionId) return true;

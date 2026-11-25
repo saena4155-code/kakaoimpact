@@ -94,6 +94,8 @@ const STATIC = {
   "/icons/kakao-sign-in.svg": "icons/kakao-sign-in.svg",
   "/icons/goruda-character.mp4": "icons/goruda-character.mp4",
   "/icons/goruda-character.png": "icons/goruda-character.png",
+  "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
+  "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
 };
 const MIME = {
   html: "text/html; charset=utf-8",
@@ -101,6 +103,7 @@ const MIME = {
   css: "text/css; charset=utf-8",
   webmanifest: "application/manifest+json; charset=utf-8",
   png: "image/png",
+  webp: "image/webp",
   svg: "image/svg+xml",
   mp4: "video/mp4",
 };
