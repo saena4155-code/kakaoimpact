@@ -8,6 +8,7 @@ const ADDED_COLUMNS = [
   ["ut_sessions", "closed_at", "TEXT"],
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
   ["ut_sessions", "group_id", "TEXT"],
+  ["ut_sessions", "selected_recipients", "INTEGER NOT NULL DEFAULT 0"],
   ["ut_groups", "deleted_at", "TEXT"],
   ["gw_access_posts", "author_id", "TEXT"],
   ["gw_access_requests", "requester_id", "TEXT"],

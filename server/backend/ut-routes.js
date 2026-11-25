@@ -166,7 +166,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       code: g.code,
       createdAt: g.created_at,
       memberCount: members.length,
-      ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, joinedAt: m.joined_at, guestClientId: m.user_id ? null : m.client_id })) } : {}),
+      ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, joinedAt: m.joined_at, clientId: m.client_id, guestClientId: m.user_id ? null : m.client_id })) } : {}),
     };
   };
 
@@ -210,7 +210,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         nowIso(),
       ]);
       for (const s of db.all("SELECT * FROM ut_sessions WHERE group_id=?", [group.id]))
-        if (play.sessionOpen(s)) play.invite(s.id, client.id);
+        if (!s.selected_recipients && play.sessionOpen(s)) play.invite(s.id, client.id);
     });
     return { group: { id: group.id, name: group.name } };
   }
@@ -249,17 +249,24 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       if (!group || group.worker_id !== user.id) throw httpError(404, "그룹을 찾을 수 없어요.");
     }
     const ids = input.eventIds;
+    const members = group ? groupMembers(group.id) : [];
+    const restricted = input.recipientIds !== undefined;
+    const recipients = restricted ? input.recipientIds : members.map((member) => member.client_id);
+    if (restricted && (!group || !Array.isArray(recipients) || !recipients.length ||
+        new Set(recipients).size !== recipients.length ||
+        recipients.some((id) => !members.some((member) => member.client_id === id))))
+      throw httpError(400, "그룹에서 받을 사람을 선택해 주세요.");
     const minutes = Number(input.durationMinutes);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 43200)
       throw httpError(400, "투표 시간은 5분부터 30일까지 설정할 수 있어요.");
     if (
       !Array.isArray(ids) ||
       ids.length < 2 ||
-      ids.length > 10 ||
+      ids.length > (restricted ? 4 : 10) ||
       new Set(ids).size !== ids.length ||
       ids.some((x) => typeof x !== "string" || x.length > 200)
     )
-      throw httpError(400, "전시는 2~10개 선택해 주세요.");
+      throw httpError(400, restricted ? "전시는 2~4개 선택해 주세요." : "전시는 2~10개 선택해 주세요.");
     for (const id of ids) if (!events.exists(id)) throw httpError(400, "목록에 없는 전시가 포함되어 있어요.");
     cards.requireExplanations(user.id, ids);
     const id = crypto.randomUUID();
@@ -268,13 +275,12 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
     db.tx(() => {
       db.run(
-        "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id) VALUES(?,?,?,?,?,?,?)",
-        [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null],
+        "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id,selected_recipients) VALUES(?,?,?,?,?,?,?,?)",
+        [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null, Number(restricted)],
       );
       cards.snapshot(user.id, id, ids);
       play.createFirstRound(id, ids, user.id, createdAt);
-      // 그룹 구성원은 참여코드 없이 자동으로 초대된다.
-      if (group) for (const m of groupMembers(group.id)) play.invite(id, m.client_id);
+      for (const clientId of recipients) play.invite(id, clientId);
     });
     return {
       id,
@@ -284,12 +290,21 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       status: "open",
       groupId: group?.id || null,
       groupName: group?.name || "",
-      memberCount: group ? groupMembers(group.id).length : 0,
+      memberCount: recipients.length,
     };
   }
 
   // 참여자 계정으로 코드 입력. 그룹 초대코드면 그룹에 들어가고,
   // 예전 투표 참여코드면 응답 화면(/play)으로 이어진다.
+  function requireSelectedRecipient(session, userId) {
+    if (session.selected_recipients && !db.get(
+      `SELECT 1 FROM play_invites i
+       JOIN ut_group_members m ON m.client_id=i.client_id AND m.group_id=?
+       WHERE i.session_id=? AND m.user_id=?`,
+      [session.group_id, session.id, userId],
+    )) throw httpError(403, "이 투표의 받는 사람으로 선택되지 않았어요.");
+  }
+
   async function join(req, user) {
     if (user.role !== "participant") throw httpError(403, "참여자 계정으로 접속해 주세요.");
     const input = await readJson(req, 1024);
@@ -302,6 +317,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (!row) throw httpError(404, "참여 코드를 확인해 주세요.");
     if (!play.sessionOpen(row)) throw httpError(410, "종료된 투표예요. 참여코드와 초대 링크가 만료되었어요.");
     const round = play.latestRound(row);
+    requireSelectedRecipient(row, user.id);
     db.tx(() => play.invite(row.id, play.clientForUser(row.worker_id, user).id));
     return {
       id: row.id,
@@ -319,6 +335,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [String(input.sessionId || "")]);
     if (!row || !play.latestRound(row).eventIds.includes(input.eventId))
       throw httpError(404, "전시 또는 세션을 찾지 못했어요.");
+    requireSelectedRecipient(row, user.id);
     if (!play.sessionOpen(row)) throw httpError(410, "투표 시간이 종료되어 더 이상 선택할 수 없어요.");
     if (!["like", "dislike", "unsure"].includes(input.vote)) throw httpError(400, "선택을 확인해 주세요.");
     db.run(

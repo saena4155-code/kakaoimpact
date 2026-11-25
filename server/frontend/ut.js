@@ -59,7 +59,7 @@ const groupInvitePanel = (g) =>
   `<section class="panel center invite-panel"><h3>🎟️ ‘${h(g.name)}’ 참여 코드가 준비됐어요!</h3><p class="sub">참여 코드나 링크를 참여자에게 전달해 주세요.</p>${inviteActions(g.code)}<p class="sub">참여자가 참여 코드를 입력하면 그룹에 들어와요. 그 뒤로 이 그룹에 보내는 전시 후보는 코드 없이 자동으로 보여요.</p></section>`;
 // 그룹으로 보낸 투표 안내(참여코드 대신)
 const groupSentPanel = (s) =>
-  `<section class="panel center invite-panel"><h3>✅ ‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">그룹 참여자 ${Number(s.memberCount) || 0}명의 화면에 자동으로 보여요.<br>나중에 그룹에 들어온 참여자에게도 마감 전까지 보여요.</p></section>`;
+  `<section class="panel center invite-panel"><h3>✅ ‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">받는 사람 ${Number(s.memberCount) || 0}명의 화면에 자동으로 보여요.</p></section>`;
 const sessionSentPanel = (s) => (s.groupName ? groupSentPanel(s) : invitePanel(s.code));
 const h = (s) =>
   String(s ?? "").replace(
@@ -579,7 +579,16 @@ function exhibitionDescription(text) {
 }
 
 function workerEditView() {
-  return `<section class="panel"><h3>✏️ 참여자에게 보여줄 쉬운 설명 편집</h3><p class="sub">지원자가 AI 설명을 검토하고 쉽게 고쳐 쓸 수 있어요. 원본 전시 정보는 변경되지 않습니다.</p><form id="worker-edit-form"><label class="field">쉬운 설명<textarea name="text" rows="8" maxlength="4000" required>${h(S.workerText || S.easyText || "")}</textarea></label><button class="btn outline" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 설명 생성 중…" : "✨ AI 쉬운 설명 만들기"}</button>${S.easyError ? `<p class="sub" role="alert">${h(S.easyError)}</p>` : ""}<button class="btn" type="submit">내 설명 저장하기</button></form></section>`;
+  const e = S.current;
+  const official = e.descriptionText || val(e, "description");
+  const back = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "gwp-round-return" : S.returnToChoose ? "back-to-choose" : "tab";
+  const photos = S.photoGallery[e.id] || [];
+  return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="easy" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong><button class="wire-save" form="worker-edit-form" aria-label="쉬운 소개 저장">✓</button></div>
+    <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진">‹</button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
+    <form id="worker-edit-form"><label class="field">쉬운 소개<small class="sub">선택한 전시의 쉬운 소개를 작성해 주세요.</small><textarea name="text" rows="6" maxlength="4000" required placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText || S.easyText || "")}</textarea></label>
+    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
+    <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
+    ${official ? `<dt>소개</dt><dd><p class="wire-intro-preview">${h(official)}</p><details><summary>전체 보기</summary>${exhibitionDescription(official)}</details></dd>` : ""}</dl></section></section>`;
 }
 async function loadWorkerText() {
   if (S.user?.role !== "worker" || !S.current) return;
@@ -605,8 +614,8 @@ function detailView() {
   const e = S.current;
   if (!e) return home();
   let content = "";
-  if (S.tab === "edit") content = workerEditView();
-  else if (S.tab === "basic")
+  if (S.tab === "edit") return workerEditView();
+  if (S.tab === "basic")
     content = [
       ["장소", val(e, "venue")],
       ["주소", val(e, "address")],
@@ -673,9 +682,16 @@ async function openExplanationEditor(id) {
   S.workerText = explanationState(id).text || "";
   S.page = "detail";
   render();
-  await loadWorkerText();
+  await Promise.all([
+    loadWorkerText(),
+    api("/api/worker/photo-gallery/" + encodeURIComponent(id)).then(({ images }) => {
+      S.photoGallery[id] = images || [];
+      if (S.current?.id === id && S.tab === "edit" && images?.length) render();
+    }).catch(() => {}),
+  ]);
 }
 function chooseView() {
+  const recipientIds = S.recipientIds || [];
   const missing = S.selected.filter((id) => !explanationState(id).text);
   const unknown = S.selected.filter((id) => !explanationState(id).loaded);
   const ready = !S.statusLoading && !unknown.length && !missing.length;
@@ -685,18 +701,18 @@ function chooseView() {
       return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><b>${h(val(e, "title") || id)}</b>${explanationState(id).text ? `<button class="gw-edit-inline" data-action="edit-candidate" data-id="${h(id)}">설명 수정</button>` : ""}</div><small>${h(val(e, "venue") || "장소 미확인")}</small>${explanationBadge(id)}${!explanationState(id).text ? `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ 쉬운 설명 작성</button>` : ""}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
     })
     .join("");
-  return `<div class="wire-title"><button class="back" data-action="page" data-value="search">←</button><strong>콘텐츠 후보</strong></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">후보는 최소 2개, 최대 10개까지 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn outline" data-action="page" data-value="search" ${S.selected.length >= 10 ? "disabled" : ""}>＋ 후보 추가하기</button><div class="wire-bottom"><button class="btn" data-action="invite" ${S.selected.length < 2 || S.selected.length > 10 ? "disabled" : ""}>선호 조사하기</button></div>${
+  return `<div class="wire-title wire-candidate-title"><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
     S.inviteOpen
-      ? `<div class="sheet-backdrop"><section class="wire-sheet"><div class="sheet-handle"></div><h3>보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
+      ? `<div class="sheet-backdrop"><section class="wire-sheet wire-recipient-sheet" role="dialog" aria-modal="true" aria-labelledby="wire-sheet-title"><div class="sheet-handle"></div><button class="back wire-sheet-close" data-action="close-invite" aria-label="닫기">×</button><h3 id="wire-sheet-title">보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
           .map((id) => {
             const e = S.details[id] || S.events.find((x) => x.id === id);
             return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title"))}</small>${explanationBadge(id)}<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ ${explanationState(id).text ? "설명 수정" : "바로 작성"}</button></div>`;
           })
           .join(
             "",
-          )}</div><h3>받는 그룹</h3>${
+          )}</div><h3>받는 사람</h3>${
             S.groups.length
-              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><p class="sub">그룹 참여자에게 참여코드 없이 자동으로 보여요.</p>`
+              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${(S.groups.find((group) => group.id === S.groupId)?.members || []).map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
           }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
           [30, "30분"],
@@ -710,7 +726,7 @@ function chooseView() {
           .map(([n, label]) => `<option value="${n}" ${S.durationMinutes === n ? "selected" : ""}>${label}</option>`)
           .join(
             "",
-          )}</select></label><p class="sub">마감되면 더 이상 고를 수 없고, 결과는 남아요. 지원자는 언제든 일찍 종료할 수 있어요.</p>${S.error ? `<p class="error" role="alert">${h(S.error)}</p>` : ""}<button class="btn" data-action="create" ${S.creating || !ready || !S.groupId ? "disabled" : ""}>${S.creating ? "개설 중..." : "투표 시작하기"}</button><button class="btn outline" data-action="close-invite">닫기</button></section></div>`
+          )}</select></label><p class="sub">마감되면 더 이상 고를 수 없고, 결과는 남아요. 지원자는 언제든 일찍 종료할 수 있어요.</p>${S.error ? `<p class="error" role="alert">${h(S.error)}</p>` : ""}<button class="btn wire-primary wire-send" data-action="create" ${S.creating || !ready || !S.groupId || !recipientIds.length ? "disabled" : ""}>${S.creating ? "개설 중..." : "선호 조사하기"}</button></section></div>`
       : ""
   }${S.session ? sessionSentPanel(S.session) + btn("결과 확인", "sessions", "outline") : ""}`;
 }
@@ -799,10 +815,10 @@ function render() {
       )()
     : authView();
   app.innerHTML =
-    (S.user ? header() : "") +
+    (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     view +
-    (S.user && S.page !== "home" ? nav() : "") +
+    (S.user && S.page !== "home" && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? nav() : "") +
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
       : "");
@@ -1088,7 +1104,7 @@ async function run(action, el) {
       case "add":
         if (typeof GWPlay !== "undefined" && GWPlay.returnToRound(S.current)) break;
         if (!S.selected.includes(S.current.id)) {
-          if (S.selected.length >= 10) throw Error("후보는 최대 10개까지 선택할 수 있어요.");
+          if (S.selected.length >= 4) throw Error("후보는 최대 4개까지 선택할 수 있어요.");
           S.selected.push(S.current.id);
         }
         S.page = "choose";
@@ -1106,6 +1122,11 @@ async function run(action, el) {
         await loadGroups();
         await refreshExplanationStatus();
         break;
+      case "wire-slide": {
+        const strip = el.closest(".wire-carousel").querySelector(".wire-slides");
+        strip.scrollBy({ left: Number(v) * (strip.clientWidth + 8), behavior: "smooth" });
+        break;
+      }
       case "close-invite":
         S.inviteOpen = false;
         render();
@@ -1117,6 +1138,7 @@ async function run(action, el) {
         try {
           if (!S.groupId) throw Error("후보를 보낼 그룹을 골라 주세요.");
           const created = await post("/api/ut/sessions", {
+            recipientIds: S.recipientIds || [],
             eventIds: S.selected,
             durationMinutes: S.durationMinutes,
             groupId: S.groupId,
@@ -1124,6 +1146,7 @@ async function run(action, el) {
           if (!created.code)
             throw Error("서버가 참여코드를 반환하지 않았어요. 결과 화면에서 생성 여부를 확인해 주세요.");
           S.session = created;
+          S.recipientIds = [];
           S.inviteOpen = false;
           S.page = "inviteReady";
           render();
@@ -1441,7 +1464,15 @@ async function joinPendingInvite() {
 
 app.addEventListener("change", (e) => {
   if (e.target?.id === "gw-duration") S.durationMinutes = Number(e.target.value) || 1440;
-  if (e.target?.id === "gw-group") S.groupId = e.target.value;
+  if (e.target?.id === "gw-group") {
+    S.groupId = e.target.value;
+    S.recipientIds = [];
+    render();
+  }
+  if (e.target?.name === "wire-recipient") {
+    S.recipientIds = [...document.querySelectorAll('[name="wire-recipient"]:checked')].map((input) => input.value);
+    document.querySelector(".wire-send").disabled = S.creating || S.statusLoading || !S.recipientIds.length || S.selected.some((id) => !explanationState(id).text);
+  }
 });
 
 async function resizePhoto(file, maxCharacters = 1250000) {

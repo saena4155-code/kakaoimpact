@@ -469,7 +469,7 @@ function createPlay(db, { events, cards, mobile }) {
         db.run("INSERT INTO ut_group_guests(group_id,client_id,joined_at) VALUES(?,?,?)", [group.id, client.id, nowIso()]);
       }
       for (const session of db.all("SELECT * FROM ut_sessions WHERE group_id=?", [group.id]))
-        if (sessionOpen(session)) invite(session.id, client.id);
+        if (!session.selected_recipients && sessionOpen(session)) invite(session.id, client.id);
       return { client: { id: client.id, alias: client.alias }, link: issueLink(client, workerId, null, origin) };
     });
   }

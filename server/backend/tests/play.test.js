@@ -460,6 +460,17 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.equal(renewal.json.client.id, groupGuest.json.client.id);
     assert.notEqual(renewal.json.link.url, groupGuest.json.link.url);
 
+    const group = (await t.call("GET", "/api/ut/groups", { token })).json.items[0];
+    const recipient = group.members.find((member) => member.nickname === "바다");
+    const restricted = await t.call("POST", "/api/ut/sessions", {
+      token, body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: group.id, recipientIds: [recipient.clientId] },
+    });
+    assert.equal(restricted.status, 201);
+    assert.equal(restricted.json.memberCount, 1);
+    assert.ok((await t.call("GET", "/api/play/me", { token: pt })).json.todo.some((item) => item.sessionId === restricted.json.id));
+    assert.ok(!(await t.call("GET", "/api/play/me", { token: p2.json.token })).json.todo.some((item) => item.sessionId === restricted.json.id));
+    assert.equal((await t.call("POST", "/api/ut/join", { token: p2.json.token, body: { code: restricted.json.code } })).status, 403);
+
     // 다른 지원자의 그룹으로는 투표를 열 수 없다
     const other = await t.call("POST", "/api/mobile/register", {
       body: { username: "worker2", password: "River123!Stone", nickname: "다른", role: "worker" },

@@ -561,15 +561,17 @@ a {
 .candidate-card {
   display: flex;
   align-items: center;
-  border: 1px solid #d7d7d7;
+  border: 1px solid #d0dda9;
+  border-radius: 12px;
   padding: 10px;
   gap: 12px;
   background: white;
-  min-height: 92px;
+  min-height: 80px;
 }
 .candidate-image {
-  width: 74px;
-  height: 74px;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
   object-fit: cover;
   background: #eee;
 }
@@ -597,6 +599,137 @@ a {
 }
 .wire-bottom {
   margin-top: 30px;
+}
+.wire-primary.btn {
+  background: #617c25;
+  color: white;
+}
+.wire-add.btn {
+  background: #f3d7e1;
+  color: #791640;
+}
+.wire-candidate-title .back,
+.wire-save {
+  position: absolute;
+  inset-inline: auto 0;
+  top: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 24px;
+}
+.wire-event-title {
+  text-align: center;
+  font-size: 16px;
+  margin-bottom: 22px;
+}
+.wire-slides {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin-bottom: 32px;
+}
+.wire-carousel {
+  position: relative;
+}
+.wire-carousel > button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: #fffe;
+  color: #303030;
+  font-size: 24px;
+}
+.wire-carousel > button:first-of-type { left: 4px; }
+.wire-carousel > button:last-of-type { right: 4px; }
+.wire-slides > div {
+  position: relative;
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+}
+.wire-slides span {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #353535;
+  color: #fff;
+  font-size: 12px;
+}
+.wire-photo {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: 16px;
+  background: #eeeee7;
+}
+.wire-editor textarea {
+  border-color: #d0dda9;
+  margin-top: 12px;
+}
+.wire-official {
+  margin-top: 32px;
+}
+.wire-official dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 12px;
+}
+.wire-official dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wire-intro-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+}
+.wire-recipient-sheet {
+  overscroll-behavior: contain;
+}
+.wire-sheet-close {
+  position: absolute;
+  top: 12px;
+  right: 15px;
+}
+.wire-recipient-sheet .sheet-image {
+  border-radius: 10px;
+}
+.wire-recipients {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 24px;
+}
+.wire-recipients label {
+  display: grid;
+  grid-template-columns: 40px 1fr 24px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #d0dda9;
+  border-radius: 12px;
+}
+.wire-recipients input {
+  width: 22px;
+  height: 22px;
+  accent-color: #617c25;
+}
+.wire-avatar {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #eef1e5;
 }
 .sheet-backdrop {
   position: fixed;
