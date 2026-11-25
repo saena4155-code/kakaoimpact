@@ -358,7 +358,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (action === "sessions" && req.method === "GET") {
       const rows =
         user.role === "worker"
-          ? db.all("SELECT * FROM ut_sessions WHERE worker_id=? ORDER BY created_at DESC LIMIT 30", [user.id])
+          ? db.all("SELECT * FROM ut_sessions WHERE worker_id=? ORDER BY created_at DESC, id DESC", [user.id])
           : db.all(
               `SELECT s.* FROM ut_sessions s WHERE EXISTS(SELECT 1 FROM ut_votes v WHERE v.session_id=s.id AND v.participant_id=?)
                OR EXISTS(SELECT 1 FROM play_invites i JOIN clients c ON c.id=i.client_id WHERE i.session_id=s.id AND c.user_id=?)

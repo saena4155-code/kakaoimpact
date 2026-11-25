@@ -825,10 +825,11 @@ async function run(action, el) {
       case "close-session": {
         if (!confirm("투표를 지금 종료할까요? 종료 후에는 참여코드가 만료되고 투표를 수정할 수 없어요.")) break;
         await post("/api/ut/sessions/" + encodeURIComponent(id) + "/close", {});
+        S.sessionFilter = "closed";
         if (S.page === "resultDetail") {
           S.results = await api("/api/ut/results/" + encodeURIComponent(id));
           render();
-        } else await loadSessions();
+        } else if (S.page === "sessions") render();
         break;
       }
       case "save-photo": {
