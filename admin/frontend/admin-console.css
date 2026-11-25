@@ -485,3 +485,14 @@ footer {
   color: #245b45;
   font-weight: 600;
 }
+.event-status-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+.event-status-filters button[aria-pressed="true"] {
+  color: #fff;
+  background: #547652;
+  border-color: #547652;
+}

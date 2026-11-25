@@ -5,7 +5,8 @@ const { config } = require("../../server/backend/config");
 const { loads } = require("../../server/backend/core");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const { mapAccessibility } = require("../../server/backend/accessibility-api");
-const { httpError, readJson, cookie, cookies } = require("../../server/backend/http");
+const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
+const { exhibitionSchedule } = require("../../server/backend/events");
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
 async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility, naverAuto) {
@@ -157,6 +158,9 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
   }
   if (action === "events" && req.method === "GET") {
     const q = (u.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
+    const status = u.searchParams.get("status") || "";
+    if (status && !["ongoing", "upcoming", "ended"].includes(status)) throw httpError(400, "전시 상태를 확인해 주세요.");
+    const today = todayKST();
     const page = Math.max(1, Math.min(100000, Number.parseInt(u.searchParams.get("page") || "1", 10) || 1));
     const pageSize = 30;
     const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC");
@@ -164,6 +168,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       .flatMap((r) => {
         const f = loads(r.fields, {});
         if (!isSupportedExhibition(f.region?.value, f.genre?.value)) return [];
+        if (status && exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status) return [];
         return [{
           id: r.id,
           title: String(f.title?.value || r.id),
@@ -178,6 +183,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
         hasAccessibility: accessibility.forFields(fields, item.id).state === "matched",
       })),
       total: filtered.length,
+      status,
       page,
       pageSize,
     });

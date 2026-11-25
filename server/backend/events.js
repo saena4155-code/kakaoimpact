@@ -153,4 +153,4 @@ function createEvents(db, accessibility) {
   return { list, detail, brief, exists, status, publicEvent };
 }
 
-module.exports = { createEvents, PAGE_SIZE };
+module.exports = { createEvents, PAGE_SIZE, exhibitionSchedule };

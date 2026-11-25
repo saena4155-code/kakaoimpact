@@ -229,6 +229,8 @@ $("logoutBtn").onclick = async () => {
 let page = 1;
 let total = 0;
 let query = "";
+let eventStatus = "ongoing";
+let listRequest = 0;
 
 // ========================================
 // 8. 이미지 URL 유효성 검사
@@ -253,8 +255,22 @@ function safeImage(src) {
 // ========================================
 
 async function listEvents() {
+  const request = ++listRequest;
+  const status = eventStatus;
   try {
-    const data = await api("events?q=" + encodeURIComponent(query) + "&page=" + page);
+    const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status }));
+    if (request !== listRequest) return;
+    if (data.status !== status) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "서버에서 전시 상태 필터를 적용하지 않았습니다. 고루다 서버를 최신 코드로 다시 실행해 주세요.";
+      $("results").replaceChildren(empty);
+      $("resultCount").textContent = "";
+      $("pageInfo").textContent = "";
+      $("prevBtn").disabled = $("nextBtn").disabled = true;
+      total = 0;
+      return;
+    }
 
     total = data.total;
 
@@ -357,7 +373,7 @@ async function listEvents() {
       $("results").append(empty);
     }
   } catch (error) {
-    notice(error.message, true);
+    if (request === listRequest) notice(error.message, true);
   }
 }
 
@@ -381,7 +397,24 @@ $("allBtn").onclick = () => {
 
   query = "";
   page = 1;
+  setEventStatus("");
 
+  listEvents();
+};
+
+function setEventStatus(status) {
+  eventStatus = status;
+  for (const button of $("eventStatusFilters").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.status === status));
+  }
+}
+
+$("eventStatusFilters").onclick = (event) => {
+  const button = event.target.closest("button[data-status]");
+  if (!button) return;
+  setEventStatus(button.dataset.status);
+  query = $("search").value.trim();
+  page = 1;
   listEvents();
 };
 
