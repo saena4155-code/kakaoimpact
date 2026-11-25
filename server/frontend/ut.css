@@ -342,6 +342,57 @@ button {
 #app.gw-has-detail-actions {
   padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px));
 }
+.gw-visit-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gwp-message-thread {
+  list-style: none;
+  padding: 8px 0;
+}
+.gwp-message-bubble {
+  max-width: 85%;
+  margin: 6px auto 6px 0;
+  padding: 10px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: #f0f1ed;
+  overflow-wrap: anywhere;
+}
+.gwp-message-bubble.is-sent {
+  margin-inline: auto 0;
+  border-radius: 14px 14px 4px 14px;
+  background: #e9efd8;
+}
+.gwp-message-bubble small,
+.gwp-message-bubble strong {
+  display: block;
+}
+.gwp-message-bubble p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+.gw-visit-heading h3 {
+  margin: 0;
+}
+.gw-visit-history-toggle {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #d0dda9;
+  border-radius: 9px;
+  background: #fff;
+  color: #405726;
+  font-size: 13px;
+}
+.gw-visit-history-toggle[aria-expanded="true"] {
+  background: #eef4e9;
+}
+#visit-history:not([hidden]) {
+  border-top: 1px solid #e6eadd;
+  margin-top: 12px;
+  padding-top: 8px;
+}
 .gw-detail-actions {
   position: fixed;
   inset-inline: 0;
@@ -741,6 +792,10 @@ a {
   width: 22px;
   height: 22px;
   accent-color: var(--button-green);
+}
+.wire-recipients .wire-select-all {
+  grid-template-columns: 1fr 24px;
+  background: #eef4e9;
 }
 .wire-avatar {
   display: grid;

@@ -256,13 +256,21 @@ function participantHome() {
   const sub = hasGroup ? "함께 고를 전시를 살펴볼까요?" : "지원자 선생님께 받은 참여 코드를 넣으면 그룹에 들어가요.";
   return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, sub)}${joinPrompt}<div id="gw-visit-notices" aria-live="polite"></div>${tiles}</section>${sessions}<p class="note">그룹에서 함께 고를 전시가 오면 이 화면에 보여요.</p>`;
 }
-let loadingVisitNotices = false;
-async function loadVisitNotices() {
+let loadingParticipantHome = false;
+async function loadParticipantHome() {
   const target = document.getElementById("gw-visit-notices");
-  if (!target || document.hidden || loadingVisitNotices) return;
-  loadingVisitNotices = true;
+  if (!target || document.hidden || loadingParticipantHome) return;
+  loadingParticipantHome = true;
   try {
-    const { visits } = await api("/api/play/me");
+    const { visits, todo } = await api("/api/play/me");
+    if (!target.isConnected) return;
+    const sessions = $("#gw-p-sessions");
+    if (sessions) {
+      const cards = (todo || []).map((round) =>
+        `<div class="gw-p-session"><div><b>${h(round.groupName || "함께 고르기")}</b><small>전시 ${round.count}개 중에서 골라요${round.expiresAt ? " · 마감 " + h(new Date(round.expiresAt).toLocaleString("ko-KR")) : ""}</small></div><a class="btn" href="/play#round=${encodeURIComponent(round.roundId)}">고르러 가기</a></div>`
+      ).join("") || '<p class="sub">아직 함께 고를 전시가 없어요. 조금만 기다려요!</p>';
+      if (sessions.innerHTML !== cards) sessions.innerHTML = cards;
+    }
     const unread = (visits || []).filter((visit) => {
       try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visit.decidedAt; }
       catch { return !visit.review; }
@@ -274,35 +282,11 @@ async function loadVisitNotices() {
   } catch {
     // Keep the home screen usable and retry on the next refresh.
   } finally {
-    loadingVisitNotices = false;
+    loadingParticipantHome = false;
   }
 }
 
-setInterval(() => {
-  if (document.hidden || S.page !== "home" || S.user?.role !== "participant") return;
-  loadVisitNotices();
-  if (S.groups.length) loadParticipantSessions();
-}, 15000);
-
-async function loadParticipantSessions() {
-  try {
-    const d = await api("/api/ut/sessions");
-    const target = $("#gw-p-sessions");
-    if (!target) return;
-    const open = d.items.filter((x) => x.status === "open" && x.member !== false);
-    target.innerHTML = open.length
-      ? open
-          .map(
-            (x) =>
-              `<div class="gw-p-session"><div><b>${h(x.groupName || "함께 고르기")}</b><small>전시 ${x.eventIds.length}개 중에서 골라요${x.expiresAt ? " · 마감 " + h(new Date(x.expiresAt).toLocaleString("ko-KR")) : ""}</small></div><button class="btn" data-action="go-play">고르러 가기</button></div>`,
-          )
-          .join("")
-      : '<p class="sub">아직 함께 고를 전시가 없어요. 조금만 기다려요!</p>';
-  } catch (e) {
-    const target = $("#gw-p-sessions");
-    if (target) target.textContent = e.message;
-  }
-}
+setInterval(loadParticipantHome, 15000);
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupsView() {
   if (S.user.role !== "worker") return home();
@@ -692,6 +676,7 @@ async function openExplanationEditor(id) {
 }
 function chooseView() {
   const recipientIds = S.recipientIds || [];
+  const members = S.groups.find((group) => group.id === S.groupId)?.members || [];
   const missing = S.selected.filter((id) => !explanationState(id).text);
   const unknown = S.selected.filter((id) => !explanationState(id).loaded);
   const ready = !S.statusLoading && !unknown.length && !missing.length;
@@ -712,7 +697,7 @@ function chooseView() {
             "",
           )}</div><h3>받는 사람</h3>${
             S.groups.length
-              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${(S.groups.find((group) => group.id === S.groupId)?.members || []).map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
+              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
           }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
           [30, "30분"],
@@ -736,8 +721,9 @@ function inviteReadyView() {
 }
 function sessionsView() {
   return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}
-   <section class="panel"><h3>내 방문 기록</h3><p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
-   <div id="visit-history"><p class="sub">방문 기록을 불러오는 중이에요.</p></div></section>
+   <section class="panel"><div class="gw-visit-heading"><h3>방문할 전시</h3><button type="button" class="gw-visit-history-toggle" data-action="toggle-visit-history" aria-expanded="false" aria-controls="visit-history" hidden>지난 방문 기록</button></div>
+   <p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
+   <div id="latest-visit"><p class="sub">방문 기록을 불러오는 중이에요.</p></div><div id="visit-history" hidden></div></section>
    <div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
 }
 function joinView() {
@@ -833,21 +819,21 @@ function render() {
     loadSessions();
     loadVisitHistory();
   }
-  if (S.page === "home" && S.user?.role === "participant" && S.groups.length) loadParticipantSessions();
-  if (S.page === "home" && S.user?.role === "participant") loadVisitNotices();
+  if (S.page === "home" && S.user?.role === "participant") loadParticipantHome();
 }
 async function loadVisitHistory() {
-  const target = $("#visit-history");
+  const target = $("#latest-visit");
   try {
     const { visits } = await api("/api/ut/access-community/visits");
     if (!target?.isConnected) return;
     const visitButton = (item) =>
       `<button class="btn outline" data-action="visit-questions" data-id="${h(item.id)}">🚩 ${h(item.title)}${item.questions ? ` · 답변 대기 ${item.questions}건` : ""}</button>`;
-    const older = visits.slice(2);
+    const older = visits.slice(1);
     target.innerHTML = visits.length
-      ? visits.slice(0, 2).map(visitButton).join("") +
-        (older.length ? `<details><summary>이전 방문 기록 ${older.length}개</summary>${older.map(visitButton).join("")}</details>` : "")
+      ? visitButton(visits[0])
       : '<p class="sub">아직 방문을 결정한 전시가 없어요.</p>';
+    $("#visit-history").innerHTML = older.length ? older.map(visitButton).join("") : '<p class="sub">지난 방문 기록이 없어요.</p>';
+    $(".gw-visit-history-toggle").hidden = false;
   } catch (error) {
     if (target?.isConnected) target.textContent = error.message;
   }
@@ -1068,6 +1054,12 @@ async function run(action, el) {
         S.community = data;
         S.communityNotice = question ? "질문을 삭제했어요." : "후기를 삭제했어요.";
         render();
+        break;
+      }
+      case "toggle-visit-history": {
+        const history = $("#visit-history");
+        history.hidden = !history.hidden;
+        el.setAttribute("aria-expanded", String(!history.hidden));
         break;
       }
       case "visit-questions":
@@ -1476,8 +1468,13 @@ app.addEventListener("change", (e) => {
     S.recipientIds = [];
     render();
   }
-  if (e.target?.name === "wire-recipient") {
-    S.recipientIds = [...document.querySelectorAll('[name="wire-recipient"]:checked')].map((input) => input.value);
+  if (e.target?.name === "wire-recipient" || e.target?.name === "wire-recipient-all") {
+    const sheet = e.target.closest(".wire-recipient-sheet");
+    const all = sheet.querySelector('[name="wire-recipient-all"]');
+    const recipients = [...sheet.querySelectorAll('[name="wire-recipient"]')];
+    if (e.target === all) recipients.forEach((input) => { input.checked = all.checked; });
+    S.recipientIds = recipients.filter((input) => input.checked).map((input) => input.value);
+    all.checked = recipients.every((input) => input.checked);
     document.querySelector(".wire-send").disabled = S.creating || S.statusLoading || !S.recipientIds.length || S.selected.some((id) => !explanationState(id).text);
   }
 });

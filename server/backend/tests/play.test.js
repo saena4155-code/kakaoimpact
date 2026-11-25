@@ -281,6 +281,13 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
     );
     const visits = (await t.call("GET", "/api/play/me", { cookie: people["나래"] })).json.visits;
     assert.equal(visits[0].event.id, "ev-d");
+    const decide = (eventId) => t.call("POST", `/api/play/sessions/${session.id}/decisions`, {
+      token, body: { decision: "visit", eventId },
+    });
+    const beforeRetry = t.db.get("SELECT COUNT(*) AS n FROM play_decisions WHERE session_id=?", [session.id]).n;
+    assert.equal((await decide("ev-d")).status, 200);
+    assert.equal((await decide("ev-a")).status, 409);
+    assert.equal(t.db.get("SELECT COUNT(*) AS n FROM play_decisions WHERE session_id=?", [session.id]).n, beforeRetry);
     const one = await t.call("POST", `/api/play/sessions/${session.id}/rounds`, { token, body: { eventIds: ["ev-a"] } });
     assert.equal(one.status, 201);
     const refreshed = (await t.call("GET", "/api/play/me", { cookie: people["나래"] })).json;

@@ -94,6 +94,7 @@ const STATIC = {
   "/icons/kakao-sign-in.svg": "icons/kakao-sign-in.svg",
   "/icons/goruda-character.mp4": "icons/goruda-character.mp4",
   "/icons/goruda-character.png": "icons/goruda-character.png",
+  "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
 };

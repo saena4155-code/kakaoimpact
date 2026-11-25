@@ -24,7 +24,7 @@ function createAccessCommunity(db, mobile) {
        FROM play_decisions d JOIN events e ON e.id=d.event_id
        WHERE d.created_by=? AND d.decision='visit'
        AND d.id=(SELECT max(later.id) FROM play_decisions later WHERE later.session_id=d.session_id)
-       GROUP BY e.id ORDER BY decided_at DESC`,
+       GROUP BY e.id ORDER BY decided_at DESC, max(d.id) DESC`,
       [workerId],
     ).map((row) => ({ id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at }));
   }

@@ -93,11 +93,14 @@ const GWPlay = (() => {
       const lines = guideLines(s);
       const replyLabels = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
       const replies = s.messageReplies || [];
-      const unread = replies.filter((reply) => !reply.read_at);
-      const read = replies.filter((reply) => reply.read_at);
-      const replyRow = (reply) => `<li><strong>${h(reply.alias)} · ${h(replyLabels[reply.reply])}</strong>
-        ${reply.event_id ? `<p>${h(titleOf(s, reply.event_id))}</p>` : ""}<p class="sub">${h(reply.message)}</p>
-        ${reply.read_at ? "" : `<button class="btn outline" data-action="gwp-reply-read" data-id="${h(reply.id)}">읽음으로 표시</button>`}</li>`;
+      const unread = replies.filter((reply) => reply.reply && !reply.read_at);
+      const read = replies.filter((reply) => reply.reply && reply.read_at);
+      const waiting = replies.filter((reply) => !reply.reply);
+      const replyRow = (reply) => `<li class="gwp-message-thread"><strong>${h(reply.alias)}</strong>
+        <div class="gwp-message-bubble is-sent"><small>보낸 메시지</small>
+        ${reply.event_id ? `<strong>${h(titleOf(s, reply.event_id))}</strong>` : ""}<p>${h(reply.message)}</p></div>
+        ${reply.reply ? `<div class="gwp-message-bubble"><small>받은 답장</small><p>${h(replyLabels[reply.reply])}</p></div>` : '<p class="sub">답장을 기다리고 있어요.</p>'}
+        ${reply.reply && !reply.read_at ? `<button class="btn outline" data-action="gwp-reply-read" data-id="${h(reply.id)}">읽음으로 표시</button>` : ""}</li>`;
       content = `<h2>전시 조율하기</h2><h3>확인이 필요한 사항</h3>
         ${lines.length ? `<ul class="gwp-guide">${lines.map((line) => `<li>${h(line)}</li>`).join("")}</ul>` : '<p>투표에서 확인된 조율 사항이 없어요.</p>'}
         <ul id="gwp-coordinate-access" class="gwp-guide" ${G.accessNotes?.length ? "" : "hidden"}>${(G.accessNotes || []).map((line) => `<li>${h(line)}</li>`).join("")}</ul>
@@ -110,10 +113,11 @@ const GWPlay = (() => {
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="제안할 전시와 이유를 적어 주세요."></textarea></label>
           <button class="btn">메시지 보내기</button>
         </form>` : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
-        <h3>받은 답장</h3>
+        <h3>주고받은 메시지</h3>
         ${unread.length ? `<p class="sub">안 읽은 답장 ${unread.length}건</p><ul class="gwp-guide gwp-replies">${unread.map(replyRow).join("")}</ul>`
           : `<p class="sub">${read.length ? "안 읽은 답장이 없어요." : "아직 받은 답장이 없어요."}</p>`}
         ${read.length ? `<details class="gwp-read-replies"><summary>읽은 답장 ${read.length}건</summary><ul class="gwp-guide gwp-replies">${read.map(replyRow).join("")}</ul></details>` : ""}
+        ${waiting.length ? `<details open><summary>답장 대기 ${waiting.length}건</summary><ul class="gwp-replies">${waiting.map(replyRow).join("")}</ul></details>` : ""}
         <button class="btn outline" data-action="gwp-reload" data-id="${h(s.session.id)}">답장 새로고침</button>`;
     } else if (name === "prep") {
       const visit = s.events[s.decision?.event_id];
@@ -202,7 +206,7 @@ const GWPlay = (() => {
     const label = d ? COPY.decisions[d.decision] + (d.event_id ? ` · ${titleOf(s, d.event_id)}` : "") : "";
     return `<section class="panel gwp"><h3>${COPY.decisionTitle}</h3>
       ${d ? `<p class="gw-explain-ok">${h(COPY.decisionNow(label))}${d.reason ? ` — ${h(d.reason)}` : ""}</p>` : ""}
-      <form id="gwp-decision-form">
+      ${d?.decision === "visit" ? "" : `<form id="gwp-decision-form">
         <label class="field">${COPY.whichEvent}<select name="eventId" required><option value="">전시를 선택해 주세요</option>${current.eventIds
           .map(
             (id) =>
@@ -210,7 +214,7 @@ const GWPlay = (() => {
           )
           .join("")}</select></label>
         <button class="btn">${COPY.saveDecision}</button>
-      </form>
+      </form>`}
       ${d?.decision === "visit" ? '<button class="btn outline" data-action="gwp-screen" data-id="prep">단체 방문 준비</button>' : ""}
       ${
         s.decisions.length
@@ -376,6 +380,7 @@ const GWPlay = (() => {
           clientId: fd.get("clientId"), message: fd.get("message"),
         });
         form.reset();
+        await reload(sessionId);
         alert("메시지를 보냈어요. 참여자는 받은 메시지에서 확인할 수 있어요.");
       } finally {
         button.disabled = false;
@@ -400,11 +405,18 @@ const GWPlay = (() => {
       return true;
     }
     if (form.id === "gwp-decision-form") {
-      await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/decisions`, {
-        decision: "visit",
-        eventId: fd.get("eventId"),
-      });
-      await reload(sessionId);
+      const button = form.querySelector("button");
+      if (button.disabled) return true;
+      button.disabled = true;
+      try {
+        await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/decisions`, {
+          decision: "visit",
+          eventId: fd.get("eventId"),
+        });
+        await reload(sessionId);
+      } finally {
+        button.disabled = false;
+      }
       return true;
     }
     if (form.id === "gwp-round-form") {

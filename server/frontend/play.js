@@ -176,10 +176,15 @@ function headerView() {
   </header>`;
 }
 
+const waveCharacter = (label) => `<picture class="pl-wave-character">
+  <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-character.png">
+  <source type="image/webp" srcset="/icons/goruda-wave.webp">
+  <img src="/icons/goruda-character.png" width="320" height="320" alt="${h(label)}">
+</picture>`;
 function homeTab() {
   const d = P.home;
   if (!d.todo.length)
-    return `<section class="pl-empty-state pl-character-home"><canvas width="320" height="320" role="img" aria-label="인사하는 고루다 캐릭터"></canvas><h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p></section>`;
+    return `<section class="pl-empty-state pl-character-home">${waveCharacter("인사하는 고루다 캐릭터")}<h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p></section>`;
   return `<section class="pl-section"><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
     <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
@@ -239,7 +244,7 @@ function visitReviewView() {
 function visitRewardView() {
   const { event } = P.reviewVisit;
   return `<div class="pl-page"><section class="pl-section pl-reward"><h1 class="pl-h1">새 친구가 찾아왔어요!</h1>
-    <div class="pl-character-home"><canvas width="320" height="320" role="img" aria-label="고루다 캐릭터"></canvas></div>
+    <div class="pl-character-home">${waveCharacter("고루다 캐릭터")}</div>
     <p>${h(event.title)}에서 보낸 시간을 나의 공간에 담았어요.</p>
     ${P.home.memories.length === 1 ? "<h2>새 배지</h2><p>⭐ 첫 전시 관람</p>" : ""}
     <h2>전시 포스터</h2><div class="pl-visit">${photoOrEmpty(event.image)}<strong>${h(event.title)}</strong></div>
@@ -264,10 +269,17 @@ async function reviewPhoto(file) {
 }
 
 function visitsTab() {
-  const visits = P.home.visits;
+  const visits = [...P.home.visits].sort((a, b) => b.decidedAt.localeCompare(a.decidedAt));
   if (!visits.length) return `<section class="pl-empty-state small"><p>${lines(COPY.visitsEmpty)}</p></section>`;
   return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><ul class="pl-list">${visits
-    .map((v) => `<li class="pl-visit">${photoOrEmpty(v.event.image)}<div><strong>${h(v.event.title)}</strong><br>${v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}</div></li>`)
+    .map((v, index) => {
+      const current = index === 0 && !v.review;
+      const status = v.review ? "관람 완료" : current ? "방문 예정" : "이전 방문 결정";
+      return `<li class="pl-visit${current ? "" : " pl-visit-past"}">${photoOrEmpty(v.event.image)}<div>
+        <small class="pl-visit-status">${status}</small><strong>${h(v.event.title)}</strong><br>
+        ${v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}
+      </div></li>`;
+    })
     .join("")}</ul></section>`;
 }
 
@@ -305,9 +317,9 @@ function settingsSheet() {
     <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
     ${unreadVisits().map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</button>`).join("")}
     <ul class="pl-list">${(P.home?.messages || []).map((m) => `<li class="pl-inbox-message">
-      ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p>
-      <small>${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
-      ${m.reply ? `<p class="pl-sub">보낸 답장 · ${h(REPLIES[m.reply])}</p>` : `<details class="pl-reply"><summary>답장하기</summary>
+      <div class="pl-message-bubble"><small>받은 메시지 · ${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
+      ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p></div>
+      ${m.reply ? `<div class="pl-message-bubble is-sent"><small>보낸 답장</small><p>${h(REPLIES[m.reply])}</p></div>` : `<details class="pl-reply"><summary>답장하기</summary>
         <form data-message-reply="${h(m.id)}"><fieldset><legend>답장을 골라요</legend>
           ${Object.entries(REPLIES).map(([key, text]) => `<label><input type="radio" name="reply" value="${key}" required> ${text}</label>`).join("")}
         </fieldset><button class="pl-secondary" type="submit">답장 보내기</button></form>
@@ -429,44 +441,6 @@ function render() {
   app.innerHTML =
     (P.error ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
     (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
-  const character = app.querySelector(".pl-character-home canvas");
-  if (character) showHomeCharacter(character);
-}
-
-function showHomeCharacter(canvas) {
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) return;
-  const video = document.createElement("video");
-  video.muted = true;
-  video.loop = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  const animated = !reduceMotion();
-  const draw = () => {
-    if (!canvas.isConnected) {
-      video.pause();
-      return;
-    }
-    const { width, height } = canvas;
-    context.drawImage(video, 0, 0, width, height);
-    const frame = context.getImageData(0, 0, width, height);
-    const pixels = frame.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const excess = pixels[i + 1] - Math.max(pixels[i], pixels[i + 2]);
-      if (excess > 9) pixels[i + 3] = Math.max(0, 255 - (excess - 9) * 13);
-    }
-    context.putImageData(frame, 0, 0);
-    canvas.classList.add("has-video-frame");
-    if (animated && !video.paused) {
-      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
-      else setTimeout(draw, 42);
-    }
-  };
-  video.addEventListener("loadeddata", () => {
-    draw();
-    if (animated && canvas.isConnected) video.play().then(draw).catch(() => {});
-  }, { once: true });
-  video.src = "/icons/goruda-character.mp4";
 }
 
 // ── 연출 ────────────────────────────────────────────────────────────────────

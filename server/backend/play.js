@@ -254,7 +254,8 @@ function createPlay(db, { events, cards, mobile }) {
     const clients = new Map(v.clients.map((client) => [client.id, client]));
     if (ids.length) {
       const rows = db.all(
-        `SELECT s.*, i.client_id FROM ut_sessions s JOIN play_invites i ON i.session_id=s.id
+        `SELECT s.*, i.client_id, g.name AS group_name FROM ut_sessions s JOIN play_invites i ON i.session_id=s.id
+         LEFT JOIN ut_groups g ON g.id=s.group_id
          WHERE i.client_id IN (${ids.map(() => "?").join(",")}) ORDER BY s.created_at DESC LIMIT 30`,
         ids,
       );
@@ -267,6 +268,8 @@ function createPlay(db, { events, cards, mobile }) {
           sessionId: s.id,
           roundId: r.id,
           roundNo: r.round_no,
+          groupName: s.group_name || "",
+          expiresAt: s.expires_at,
           count: r.eventIds.length,
           events: titles,
           createdAt: r.created_at,
@@ -360,8 +363,9 @@ function createPlay(db, { events, cards, mobile }) {
   // ── 지원자: 결과 요약·참여자·결정·새 라운드 ───────────────────────────────
   const latestDecision = (sessionId) =>
     db.get(`SELECT * FROM play_decisions WHERE session_id=? AND
-      (round_id IS NULL OR round_id=(SELECT id FROM play_rounds WHERE session_id=? ORDER BY round_no DESC LIMIT 1))
-      ORDER BY id DESC LIMIT 1`, [sessionId, sessionId]);
+      (round_id=(SELECT id FROM play_rounds WHERE session_id=? ORDER BY round_no DESC LIMIT 1)
+       OR (round_id IS NULL AND NOT EXISTS (SELECT 1 FROM play_rounds WHERE session_id=? AND round_no>1)))
+      ORDER BY id DESC LIMIT 1`, [sessionId, sessionId, sessionId]);
 
   function summary(workerId, sessionId) {
     const s = ownSession(workerId, sessionId);
@@ -430,11 +434,14 @@ function createPlay(db, { events, cards, mobile }) {
       cases,
       decision: decision || null,
       visitPrep: decision?.decision === "visit" && prep.eventId === decision.event_id ? prep : {},
-      decisions: db.all("SELECT * FROM play_decisions WHERE session_id=? ORDER BY id DESC LIMIT 20", [s.id]),
+      decisions: db.all(`SELECT * FROM play_decisions WHERE id IN (
+        SELECT MAX(id) FROM play_decisions WHERE session_id=?
+        GROUP BY round_id, decision, event_id, reason
+      ) ORDER BY id DESC LIMIT 20`, [s.id]),
       messageReplies: db.all(`SELECT m.id,c.alias,m.event_id,m.message,r.reply,r.replied_at,v.read_at
-        FROM play_coordination_messages m JOIN play_coordination_receipts r ON r.message_id=m.id
+        FROM play_coordination_messages m LEFT JOIN play_coordination_receipts r ON r.message_id=m.id
         JOIN clients c ON c.id=m.client_id LEFT JOIN play_coordination_reply_reads v ON v.message_id=m.id
-        WHERE m.session_id=? AND r.reply IS NOT NULL ORDER BY v.read_at IS NOT NULL,r.replied_at DESC,m.id DESC`, [s.id]),
+        WHERE m.session_id=? ORDER BY m.id DESC`, [s.id]),
     };
   }
 
@@ -488,18 +495,25 @@ function createPlay(db, { events, cards, mobile }) {
     if (!DECISIONS.includes(decision)) throw httpError(400, "방문, 보류, 이번엔 안 가요 중에서 골라 주세요.");
     if (reason.length > 500) throw httpError(400, "이유는 500자 이내로 적어 주세요.");
     if (decision !== "visit" && !reason) throw httpError(400, "보류하거나 가지 않는 이유를 짧게 적어 주세요.");
-    const r = latestRound(s);
     let eventId = null;
     if (decision === "visit") {
       eventId = String(input.eventId || "");
       if (!rounds(s).some((x) => x.eventIds.includes(eventId)))
         throw httpError(400, "방문할 전시를 후보 중에서 골라 주세요.");
     }
-    db.run(
-      "INSERT INTO play_decisions(session_id,round_id,decision,event_id,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
-      [s.id, r.id, decision, eventId, reason, workerId, nowIso()],
-    );
-    return { ok: true, decision: latestDecision(s.id) };
+    return db.tx(() => {
+      const r = latestRound(s);
+      const saved = latestDecision(s.id);
+      if (saved?.decision === "visit") {
+        if (decision === "visit" && saved.event_id === eventId) return { ok: true, decision: saved };
+        throw httpError(409, "이번 라운드의 방문할 곳은 이미 확정됐어요.");
+      }
+      db.run(
+        "INSERT INTO play_decisions(session_id,round_id,decision,event_id,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
+        [s.id, r.id, decision, eventId, reason, workerId, nowIso()],
+      );
+      return { ok: true, decision: latestDecision(s.id) };
+    });
   }
 
   // 조율·재선택: 기존 후보 일부 + 새 후보를 섞어 새 라운드를 연다. 이전 라운드 응답은 그대로 남는다.

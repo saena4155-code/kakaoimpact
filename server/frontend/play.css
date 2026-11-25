@@ -141,14 +141,11 @@ button:disabled {
   padding-top: 60px;
   color: var(--pl-sub);
 }
-.pl-character-home canvas {
+.pl-wave-character img {
   display: block;
   width: min(82%, 320px);
   height: auto;
   margin-inline: auto;
-}
-.pl-character-home canvas:not(.has-video-frame) {
-  background: url("/icons/goruda-character.png") center / contain no-repeat;
 }
 .pl-ready-character img {
   display: block;
@@ -246,6 +243,17 @@ button:disabled {
   border-radius: 18px;
   padding: 12px;
   margin-bottom: 10px;
+}
+.pl-visit.pl-visit-past {
+  background: #efefec;
+}
+.pl-visit-past > img {
+  filter: grayscale(1);
+}
+.pl-visit-status {
+  display: block;
+  color: #555b50;
+  margin-bottom: 4px;
 }
 .pl-visit > :first-child {
   width: 72px;
@@ -831,6 +839,23 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-inbox-message p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.pl-message-bubble {
+  max-width: 85%;
+  margin: 6px auto 6px 0;
+  padding: 10px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: #f0f1ed;
+  overflow-wrap: anywhere;
+}
+.pl-message-bubble.is-sent {
+  margin-inline: auto 0;
+  border-radius: 14px 14px 4px 14px;
+  background: #e9efd8;
+}
+.pl-message-bubble small,
+.pl-message-bubble strong {
+  display: block;
 }
 .pl-reply {
   margin-top: 8px;
