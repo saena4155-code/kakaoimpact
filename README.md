@@ -14,7 +14,7 @@
    - 당사자 링크 화면: 지원자가 만든 `/j/<코드>` 링크로 들어가면 http://localhost:3001/play
    - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
-5. 확인: `npm test`(테스트 33개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
+5. 확인: `npm test`(테스트 45개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
 6. 관리자 명령줄(선택): `npm run admin -- <명령>` — `reviews`, `show <id>`, `approve <id>`, `reject <id>`, `approve-many`, `institutions`, `jobs`, `sync`(수집 작업 등록), `work`(대기 작업 바로 처리), `retry <id>`, `rediscover`, `history culture:<번호>`
 
 ### 휴대폰·카톡으로 테스트할 때 (HTTPS 필요)
@@ -43,8 +43,10 @@ server/
     cards.js             쉬운 카드 데이터(투표 열 때 설명·사진 복사)
     mobile-auth.js       지원자·참여자 계정(Bearer 토큰)
     ut-routes.js         /api/ut, /api/worker
-    play.js              [B] 링크 진입·스티커 응답·방문 결정·당사자 홈
-    easy-description.js  AI 쉬운 설명(Gemini)
+    play.js              [B] 링크 진입·스티커 응답·방문 결정·당사자 홈·지원자 메시지 읽음/답장
+    easy-description.js  AI 쉬운 설명(기본 OpenAI, Gemini도 선택 가능)
+    access-community.js  접근성 후기·질문·답변·수정 요청(/api/ut/access-community)
+    exhibition-description.js  전시 원문 정리(문의·출처·예매 안내·일정표 잘라내기)
     auth.js, social-oauth.js   이메일·소셜 로그인
     worker.js, culture-api.js, accessibility-*.js, ai.js, network.js   수집·외부 API
     schema.sql           모든 테이블(관리자 테이블 포함, 서버 시작 시 자동 생성)
@@ -69,6 +71,7 @@ admin/
     super-admin.js       관리자 로그인·세션(계정은 admin-credentials.json, 가입 경로 없음)
     naver-search.js      네이버 웹문서 검색
     naver-auto.js        공식 페이지 후보 자동 찾기(연도·회차 확인 후 보수적으로 추출)
+    museum-websites.js, museum-websites.json   서울·경기 박물관·미술관 공식 사이트 목록(원문 찾기에 사용)
   frontend/              admin-console.html·js·css (/admin)
 ```
 
@@ -90,7 +93,7 @@ admin/
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
 | Google OAuth, 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
 
-예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선합니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
+AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 `OPENAI_API_KEY`를 씁니다. Gemini로 돌리려면 `AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 넣습니다(모델 기본값 `gemini-3.5-flash-lite`, 예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선). 두 제공자 모두 응답 출력 한도는 4000토큰입니다. 이미 만든 쉬운 글 캐시는 제공자를 바꿔도 그대로 다시 씁니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
 
 네이버 지도·네이버 검색 **링크**(API 아님)는 화면에서 위치 확인용으로만 씁니다.
 
@@ -100,7 +103,7 @@ admin/
 
 | 메서드·경로 | 설명 |
 |---|---|
-| `POST /api/mobile/register` · `login`, `GET me`, `POST logout` | 지원자(worker)·참여자(participant) 계정 |
+| `POST /api/mobile/register` · `login`, `GET me`, `POST logout` | 지원자(worker)·참여자(participant) 계정. 가입할 때 `role`(`worker`/`participant`) 필수 |
 | `GET·POST /api/worker/explanations/:eventId` | 지원자별 쉬운 설명 |
 | `GET·POST /api/worker/photo-gallery/:eventId` | 지원자 사진(최대 10장) + 원래 사진 포함 여부 |
 | `GET·POST /api/worker/photos/:eventId` | 대표 사진 1장(예전 방식) |
@@ -112,6 +115,10 @@ admin/
 | `GET·POST /api/ut/sessions` `{eventIds, durationMinutes, groupId}`, `POST /api/ut/sessions/:id/close` | 투표 목록·열기·끝내기. `groupId`가 있으면 그룹 구성원에게 자동 초대 |
 | `POST /api/ut/join` `{code}` | 그룹 참여 코드면 그룹 가입(`{group}`), 예전 투표 참여 코드면 `/play` 주소를 돌려줌 |
 | `GET /api/ut/results/:id` | 결과(최신 라운드) |
+| `GET /api/ut/access-community/visits` | 지원자의 방문 기록과 답변을 기다리는 질문 수 |
+| `GET /api/ut/access-community/:eventId` | 장소별 접근성 후기·질문·답변 |
+| `POST /api/ut/access-community/:eventId/{review,question,answer,request}` | 후기(사진 포함)·질문·답변·시설 정보 수정 요청 작성. 후기·답변은 실제 방문일 필수, 답변은 방문을 결정한 장소만 |
+| `PUT·DELETE /api/ut/access-community/:eventId/{review,question}/:postId` | 내 후기·질문 수정·삭제(질문을 지우면 달린 답변도 삭제) |
 | `POST /api/ut/vote` | 예전 즉시 저장 방식(Expo 앱 호환용으로만 남김) |
 
 **[B] 당사자 링크·응답·결정** (`backend/play.js`)
@@ -119,6 +126,7 @@ admin/
 | 메서드·경로 | 누가 | 설명 |
 |---|---|---|
 | `POST /api/play/sessions/:id/participants` `{alias}` | 지원자 | 당사자 만들기 + 개인 링크 발급 |
+| `POST /api/play/groups/:id/participants` `{alias}` 또는 `{clientId}` | 지원자 | 그룹 개인 링크 발급·재발급(현재 화면에는 연결되어 있지 않음) |
 | `POST /api/play/clients/:id/links` `{sessionId}` | 지원자 | 새 링크 발급 |
 | `GET /api/play/sessions/:id` | 지원자 | 라운드·참여자별 확정 응답·조율용 사실(좋아요 0개/여러 개 등)·결정 기록 |
 | `POST /api/play/sessions/:id/decisions` `{decision, eventId?, reason}` | 지원자 | 방문(visit)/보류(hold)/안 감(skip). 보류·안 감은 이유 필수 |
@@ -127,6 +135,8 @@ admin/
 | `GET /api/play/me` | 당사자 | 홈: 고를 것·고른 것·가기로 한 곳 |
 | `GET /api/play/rounds/:id` | 당사자 | 카드 세트 |
 | `POST /api/play/rounds/:id/confirm` `{answers:[{eventId, value}]}` | 당사자 | 선택 완료·고치기(전체 필수, 새 제출로 추가) |
+| `POST /api/play/messages/read` `{ids}` | 당사자 | 지원자 메시지 읽음 표시(최대 30개) |
+| `POST /api/play/messages/:id/reply` `{reply}` | 당사자 | 메시지에 한 번 답장: `like`(좋아요)·`dislike`(싫어요)·`think`(생각해 볼게요) |
 | `POST /api/play/logout` | 당사자 | 이 기기에서 나가기 |
 
 **쿠키 (/explore)**: `/api/auth/*`, `/api/oauth/*`, `GET /api/status`, `GET /api/events`, `GET /api/events/:id`, `POST /api/search`
@@ -136,19 +146,22 @@ admin/
 | 메서드·경로 | 설명 |
 |---|---|
 | `POST /api/super-admin/login` · `logout`, `GET me` | 관리자 로그인 |
-| `GET /api/super-admin/events`, `GET·PUT event/:id` | 전시 목록·상세 확인·수정 |
+| `GET /api/super-admin/events?q=&page=&status=` , `GET·PUT event/:id` | 전시 목록(`status`: `ongoing` 진행 중·`upcoming` 예정·`ended` 종료, 화면 기본값은 진행 중)·상세 확인·수정 |
+| `GET /api/super-admin/accessibility-requests`, `PUT accessibility/:id` | 접근성 수정 요청 확인·배리어프리 정보 수정 |
 | `GET /api/super-admin/naver/status` | 네이버 키 설정 여부·오늘 사용량/한도·검색·승인·자동 찾기 집계 |
 | `GET naver/event/:id`, `POST naver/search/:id`, `POST naver/approve/:id` | 공식 페이지 후보 검색·승인 |
 
 ## 그룹 (지원자·참여자)
 
-- **지원자**: `👥 그룹` 탭에서 그룹을 만든 뒤 ‘초대 링크 공유’에서 참여자의 별칭을 입력해 개인 링크를 만들 수 있습니다.
-- **참여자**: 지원자가 보낸 개인 초대 링크를 열어 가입 없이 투표에 참여합니다. 기존 참여자 계정은 로그인 후 참여 코드로 그룹에 들어갈 수 있습니다. 그룹 소속은 지원자가 그룹을 삭제하면 해제됩니다.
+- **회원가입**: 첫 화면에서 '문화활동 참여자' 또는 '지원자'를 고른 뒤 아이디나 소셜 계정(카카오·구글)으로 가입합니다.
+- **지원자**: `👥 그룹` 탭에서 그룹명을 쓰고 '참여 코드 만들기'를 누르면 6자리 참여 코드와 초대 링크(`/main?join=코드`)가 나옵니다. 그룹 카드에서 초대 링크 공유·참여 코드 복사를 할 수 있습니다.
+- **참여자**: 가입 후 '참여 코드 입력하기'에 코드를 넣거나 초대 링크로 들어오면 그룹에 들어갑니다. 홈의 '다른 그룹 가입'으로 여러 그룹에 들어갈 수 있습니다.
 - 지원자가 투표를 열 때 받을 그룹을 고릅니다. 그룹 구성원에게는 참여 코드 없이 자동으로 보이고, 마감 전에 새로 가입한 참여자에게도 보입니다.
 - 투표를 끝내도 그룹은 유지됩니다. 이전 투표의 응답·결과는 그대로 쌓입니다.
 - **그룹 해제(참여자)**: 그 그룹의 새 투표는 더 보이지 않고 고를 수도 없습니다. 이미 고른 기록은 '내 선택'에 남습니다.
 - **그룹 삭제(지원자)**: 모든 참여자에게서 그룹이 사라지고, 진행 중인 그 그룹 투표는 끝납니다. 이전 투표 기록과 결과는 그대로 남고, 지원자 '결과' 화면에 `그룹명(종료된 그룹)`으로 보입니다. 삭제된 그룹의 코드로는 더 가입할 수 없습니다.
-- 테이블: `ut_groups`(그룹·참여 코드), `ut_group_members`(계정 구성원), `ut_group_guests`(개인 링크 참여자), `ut_sessions.group_id`(그룹으로 연 투표).
+- 테이블: `ut_groups`(그룹·참여 코드), `ut_group_members`(계정 구성원), `ut_group_guests`(개인 링크 참여자, 지금은 API로만 생성), `ut_sessions.group_id`(그룹으로 연 투표).
+- 투표 하나에 전시를 1~10개 담을 수 있습니다. 지원자 '결과' 화면은 진행 중/종료된 투표 탭으로 나뉘고, 투표를 끝내면 종료된 투표 탭으로 넘어갑니다.
 
 ## 응답·결정 규칙 (B)
 
@@ -157,6 +170,7 @@ admin/
 - `play_responses`, `play_decisions`는 **추가만** 됩니다(DB 트리거가 수정·삭제를 막음).
 - 선택 완료 뒤에도 완료 화면에서 스티커를 옮기거나 '다시 고르기'로 고칠 수 있습니다. 고칠 때마다 새 제출로 쌓이고 가장 최근 제출이 유효합니다(투표가 끝나거나 새 라운드가 생기면 더 못 고침).
 - 지원자가 후보를 바꾸려면 새 라운드를 만듭니다. 화면에는 최신 라운드만 보이고 이전 라운드는 기록으로 남습니다.
+- 지원자가 보낸 메시지는 참여자 화면 🔔에 안 읽은 개수로 표시됩니다. 참여자는 메시지마다 한 번 답장할 수 있고, 지원자는 결과 화면에서 안 읽은 답장부터 봅니다.
 - 사진 사이 제한(좋아요 1개만 등)은 없습니다. 방문 결정은 지원자가 직접 하고, 좋아요 수로 자동 확정하지 않습니다.
 - `clients` 테이블은 A 라인(당사자 프로필) 소유입니다. B는 별칭만 쓰는 최소 형태로 먼저 만들었으니, A는 `ALTER TABLE`로 컬럼을 추가하면 됩니다.
 - 카드 내용은 `cards.js`의 `card()` 한 곳에서 만듭니다. A의 승인된 카드 데이터가 생기면 이 함수만 바꾸면 됩니다.

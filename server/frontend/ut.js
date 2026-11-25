@@ -238,15 +238,23 @@ function home() {
   if (S.user.role === "participant") return participantHome();
   return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "함께 볼 전시를 준비해 볼까요?")}<div class="tiles"><button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="groups"><span>👥</span>그룹 관리</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 고루다 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
 }
-// 참여자 홈: 그룹이 없으면 가운데에 그룹 가입 버튼만 크게 보여 준다.
+// 참여자 홈: 지원자 홈과 같은 틀(그림 → 인사·타일 → 안내). 그룹이 없으면 인사 아래에 참여 코드 입력을 먼저 보여 준다.
 function participantHome() {
   if (!S.groupsLoaded) return '<p class="sub center">불러오는 중이에요…</p>';
-  const inbox = '<button class="btn outline" data-action="go-play" data-value="messages">🔔 받은 메시지</button>';
-  if (!S.groups.length)
-    return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}${inbox}</section>`;
   const joined = S.joinedGroup;
   S.joinedGroup = "";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`;
+  const hasGroup = S.groups.length > 0;
+  const joinPrompt = hasGroup
+    ? ""
+    : S.joinOpen
+      ? joinForm()
+      : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>';
+  const tiles = `<div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>${hasGroup ? "다른 그룹 가입" : "그룹 가입"}</button><button class="tile" data-action="go-play" data-value="messages"><span>🔔</span>받은 메시지</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div>`;
+  const sessions = hasGroup
+    ? `<section class="panel"><h3>함께 고를 전시</h3><div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`
+    : "";
+  const sub = hasGroup ? "함께 고를 전시를 살펴볼까요?" : "지원자 선생님께 받은 참여 코드를 넣으면 그룹에 들어가요.";
+  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, sub)}${joinPrompt}${tiles}</section>${sessions}<p class="note">그룹에서 함께 고를 전시가 오면 이 화면에 보여요.</p>`;
 }
 async function loadParticipantSessions() {
   try {
@@ -765,7 +773,7 @@ function render() {
     (S.user ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     view +
-    (S.user && !(S.user.role === "worker" && S.page === "home") ? nav() : "") +
+    (S.user && S.page !== "home" ? nav() : "") +
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
       : "");
