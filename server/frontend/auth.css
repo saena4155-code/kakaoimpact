@@ -153,7 +153,7 @@ input:not([type="checkbox"]) {
   font-size: 14px;
 }
 .primary {
-  background: #2f5542;
+  background: #617c25;
   color: #fff;
   border: 0;
   border-radius: 12px;
@@ -162,7 +162,7 @@ input:not([type="checkbox"]) {
   margin-top: 7px;
 }
 .primary:hover {
-  background: #244334;
+  background: #52691f;
 }
 .switch {
   text-align: center;

@@ -637,7 +637,7 @@ function detailView() {
     .map(([k, t]) => `<button data-action="tab" data-value="${k}" class="${S.tab === k ? "active" : ""}">${t}</button>`)
     .join(
       "",
-    )}</div><div class="panel">${content}</div>${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}${btn(typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(e.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가", "add", S.selected.includes(e.id) ? "ghost" : "")}`;
+    )}</div><div class="panel">${content}</div>${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}`;
 }
 function explanationState(id) {
   return S.explanationStatus[id] || { loaded: false, text: "" };
@@ -814,11 +814,18 @@ function render() {
         }[S.page] || home
       )()
     : authView();
+  const fixedDetailActions = !!S.user && S.page === "detail" && S.tab !== "edit" && !!S.current;
+  const showNav = S.user && S.page !== "home" && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit");
+  const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
+    typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
+    "add", S.selected.includes(S.current.id) ? "ghost" : "",
+  )}${nav()}</div>` : "";
+  app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   app.innerHTML =
     (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     view +
-    (S.user && S.page !== "home" && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? nav() : "") +
+    (fixedDetailActions ? detailActions : showNav ? nav() : "") +
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
       : "");

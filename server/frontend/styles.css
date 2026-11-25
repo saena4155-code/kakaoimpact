@@ -20,6 +20,7 @@
   --muted: #717771;
   --line: #e3e5de;
   --green: #2f5542;
+  --button-green: #617c25;
   --lime: #d8ebbf;
 }
 
@@ -317,7 +318,7 @@ input[type="search"]:focus-visible {
 }
 
 .primary {
-  background: var(--green);
+  background: var(--button-green);
   color: white;
   border: 1px solid var(--green);
   border-radius: 8px;
@@ -369,7 +370,7 @@ input[type="search"]:focus-visible {
 }
 
 .chip.active {
-  background: var(--green);
+  background: var(--button-green);
   color: #fff;
   border-color: var(--green);
 }
@@ -647,7 +648,7 @@ input[type="search"]:focus-visible {
 }
 
 .save.on {
-  background: var(--green);
+  background: var(--button-green);
   color: white;
   border-color: var(--green);
 }

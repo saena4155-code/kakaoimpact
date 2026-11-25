@@ -178,11 +178,11 @@ button {
   min-height: 48px;
 }
 .btn.primary {
-  background: #537c54;
+  background: #617c25;
   color: white;
 }
 .btn.primary:hover {
-  background: #406b43;
+  background: #52691f;
 }
 .btn.secondary {
   background: #fff;
@@ -493,6 +493,6 @@ footer {
 }
 .event-status-filters button[aria-pressed="true"] {
   color: #fff;
-  background: #547652;
+  background: #617c25;
   border-color: #547652;
 }
