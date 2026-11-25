@@ -468,7 +468,8 @@ function navigationUrl(value) {
   try {
     const url = new URL(String(value || "").replace(/&(?:amp|#0*38|#x0*26);/giu, "&"));
     if (!["http:", "https:"].includes(url.protocol)) return "";
-    return unavailableEventUrls.includes(url.href) ? eventSearchUrl : url.href;
+    const archivist = /^(?:www\.)?archivist\.kr$/iu.test(url.hostname);
+    return archivist || unavailableEventUrls.includes(url.href) ? eventSearchUrl : url.href;
   } catch {
     return "";
   }

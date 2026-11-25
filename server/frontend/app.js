@@ -297,8 +297,10 @@ async function detail(id) {
       signal: c.signal,
     });
     if (c.signal.aborted || detailId !== id) return;
-    const official = e.institution?.status === "approved" ? safeUrl(e.institution.official_url) : null;
-    const eventUrl = safeUrl(v(e, "eventUrl"));
+    const official = e.institution?.status === "approved" ? safeUrl(e.publicInstitutionUrl) : null;
+    const exhibitionQuery = [v(e, "title"), v(e, "venue")].filter(Boolean).join(" ");
+    const eventUrl = safeUrl(e.officialEventUrl) ||
+      (exhibitionQuery ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(exhibitionQuery) : "");
     const description = v(e, "description");
     const visit =
       fact(e, "address", "주소") +
