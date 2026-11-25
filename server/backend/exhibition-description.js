@@ -15,6 +15,9 @@ const guideWithTitle = /전시\s*안내\s+\*[^\n]{0,300}?(?=[《〈][^》〉\n]{
 const nextSection = /[■◆●]\s*(?:작품\s*소개|작가\s*소개|전시\s*개요|갤러리)\s*|[○●◆]\s*전시\s*연계\s*프로그램\s*안내|\s+더\s*보기\s+음성\s*안내|\s+주요\s*작품\s+슬라이드/u;
 const introStart = /(?:^|\s)(?:이번\s*전시|이\s+전시|본\s+전시)(?:는|에서는|에서|가|를)(?=\s|$)/u;
 const inlineTail = /(?:^|\s)(?:공동\s*주최\s*[·ㆍ/]\s*주관|공식\s*후원|개막식(?=\s+20\d{2}년)|전체\s*댓글\s*\(\s*\d+\s*\)|별점\s*평가\s*및\s*댓글\s*달기|개인정보\s*처리\s*방침|COPYRIGHT\s*©|All rights reserved)(?=\s|$|[:：.])/iu;
+const visitorSection = /(?:^|\n|[.!?。]\s+|\s+[▶◆■●]\s*)(?:[▶◆■●]\s*)?(?:예매\s*링크\s*바로\s*가기|입장권\s*예매\s*정보(?:를)?|입장권\s*예매(?=\s*[:：]|\s*\()|관람\s*(?:안내|정보)(?=\s*[:：\n]|\s*$)|전시\s*정보(?=\s*(?:[:：\n]|[-•]\s*전시\s*명)))(?=\s|[:：(.]|$)/u;
+const calendarDate = String.raw`20\d{2}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.?\s*\(\s*[월화수목금토일]\s*\)`;
+const calendarRows = new RegExp(String.raw`(?:${calendarDate}\s*(?:\d{1,2}:\d{2}\s*|[~～–—-]\s*)?){3,}`, "u");
 
 function cleanExhibitionDescription(value) {
   let text = String(value || "");
@@ -33,8 +36,13 @@ function cleanExhibitionDescription(value) {
     if (!start) return "";
     text = body.slice(start.index);
   }
-  const tail = inlineTail.exec(text);
-  if (tail) text = text.slice(0, tail.index);
+  const tails = [text.search(inlineTail), text.search(visitorSection), text.search(calendarRows)].filter((index) => index >= 0);
+  if (tails.length) {
+    const end = Math.min(...tails);
+    const prefix = text.slice(0, end);
+    // A section marker can follow the full stop of the last sentence.
+    text = /[.!?。]/u.test(text.charAt(end)) ? prefix + text.charAt(end) : prefix;
+  }
   const description = [];
   for (const raw of text.split(/\r?\n/u)) {
     const line = raw.trim();
