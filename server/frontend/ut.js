@@ -48,7 +48,6 @@ const S = {
   groupId: "", // 투표를 보낼 그룹(지원자)
   newGroup: null, // 방금 만든 그룹(참여 코드 안내용)
   groupCreating: false,
-  joinOpen: false, // 참여자 홈에서 참여 코드 입력칸 열림
 };
 const inviteUrl = (code) => new URL("/main?join=" + encodeURIComponent(code), location.origin).href;
 const inviteActions = (code) =>
@@ -170,18 +169,31 @@ function nav() {
           ["sessions", "📊 결과"],
         ]
       : [
-          ["home", "🏠 홈"],
-          ["join", "👥 그룹 가입"],
-          ["play", "❤️ 내 선택"],
+          // 참여자 아래 바: /play 의 아래 바와 같은 순서
+          ["play", "🏠 홈"],
+          ["play:records", "🗂️ 내 기록"],
+          ["play:messages", "🔔 받은 메시지"],
+          ["play:visits", "📍 갈 곳"],
         ];
-  return `<nav class="nav">${tabs.map(([k, t]) => (k === "play" ? `<button data-action="go-play">${t}</button>` : `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${t}</button>`)).join("")}</nav>`;
+  if (S.user.role !== "worker")
+    return `<nav class="nav gw-p-nav">${tabs
+      .map(([k, t]) => {
+        const [icon, ...label] = t.split(" ");
+        const inner = `<span aria-hidden="true">${icon}</span>${label.join(" ")}`;
+        if (k.startsWith("play")) return `<button data-action="go-play" data-value="${k.slice(5)}">${inner}</button>`;
+        return `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${inner}</button>`;
+      })
+      .join("")}</nav>`;
+  return `<nav class="nav">${tabs.map(([k, t]) => `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${t}</button>`).join("")}</nav>`;
 }
 function header() {
   const groupLine =
     S.user.role === "participant" && S.groups.length
       ? `<div class="gw-group-banner" aria-label="내 그룹">👥 ${S.groups.map((g) => h(g.name)).join(" · ")}</div>`
       : "";
-  return `<header class="header"><strong>🌼 고루다</strong><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span></header>${groupLine}`;
+  // 참여자는 오른쪽 위 닉네임 옆에서 로그아웃한다(아래 바에는 로그아웃이 없다)
+  const logout = S.user.role === "participant" ? '<button class="gw-logout" data-action="logout">로그아웃</button>' : "";
+  return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${logout}</span></header>${groupLine}`;
 }
 async function loadGroups() {
   if (!S.user) return;
@@ -200,11 +212,10 @@ async function joinWithCode(code) {
   S.pendingInvite = "";
   if (new URLSearchParams(location.search).has("join")) history.replaceState(null, "", "/main");
   if (joined.group) {
-    S.joinOpen = false;
-    await loadGroups();
-    S.joinedGroup = joined.group.name;
-    S.page = "home";
-    render();
+    try {
+      sessionStorage.setItem("gw_joined_group", joined.group.name);
+    } catch {}
+    location.replace("/play");
     return;
   }
   location.replace(joined.play.url); // 예전 투표 코드: 스티커로 고르기는 /play 화면에서
@@ -234,59 +245,11 @@ function authView() {
     return `<button class="back" data-action="page" data-value="login">← 뒤로</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("고루다를 어떻게 이용할까요?", "나에게 맞는 것을 골라주세요.")}<button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant">🎨　문화활동 참여자<small>전시를 보고 직접 골라요.</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker">🤝　지원자<small>문화활동을 준비하고 도와줘요.</small></button>${btn("다음으로 →", "signup-form")}</section>`;
   return `<button class="back" data-action="page" data-value="signup-role">← 이전</button><div class="center">${title("회원가입", "① 이용 방법　　② 계정 만들기　　③ 가입 완료")}</div><section class="panel center">${title("계정을 만들어 볼까요?", "아이디로 가입하거나 소셜 계정을 이용할 수 있어요.")}<form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" data-signup-password aria-describedby="signupPasswordRules" required></label><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><button class="btn">회원가입 완료 →</button></form>${socialOptions(S.role)}</section>`;
 }
+// 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
 function home() {
-  if (S.user.role === "participant") return participantHome();
+  if (S.user.role === "participant") return '<p class="sub center">불러오는 중이에요…</p>';
   return `<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "함께 볼 전시를 준비해 볼까요?")}<div class="tiles"><button class="tile" data-action="page" data-value="search"><span>🔎</span>전시 찾기</button><button class="tile" data-action="page" data-value="choose"><span>🗳️</span>투표</button><button class="tile" data-action="page" data-value="groups"><span>👥</span>그룹 관리</button><button class="tile" data-action="page" data-value="sessions"><span>📊</span>선택 결과</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div></section><p class="note">전시정보는 기존 고루다 데이터베이스에서 조회합니다. 개인정보와 API 키는 서버에서 처리합니다.</p>`;
 }
-// 참여자 홈: 지원자 홈과 같은 틀(그림 → 인사·타일 → 안내). 그룹이 없으면 인사 아래에 참여 코드 입력을 먼저 보여 준다.
-function participantHome() {
-  if (!S.groupsLoaded) return '<p class="sub center">불러오는 중이에요…</p>';
-  const joined = S.joinedGroup;
-  S.joinedGroup = "";
-  const hasGroup = S.groups.length > 0;
-  const joinPrompt = hasGroup
-    ? ""
-    : S.joinOpen
-      ? joinForm()
-      : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>';
-  const tiles = `<div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>${hasGroup ? "다른 그룹 가입" : "그룹 가입"}</button><button class="tile" data-action="go-play" data-value="messages"><span>🔔</span>받은 메시지</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div>`;
-  const sessions = hasGroup
-    ? `<section class="panel"><h3>함께 고를 전시</h3><div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`
-    : "";
-  const sub = hasGroup ? "함께 고를 전시를 살펴볼까요?" : "지원자 선생님께 받은 참여 코드를 넣으면 그룹에 들어가요.";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<div class="hero">🌳　🏛️　🌼</div><section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, sub)}${joinPrompt}<div id="gw-visit-notices" aria-live="polite"></div>${tiles}</section>${sessions}<p class="note">그룹에서 함께 고를 전시가 오면 이 화면에 보여요.</p>`;
-}
-let loadingParticipantHome = false;
-async function loadParticipantHome() {
-  const target = document.getElementById("gw-visit-notices");
-  if (!target || document.hidden || loadingParticipantHome) return;
-  loadingParticipantHome = true;
-  try {
-    const { visits, todo } = await api("/api/play/me");
-    if (!target.isConnected) return;
-    const sessions = $("#gw-p-sessions");
-    if (sessions) {
-      const cards = (todo || []).map((round) =>
-        `<div class="gw-p-session"><div><b>${h(round.groupName || "함께 고르기")}</b><small>전시 ${round.count}개 중에서 골라요${round.expiresAt ? " · 마감 " + h(new Date(round.expiresAt).toLocaleString("ko-KR")) : ""}</small></div><a class="btn" href="/play#round=${encodeURIComponent(round.roundId)}">고르러 가기</a></div>`
-      ).join("") || '<p class="sub">아직 함께 고를 전시가 없어요. 조금만 기다려요!</p>';
-      if (sessions.innerHTML !== cards) sessions.innerHTML = cards;
-    }
-    const unread = (visits || []).filter((visit) => {
-      try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visit.decidedAt; }
-      catch { return !visit.review; }
-    });
-    const markup = unread.map((visit) =>
-      `<a class="btn outline" href="/play#visits">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</a>`
-    ).join("");
-    if (target.isConnected && target.innerHTML !== markup) target.innerHTML = markup;
-  } catch {
-    // Keep the home screen usable and retry on the next refresh.
-  } finally {
-    loadingParticipantHome = false;
-  }
-}
-
-setInterval(loadParticipantHome, 15000);
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupsView() {
   if (S.user.role !== "worker") return home();
@@ -727,7 +690,10 @@ function sessionsView() {
    <div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
 }
 function joinView() {
-  return `${title("그룹 가입 👥", "지원자 선생님께 받은 참여 코드를 입력해 주세요.")}<section class="panel">${joinForm()}</section>`;
+  const groups = S.user.role === "participant" && S.groups.length
+    ? `<section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`
+    : "";
+  return `${title("그룹 가입 👥", "지원자 선생님께 받은 참여 코드를 입력해 주세요.")}<section class="panel">${joinForm()}</section>${groups}`;
 }
 function resultsDetailView() {
   const d = S.results;
@@ -785,6 +751,10 @@ function resultsDetailView() {
   }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
 }
 function render() {
+  if (S.user?.role === "participant" && S.page === "home") {
+    location.replace("/play");
+    return;
+  }
   let view = S.user
     ? (
         {
@@ -819,7 +789,6 @@ function render() {
     loadSessions();
     loadVisitHistory();
   }
-  if (S.page === "home" && S.user?.role === "participant") loadParticipantHome();
 }
 async function loadVisitHistory() {
   const target = $("#latest-visit");
@@ -997,7 +966,6 @@ async function run(action, el) {
         S.groups = [];
         S.groupsLoaded = false;
         S.groupId = "";
-        S.joinOpen = false;
         sessionStorage.removeItem("gw_token");
         S.page = "login";
         render();
@@ -1195,13 +1163,8 @@ async function run(action, el) {
         render();
         break;
       }
-      case "join-open":
-        S.joinOpen = true;
-        render();
-        $("#join-form input[name=code]")?.focus();
-        break;
       case "go-play":
-        location.href = v === "messages" ? "/play#messages" : "/play";
+        location.href = v ? "/play#" + v : "/play";
         break;
       default:
         // [B] 참여자 링크·방문 결정 패널(ut-play.js)
@@ -1453,6 +1416,10 @@ async function joinPendingInvite() {
       S.token = "";
       sessionStorage.removeItem("gw_token");
     }
+  }
+  if (S.user?.role === "participant" && location.hash === "#join") {
+    S.page = "join";
+    history.replaceState(null, "", location.pathname + location.search);
   }
   if (S.user) await loadGroups();
   render();

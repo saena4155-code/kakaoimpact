@@ -334,6 +334,30 @@ button {
   font-size: 12px;
   color: #527159;
 }
+/* 참여자 아래 바: /play 의 아래 바처럼 화면 맨 아래에 붙인다 */
+.gw-p-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--gw-content-width);
+  margin: auto;
+  border-radius: 18px 18px 0 0;
+  padding-bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+}
+.gw-p-nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 2px;
+  word-break: keep-all;
+  line-height: 1.2;
+}
+.gw-p-nav button span {
+  font-size: 18px;
+}
 .nav button.active {
   background: #edf6e8;
   border-radius: 12px;
@@ -1657,13 +1681,6 @@ a {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.gw-join-big {
-  width: 100%;
-  padding: 20px 16px;
-  margin-bottom: 14px;
-  font-size: 20px;
-  border-radius: 20px;
-}
 .gw-join-form {
   width: 100%;
   margin-bottom: 14px;
@@ -1879,4 +1896,20 @@ a {
 .gw-visit-history details > summary {
   margin-block: 10px;
   cursor: pointer;
+}
+
+/* 참여자: 오른쪽 위 닉네임 옆 로그아웃 */
+.gw-header-user {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gw-logout {
+  border: 1px solid #cfdcc4;
+  background: #fff;
+  color: #527159;
+  border-radius: 30px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
 }

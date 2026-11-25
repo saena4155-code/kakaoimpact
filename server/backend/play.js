@@ -285,7 +285,8 @@ function createPlay(db, { events, cards, mobile }) {
         const d = latestDecision(s.id);
         if (d?.decision === "visit" && d.event_id) {
           const review = db.get("SELECT mood FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [s.id, s.client_id, d.event_id]);
-          visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), decidedAt: d.created_at, review });
+          // card: 갈 곳에서 사진을 누르면 뒤집혀 보이는 설명 카드(고르기 카드와 같은 모양)
+          visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), card: cards.card(s.id, d.event_id), decidedAt: d.created_at, review });
         }
       }
     }
@@ -306,7 +307,8 @@ function createPlay(db, { events, cards, mobile }) {
       for (const row of db.all(`SELECT m.*,r.read_at,r.reply FROM play_coordination_messages m
         LEFT JOIN play_coordination_receipts r ON r.message_id=m.id WHERE m.client_id=? ORDER BY m.id DESC LIMIT 30`, [id])) {
         messages.push({ id: row.id, text: row.message, createdAt: row.created_at, readAt: row.read_at, reply: row.reply,
-          event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null });
+          event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null,
+          card: row.event_id ? cards.card(row.session_id, row.event_id) : null });
       }
       for (const row of db.all("SELECT session_id,event_id,mood,created_at FROM play_visit_reviews WHERE client_id=? ORDER BY created_at DESC LIMIT 30", [id])) {
         memories.push({ sessionId: row.session_id, event: cards.thumb(row.session_id, row.event_id), mood: row.mood, createdAt: row.created_at });

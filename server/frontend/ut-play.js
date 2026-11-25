@@ -110,6 +110,8 @@ const GWPlay = (() => {
             ? `<p class="sub">받는 사람 · ${h(s.participants[0].alias)}</p><input type="hidden" name="clientId" value="${h(s.participants[0].clientId)}">`
             : `<label class="field">받는 사람<select name="clientId" required><option value="">참여자를 선택해 주세요</option>${s.participants.map((person) =>
               `<option value="${h(person.clientId)}">${h(person.alias)}</option>`).join("")}</select></label>`}
+          <label class="field">제안할 전시 <small>(선택 · 참여자가 눌러서 자세히 볼 수 있어요)</small><select name="eventId"><option value="">전시를 고르지 않아요</option>${Object.values(s.events).map((event) =>
+            `<option value="${h(event.id)}">${h(event.title)}</option>`).join("")}</select></label>
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="제안할 전시와 이유를 적어 주세요."></textarea></label>
           <button class="btn">메시지 보내기</button>
         </form>` : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
@@ -377,7 +379,7 @@ const GWPlay = (() => {
       button.disabled = true;
       try {
         await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/message`, {
-          clientId: fd.get("clientId"), message: fd.get("message"),
+          clientId: fd.get("clientId"), message: fd.get("message"), eventId: fd.get("eventId") || undefined,
         });
         form.reset();
         await reload(sessionId);

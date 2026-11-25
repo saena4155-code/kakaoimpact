@@ -247,7 +247,8 @@ button:disabled {
 .pl-visit.pl-visit-past {
   background: #efefec;
 }
-.pl-visit-past > img {
+.pl-visit-past > img,
+.pl-visit-past .pl-visit-photo img {
   filter: grayscale(1);
 }
 .pl-visit-status {
@@ -273,7 +274,8 @@ button:disabled {
   width: var(--gw-content-width);
   margin: auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
   background: #f3f4ee;
   border-top: 1px solid var(--pl-line);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
@@ -292,6 +294,34 @@ button:disabled {
 }
 .pl-nav button span {
   font-size: 1.3rem;
+}
+.pl-nav button {
+  position: relative;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 8px 2px 6px;
+  font-size: 0.8rem;
+  word-break: keep-all;
+  line-height: 1.2;
+}
+.pl-nav-count {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #d9534f;
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 18px;
+}
+.pl-join-prompt {
+  display: inline-block;
+  margin-top: 16px;
+  text-decoration: none;
+  text-align: center;
 }
 .pl-nav button.is-on {
   background: #fff;
@@ -715,20 +745,6 @@ body:has(.pl-sheet-backdrop.is-center) {
 }
 
 /* 알림 설정 시트 */
-.pl-sheet {
-  width: var(--gw-content-width);
-  max-height: calc(100dvh - var(--gw-status-dead-zone));
-  overflow-y: auto;
-  background: #fff;
-  border-radius: 26px 26px 0 0;
-  padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
-  display: grid;
-  gap: 10px;
-  animation: pl-slide-up 0.22s ease-out;
-}
-.pl-sheet h2 {
-  margin: 0;
-}
 .pl-toggle {
   display: flex;
   gap: 10px;
@@ -794,13 +810,6 @@ body:has(.pl-sheet-backdrop.is-center) {
   transform: none;
 }
 /* 탭 화면 머리의 고루다 홈(/main)으로 가기 */
-.pl-top-back {
-  display: grid;
-  place-items: center;
-  flex: none;
-  color: inherit;
-  text-decoration: none;
-}
 .pl-flash {
   margin: 12px 0 0;
 }
@@ -880,17 +889,201 @@ body:has(.pl-sheet-backdrop.is-center) {
   width: 100%;
   border-radius: 12px;
 }
-.pl-inbox-trigger {
-  position: relative;
+
+/* 머리 오른쪽: 닉네임 + 로그아웃 */
+.pl-top-user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
 }
-.pl-inbox-count {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 20px;
-  border-radius: 12px;
-  background: var(--pl-green);
+.pl-nick {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--pl-ink);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-logout {
+  border: 1px solid var(--pl-line);
+  background: #fff;
+  color: var(--pl-sub);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* 스티커 그림(SVG): 이모지 자리와 같은 크기 */
+.pl-icon {
+  width: 1em;
+  height: 1em;
+  display: block;
+}
+.pl-sticker .pl-icon {
+  width: 0.9em;
+  height: 0.9em;
+}
+.pl-tray-emoji .pl-icon {
+  width: 34px;
+  height: 34px;
+}
+
+/* 조율 알림: 위에 5초 동안 떴다가 사라진다 */
+.pl-toast {
+  position: fixed;
+  z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 0;
+  right: 0;
+  width: var(--gw-content-width);
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--pl-green, #47794b);
   color: #fff;
-  font-size: 12px;
-  line-height: 20px;
+  text-align: left;
+  box-shadow: 0 10px 24px #1b401940;
+  animation: pl-toast-in 0.3s ease-out;
+  transition:
+    opacity 0.3s,
+    transform 0.3s;
+}
+.pl-toast.is-out {
+  opacity: 0;
+  transform: translateY(-20px);
+}
+.pl-toast-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 1.3rem;
+}
+.pl-toast strong,
+.pl-toast small {
+  display: block;
+}
+.pl-toast small {
+  opacity: 0.85;
+}
+@keyframes pl-toast-in {
+  from {
+    transform: translateY(-30px);
+    opacity: 0;
+  }
+}
+
+/* 받은 메시지 */
+.pl-inbox-message.is-new .pl-message-bubble:first-child {
+  box-shadow: inset 4px 0 0 var(--pl-green-2, #7aa05a);
+}
+.pl-message-event {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 8px;
+  border: 1px solid var(--pl-line);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+.pl-message-event img,
+.pl-message-event .pl-img-empty {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.pl-message-event small {
+  display: block;
+  color: var(--pl-green);
+  font-weight: 700;
+}
+.pl-reply > p {
+  margin: 8px 0 6px;
+  font-weight: 700;
+}
+.pl-reply-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px;
+  background: var(--pl-soft);
+  border-radius: 18px;
+}
+.pl-reply-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 72px;
+  justify-content: center;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.pl-reply-btn .pl-icon {
+  width: 30px;
+  height: 30px;
+}
+.pl-reply-sent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.pl-reply-sent .pl-icon {
+  width: 20px;
+  height: 20px;
+}
+.pl-todo-again {
+  margin-bottom: 10px;
+}
+
+/* 갈 곳: 사진을 누르면 카드가 뒤집혀 자세히 보인다 */
+.pl-visit-photo {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  flex: none;
+}
+.pl-visit-flip {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--pl-green);
+  font-size: 0.85rem;
+  font-weight: 800;
+  box-shadow: 0 2px 6px #1b401933;
+}
+.pl-visit-photo img,
+.pl-visit-photo .pl-img-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }

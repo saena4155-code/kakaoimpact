@@ -20,7 +20,24 @@ const COPY = {
   friend: "고루다", // 캐릭터 이름(캐릭터 선택·이름 짓기 기능이 생기면 바꾼다)
   withFriend: (name) => `${name}와 함께`,
   space: "나만의 공간",
-  tabs: { home: "홈", records: "내 기록", visits: "갈 곳" },
+  tabs: { home: "홈", records: "내 기록", messages: "받은 메시지", visits: "갈 곳" },
+  joinGroup: "👥 그룹 가입하기",
+  logout: "로그아웃",
+  logoutConfirm: "로그아웃할까요?",
+  leaveShort: "나가기",
+  teacher: "지원자 선생님",
+  toastMessage: "새 메시지가 왔어요",
+  toastRound: "다시 고를 전시가 왔어요",
+  toastVisit: "갈 곳이 정해졌어요",
+  toastTap: "지원자 선생님 · 눌러서 확인해요",
+  messagesTitle: "받은 메시지",
+  messagesEmpty: "아직 받은 메시지가 없어요.\n지원자 선생님이 보내면 여기에 보여요.",
+  replyTitle: "어떻게 생각해요?",
+  replySent: "답장을 보냈어요. 지원자 선생님께 전해졌어요.",
+  seeEvent: "전시 자세히 보기",
+  roundAgain: "다시 고르기",
+  roundAgainItem: (n) => `지원자 선생님이 전시 ${n}개를 다시 보냈어요`,
+  visitDetailHint: "사진을 누르면 전시를 자세히 볼 수 있어요.",
   emptyTitle: "아직 함께 고를 전시가 없어요!",
   emptyBody: "조금만 기다려요!\n곧 재미있는 활동이 찾아올 거예요.",
   todoTitle: "함께 고를 전시가 왔어요",
@@ -34,7 +51,6 @@ const COPY = {
   pickTitle: "이 전시는 어때요?",
   allPicked: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   sent: "선택을 보냈어요. ‘내가 고른 것’에 쌓여요.",
-  backToMain: "고루다 홈으로",
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
@@ -54,10 +70,8 @@ const COPY = {
   again: "다시 고르기",
   closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
   restored: "전에 붙이던 스티커를 다시 가져왔어요.",
-  settingsTitle: "받은 메시지",
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
-  backToApp: "고루다 앱으로",
   noStory: "아직 설명이 없어요. 지원자에게 물어봐 주세요.",
   linkExpired: "링크를 쓸 수 있는 기간이 지났어요.",
   linkExpiredHelp: "지원자에게 새 링크를 받아 주세요.",
@@ -70,10 +84,15 @@ const ART = {
   empty: "✉️", // 캐릭터가 닫힌 봉투를 들고 있는 그림
   character: "🌼", // 완료 화면 캐릭터
 };
+const ICONS = {
+  like: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f2789f" d="M12 21.2S3.2 15.9 2.1 10.2C1.3 6.4 3.9 3.6 7 3.6c2.1 0 3.7 1.2 5 3 1.3-1.8 2.9-3 5-3 3.1 0 5.7 2.8 4.9 6.6C20.8 15.9 12 21.2 12 21.2z"/></svg>`,
+  unsure: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#5f8a1e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M8 8.4a4 4 0 1 1 6 3.4c-1.3.8-2 1.5-2 3v.6"/><circle cx="12" cy="20" r="2.1" fill="#5f8a1e"/></svg>`,
+  dislike: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#e5484d" stroke-width="3.8" stroke-linecap="round" d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>`,
+};
 const STICKERS = [
-  { key: "like", emoji: "❤️", label: "좋아요" },
-  { key: "unsure", emoji: "❓", label: "모르겠어요" },
-  { key: "dislike", emoji: "❌", label: "싫어요" },
+  { key: "like", emoji: ICONS.like, label: "좋아요" },
+  { key: "unsure", emoji: ICONS.unsure, label: "모르겠어요" },
+  { key: "dislike", emoji: ICONS.dislike, label: "싫어요" },
 ];
 const stickerOf = (key) => STICKERS.find((s) => s.key === key);
 
@@ -81,7 +100,8 @@ const app = document.getElementById("play");
 const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const P = {
   view: "loading", // loading | tabs | round | done | message
-  tab: "home", // home | records | visits
+  tab: "home", // home | records | messages | visits
+  detailCard: null, // 갈 곳·받은 메시지에서 연 전시 카드(고르기 카드가 아닐 때)
   home: null,
   round: null,
   draft: {}, // eventId → 스티커 (선택 완료 전, 이 기기에만 저장)
@@ -89,7 +109,6 @@ const P = {
   detail: null, // 설명 카드가 열린 eventId
   photoIdx: {},
   picked: null, // 완료 화면에서 옮기려고 누른 eventId
-  settings: false,
   sending: false,
   error: "",
   notice: "",
@@ -162,17 +181,14 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
-  const messageCount = (P.home?.messages?.filter((message) => !message.readAt).length || 0) + unreadVisits().length;
-  // 참여자 계정으로 들어왔으면 고루다 홈(/main)으로 돌아가는 버튼(링크로만 들어온 기기는 계정이 없어 숨긴다)
-  const back =
+  const out =
     P.home?.mode === "account"
-      ? `<a class="pl-back-btn pl-top-back" href="/main" aria-label="${h(COPY.backToMain)}">‹</a>`
-      : "";
+      ? `<button class="pl-logout" data-act="logout">${h(COPY.logout)}</button>`
+      : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
   return `<header class="pl-top">
-    ${back}
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
     <div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
-    <button class="pl-icon-btn pl-inbox-trigger" data-act="settings" aria-label="${h(COPY.settingsTitle)}${messageCount ? ` ${messageCount}건` : ""}">🔔${messageCount ? `<span class="pl-inbox-count" aria-hidden="true">${messageCount}</span>` : ""}</button>
+    <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span>${out}</div>
   </header>`;
 }
 
@@ -183,8 +199,11 @@ const waveCharacter = (label) => `<picture class="pl-wave-character">
 </picture>`;
 function homeTab() {
   const d = P.home;
+  // 고를 전시가 없을 때 캐릭터·안내 아래에 그룹 가입 버튼(계정으로 들어온 참여자만)
+  const joinPrompt =
+    d.mode === "account" ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(COPY.joinGroup)}</a>` : "";
   if (!d.todo.length)
-    return `<section class="pl-empty-state pl-character-home">${waveCharacter("인사하는 고루다 캐릭터")}<h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p></section>`;
+    return `<section class="pl-empty-state pl-character-home">${waveCharacter("인사하는 고루다 캐릭터")}<h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p>${joinPrompt}</section>`;
   return `<section class="pl-section"><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
     <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
@@ -203,7 +222,7 @@ function homeTab() {
 
 function recordsTab() {
   const done = P.home.done;
-  return `${memorySection()}<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? done
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? done
     .map(
       (r) =>
         `<button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
@@ -270,30 +289,35 @@ async function reviewPhoto(file) {
 
 function visitsTab() {
   const visits = [...P.home.visits].sort((a, b) => b.decidedAt.localeCompare(a.decidedAt));
-  if (!visits.length) return `<section class="pl-empty-state small"><p>${lines(COPY.visitsEmpty)}</p></section>`;
-  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><ul class="pl-list">${visits
+  if (!visits.length)
+    return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><p class="pl-sub">${lines(COPY.visitsEmpty)}</p></section>${memorySection()}`;
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><p class="pl-sub">${h(COPY.visitDetailHint)}</p><ul class="pl-list">${visits
     .map((v, index) => {
       const current = index === 0 && !v.review;
       const status = v.review ? "관람 완료" : current ? "방문 예정" : "이전 방문 결정";
-      return `<li class="pl-visit${current ? "" : " pl-visit-past"}">${photoOrEmpty(v.event.image)}<div>
+      return `<li class="pl-visit${current ? "" : " pl-visit-past"}"><button class="pl-visit-photo" data-act="visit-detail" data-id="${h(v.sessionId)}" aria-label="${h(v.event.title)} ${h(COPY.seeEvent)}">${photoOrEmpty(v.event.image)}<span class="pl-visit-flip" aria-hidden="true">↻</span></button><div>
         <small class="pl-visit-status">${status}</small><strong>${h(v.event.title)}</strong><br>
         ${v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}
       </div></li>`;
     })
-    .join("")}</ul></section>`;
+    .join("")}</ul></section>${memorySection()}`;
 }
 
+// 아래 바: 홈 · 내 기록 · 받은 메시지 · 갈 곳
 function navView() {
-  const icons = { home: "🏠", records: "🗂️", visits: "📍" };
+  const icons = { home: "🏠", records: "🗂️", messages: "🔔", visits: "📍" };
+  const badges = { messages: unreadMessages().length + newRounds().length, visits: unreadVisits().length };
   return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(COPY.tabs)
-    .map(
-      ([k, t]) =>
-        `<button data-act="tab" data-id="${k}" class="${P.tab === k ? "is-on" : ""}" ${P.tab === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${icons[k]}</span>${h(t)}</button>`,
-    )
+    .map(([k, t]) => {
+      const on = P.tab === k;
+      const n = badges[k] || 0;
+      const badge = n ? `<b class="pl-nav-count" aria-label="새 소식 ${n}건">${n}</b>` : "";
+      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span aria-hidden="true">${icons[k]}</span>${h(t)}${badge}</button>`;
+    })
     .join("")}</nav>`;
 }
 
-const REPLIES = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
+const REPLIES = { like: "좋아요", think: "생각해 볼게요", dislike: "싫어요" };
 
 function unreadVisits() {
   return (P.home?.visits || []).filter((visit) => {
@@ -302,37 +326,51 @@ function unreadVisits() {
   });
 }
 
+const unreadMessages = () => (P.home?.messages || []).filter((message) => !message.readAt);
+// 조율로 다시 열린 고르기(2번째 이후)
+const newRounds = () => (P.home?.todo || []).filter((item) => item.roundNo > 1);
+
 function markVisitsRead() {
   for (const visit of unreadVisits()) {
     try { localStorage.setItem("goruda-visit:" + visit.sessionId, visit.decidedAt); } catch {}
   }
 }
 
-function settingsSheet() {
-  const leave =
-    P.home?.mode === "link"
-      ? `<button class="pl-secondary pl-wide" data-act="leave">${h(COPY.leaveDevice)}</button>`
-      : `<a class="pl-secondary pl-wide" href="/main">${h(COPY.backToApp)}</a>`;
-  return `<div class="pl-sheet-backdrop" data-act="settings-close"><section class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-settings-title">
-    <h2 id="pl-settings-title">${h(COPY.settingsTitle)}</h2>
-    ${unreadVisits().map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</button>`).join("")}
-    <ul class="pl-list">${(P.home?.messages || []).map((m) => `<li class="pl-inbox-message">
-      <div class="pl-message-bubble"><small>받은 메시지 · ${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
-      ${m.event ? `<strong>${h(m.event.title)}</strong>` : ""}<p>${h(m.text)}</p></div>
-      ${m.reply ? `<div class="pl-message-bubble is-sent"><small>보낸 답장</small><p>${h(REPLIES[m.reply])}</p></div>` : `<details class="pl-reply"><summary>답장하기</summary>
-        <form data-message-reply="${h(m.id)}"><fieldset><legend>답장을 골라요</legend>
-          ${Object.entries(REPLIES).map(([key, text]) => `<label><input type="radio" name="reply" value="${key}" required> ${text}</label>`).join("")}
-        </fieldset><button class="pl-secondary" type="submit">답장 보내기</button></form>
-      </details>`}</li>`).join("") || "<li>아직 받은 메시지가 없어요.</li>"}</ul>
-    ${leave}
-    <button class="pl-primary pl-wide" data-act="settings-close">${h(COPY.close)}</button>
-  </section></div>`;
+function messagesTab() {
+  const rounds = newRounds()
+    .map(
+      (t) => `<button class="pl-todo pl-todo-again" data-act="open-round" data-id="${h(t.roundId)}">
+        <span class="pl-todo-thumbs">${t.events.slice(0, 4).map((e) => photoOrEmpty(e.image)).join("")}</span>
+        <span class="pl-todo-text"><strong>${h(COPY.roundAgain)}</strong><br><small>${h(COPY.roundAgainItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
+    )
+    .join("");
+  const visits = unreadVisits()
+    .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</button>`)
+    .join("");
+  const replyIcon = { like: ICONS.like, think: ICONS.unsure, dislike: ICONS.dislike };
+  const list = (P.home?.messages || [])
+    .map(
+      (m) => `<li class="pl-inbox-message${m.readAt ? "" : " is-new"}">
+      <div class="pl-message-bubble"><small>${h(COPY.teacher)} · ${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
+      ${m.event ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}">${photoOrEmpty(m.event.image)}<span><strong>${h(m.event.title)}</strong><small>${h(COPY.seeEvent)} ›</small></span></button>` : ""}
+      <p>${h(m.text)}</p></div>
+      ${
+        m.reply
+          ? `<div class="pl-message-bubble is-sent"><small>보낸 답장</small><p class="pl-reply-sent">${replyIcon[m.reply]}${h(REPLIES[m.reply])}</p></div>`
+          : `<div class="pl-reply" role="group" aria-label="${h(COPY.replyTitle)}"><p>${h(COPY.replyTitle)}</p><div class="pl-reply-btns">${Object.entries(REPLIES)
+              .map(([key, text]) => `<button class="pl-reply-btn" data-act="reply" data-id="${h(m.id)}" data-reply="${key}">${replyIcon[key]}<small>${h(text)}</small></button>`)
+              .join("")}</div></div>`
+      }</li>`,
+    )
+    .join("");
+  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.messagesTitle)}</h1>${rounds}${visits}
+    ${list ? `<ul class="pl-list">${list}</ul>` : `<p class="pl-sub">${lines(COPY.messagesEmpty)}</p>`}</section>`;
 }
 
 function tabsView() {
-  const body = { home: homeTab, records: recordsTab, visits: visitsTab }[P.tab]();
+  const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab }[P.tab]();
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav">${headerView()}${flash}${body}</div>${navView()}${P.settings ? settingsSheet() : ""}`;
+  return `<div class="pl-page with-nav">${headerView()}${flash}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -370,8 +408,10 @@ function roundView() {
 }
 
 // 카드를 누르면 열리는 설명 카드(뒤집히는 연출)
+const cardOf = (id) => (P.detailCard?.id === id ? P.detailCard : P.round?.cards.find((x) => x.id === id));
 function detailView() {
-  const c = P.round.cards.find((x) => x.id === P.detail);
+  const c = cardOf(P.detail);
+  const pickable = !P.detailCard; // 갈 곳·메시지에서 연 카드는 보기만 한다
   const photos = c.photos.map(safeImg).filter(Boolean);
   const idx = Math.min(P.photoIdx[c.id] || 0, Math.max(0, photos.length - 1));
   const rows = Object.entries(COPY.detailRows)
@@ -380,16 +420,16 @@ function detailView() {
   const speaking = P.speaking === c.id;
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><section class="pl-detail" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <h2 id="pl-detail-title">${h(c.title)}</h2>
-    <div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${stickerChip(P.draft[c.id], "pl-sticker-on")}</div>
+    <div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
     ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}
     <p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>
-    <div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
+    ${pickable ? `<div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
       <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
       <div class="pl-tray">${STICKERS.map(
         (s) =>
           `<button class="pl-tray-btn ${P.draft[c.id] === s.key ? "is-on" : ""}" data-act="pick" data-id="${h(c.id)}" data-sticker="${s.key}" aria-pressed="${P.draft[c.id] === s.key}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
       ).join("")}</div>
-    </div>
+    </div>` : ""}
     <div class="pl-info">${rows}</div>
     <div class="pl-detail-actions">
       ${"speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
@@ -482,12 +522,13 @@ async function markInboxRead() {
 
 let refreshingHome = false;
 async function refreshHomeNotifications() {
-  const canRefresh = () => !document.hidden && P.view === "tabs" && P.tab === "home" && !P.settings && P.home;
+  const canRefresh = () => !document.hidden && P.view === "tabs" && !P.detail && P.home;
   const round = ["round", "done"].includes(P.view) && !P.sending ? P.round : null;
   if (document.hidden || (!canRefresh() && !round) || refreshingHome) return;
   refreshingHome = true;
   try {
     const home = await api("/api/play/me");
+    checkToast(home);
     if (round && P.round === round && !P.sending && ["round", "done"].includes(P.view)) {
       const next = home.todo.find((item) => item.sessionId === round.sessionId && item.roundNo > round.roundNo);
       if (next) {
@@ -500,6 +541,7 @@ async function refreshHomeNotifications() {
     if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
+      if (P.tab === "messages") await markInboxRead();
       render();
     }
   } catch {
@@ -507,6 +549,79 @@ async function refreshHomeNotifications() {
   } finally {
     refreshingHome = false;
   }
+}
+
+async function openTab(tab) {
+  stopSpeaking();
+  P.tab = tab;
+  P.flash = "";
+  P.detail = null;
+  P.detailCard = null;
+  if (location.hash.length > 1) {
+    // 고르기 화면(#round=…)에서 왔으면 주소를 바꿔 route()가 탭 화면을 다시 그리게 한다
+    location.hash = tab === "home" ? "" : tab;
+    return;
+  }
+  if (P.view !== "tabs") await loadHome(); // 후기 쓰기 화면 등
+  if (tab === "messages") {
+    P.home = await api("/api/play/me");
+    noteSeen(P.home);
+    await markInboxRead();
+  }
+  if (tab === "visits") markVisitsRead();
+  render();
+  window.scrollTo(0, 0);
+}
+
+// ── 조율 알림: 지원자가 메시지를 보내거나 다시 고르기를 열면 위에 5초 동안 배지처럼 떴다 사라진다 ──
+const SEEN_KEY = "gw_play_seen";
+function seenSet() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+const freshKeys = (home) => [
+  ...(home?.messages || []).filter((m) => !m.readAt).map((m) => "m:" + m.id),
+  ...(home?.todo || []).filter((t) => t.roundNo > 1).map((t) => "r:" + t.roundId),
+  ...(home?.visits || []).filter((v) => !v.review).map((v) => "v:" + v.sessionId + ":" + v.decidedAt),
+];
+function noteSeen(home) {
+  const seen = seenSet();
+  freshKeys(home).forEach((k) => seen.add(k));
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
+  } catch {}
+}
+let toastTimer = 0;
+function checkToast(home) {
+  const seen = seenSet();
+  const fresh = freshKeys(home).filter((k) => !seen.has(k));
+  noteSeen(home);
+  if (!fresh.length || (P.view === "tabs" && P.tab === "messages")) return;
+  const has = (prefix) => fresh.some((k) => k.startsWith(prefix));
+  const text = has("m:") ? COPY.toastMessage : has("v:") ? COPY.toastVisit : COPY.toastRound;
+  showToast(text);
+}
+function showToast(text) {
+  document.querySelector(".pl-toast")?.remove();
+  clearTimeout(toastTimer);
+  const toast = document.createElement("button");
+  toast.type = "button";
+  toast.className = "pl-toast";
+  toast.setAttribute("role", "status");
+  toast.innerHTML = `<span class="pl-toast-icon" aria-hidden="true">🔔</span><span><strong>${h(text)}</strong><small>${h(COPY.toastTap)}</small></span>`;
+  toast.addEventListener("click", () => {
+    toast.remove();
+    clearTimeout(toastTimer);
+    openTab("messages").catch(showError);
+  });
+  document.body.append(toast);
+  toastTimer = setTimeout(() => {
+    toast.classList.add("is-out");
+    setTimeout(() => toast.remove(), 300);
+  }, 5000);
 }
 
 async function openRound(roundId, { edit = false } = {}) {
@@ -577,33 +692,50 @@ async function act(name, el, event) {
       case "review-close":
       case "review-space":
         P.view = "tabs";
-        P.tab = name === "review-space" ? "records" : "visits";
+        P.tab = "visits";
         render();
         break;
       case "visit-notice":
-        P.settings = false;
-        P.tab = "visits";
-        markVisitsRead();
+        await openTab("visits");
+        break;
+      case "nav":
+        await openTab(id);
+        break;
+      case "logout":
+        if (!confirm(COPY.logoutConfirm)) break;
+        await api("/api/mobile/logout", { method: "POST" }).catch(() => {});
+        try {
+          sessionStorage.removeItem("gw_token");
+        } catch {}
+        location.replace("/main");
+        break;
+      case "visit-detail": {
+        const visit = P.home.visits.find((v) => v.sessionId === id);
+        if (!visit?.card) break;
+        P.detailCard = visit.card;
+        P.detail = visit.card.id;
+        render();
+        app.querySelector(".pl-detail .pl-primary")?.focus();
+        break;
+      }
+      case "message-detail": {
+        const message = P.home.messages.find((m) => String(m.id) === id);
+        if (!message?.card) break;
+        P.detailCard = message.card;
+        P.detail = message.card.id;
+        render();
+        app.querySelector(".pl-detail .pl-primary")?.focus();
+        break;
+      }
+      case "reply": {
+        el.closest(".pl-reply-btns")?.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        const message = P.home.messages.find((m) => String(m.id) === id);
+        const { reply, readAt } = await post("/api/play/messages/" + encodeURIComponent(id) + "/reply", { reply: el.dataset.reply });
+        if (message) Object.assign(message, { reply, readAt });
+        P.flash = COPY.replySent;
         render();
         break;
-      case "tab":
-        P.tab = id;
-        if (id === "visits") markVisitsRead();
-        P.flash = "";
-        render();
-        break;
-      case "settings":
-        P.home = await api("/api/play/me");
-        P.settings = true;
-        await markInboxRead();
-        render();
-        app.querySelector(".pl-sheet .pl-primary")?.focus();
-        break;
-      case "settings-close":
-        if (event && el.classList.contains("pl-sheet-backdrop") && event.target !== el) break; // 시트 안쪽 클릭은 무시
-        P.settings = false;
-        render();
-        break;
+      }
       case "open-round":
         P.flash = "";
         location.hash = "round=" + id;
@@ -657,11 +789,12 @@ async function act(name, el, event) {
         if (event && el.classList.contains("pl-sheet-backdrop") && event.target !== el) break;
         stopSpeaking();
         P.detail = null;
+        P.detailCard = null;
         render();
         break;
       case "photo-prev":
       case "photo-next": {
-        const c = P.round.cards.find((x) => x.id === id);
+        const c = cardOf(id);
         const n = Math.max(1, c.photos.length);
         P.photoIdx[id] = ((P.photoIdx[id] || 0) + (name === "photo-next" ? 1 : -1) + n) % n;
         render();
@@ -671,7 +804,7 @@ async function act(name, el, event) {
         const speaking = P.speaking === id;
         stopSpeaking();
         if (!speaking) {
-          const c = P.round.cards.find((x) => x.id === id);
+          const c = cardOf(id);
           const u = new SpeechSynthesisUtterance(c.title + ". " + c.easyExplanation);
           u.lang = "ko-KR";
           u.rate = 0.9;
@@ -755,25 +888,6 @@ async function act(name, el, event) {
 
 app.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (form.dataset.messageReply) {
-    event.preventDefault();
-    const button = form.querySelector("button[type='submit']");
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      const message = P.home.messages.find((entry) => String(entry.id) === form.dataset.messageReply);
-      const { reply, readAt } = await post("/api/play/messages/" + encodeURIComponent(form.dataset.messageReply) + "/reply",
-        { reply: new FormData(form).get("reply") });
-      if (message) Object.assign(message, { reply, readAt });
-      P.error = "";
-      render();
-      app.querySelector(".pl-sheet .pl-primary")?.focus();
-    } catch (error) {
-      P.error = error.message;
-      render();
-    }
-    return;
-  }
   if (form.id !== "pl-review-form") return;
   event.preventDefault();
   const button = form.querySelector("button");
@@ -809,7 +923,6 @@ app.addEventListener("click", (e) => {
 app.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (P.detail) act("detail-close", app);
-  else if (P.settings) act("settings-close", app);
   else if (P.picked) {
     P.picked = null;
     render();
@@ -843,22 +956,29 @@ async function route() {
   const m = /^#round=([0-9a-f-]{36})$/.exec(location.hash);
   try {
     stopSpeaking();
-    P.settings = false;
+    P.detail = null;
+    P.detailCard = null;
     if (m) await openRound(m[1]);
     else {
       await loadHome();
-      if (location.hash === "#visits") {
-        P.tab = "visits";
-        markVisitsRead();
+      const tab = location.hash.slice(1);
+      if (["records", "messages", "visits"].includes(tab)) {
+        P.tab = tab;
         history.replaceState(history.state, "", location.pathname + location.search);
-      } else if (location.hash === "#messages") {
-        P.settings = true;
-        history.replaceState(history.state, "", location.pathname + location.search);
-        await markInboxRead();
+        if (tab === "visits") markVisitsRead();
       }
+      checkToast(P.home);
+      if (P.tab === "messages") await markInboxRead();
     }
+    // /main 에서 그룹에 막 들어왔으면 한 번 알려 준다
+    try {
+      const joined = sessionStorage.getItem("gw_joined_group");
+      if (joined && !m) {
+        sessionStorage.removeItem("gw_joined_group");
+        P.flash = `✓ ‘${joined}’ 그룹에 들어왔어요!`;
+      }
+    } catch {}
     render();
-    if (P.settings) app.querySelector(".pl-sheet .pl-primary")?.focus();
     window.scrollTo(0, 0);
   } catch (e) {
     showError(e);
@@ -866,5 +986,5 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", refreshHomeNotifications);
-setInterval(refreshHomeNotifications, 30000);
+setInterval(refreshHomeNotifications, 15000);
 route();
