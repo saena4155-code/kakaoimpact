@@ -178,6 +178,13 @@ async function document(url, hosts, { includeImages = false } = {}) {
     }));
     result.exhibitionNames = exhibitionFields.filter(({ label }) => /^전시\s*명$/u.test(label)).map(({ value }) => value);
     result.exhibitionSummary = exhibitionFields.find(({ label }) => /^전시\s*(?:요약|소개|내용)$/u.test(label))?.value || "";
+    if (/^(?:www\.)?museum\.go\.kr$/iu.test(new URL(r.url).hostname)) {
+      const intro = $(".board-view-content .outview-txt-box .view-info-cont").first();
+      result.exhibitionBody = intro.children().toArray().map((node) => normalize($(node).text())).filter(Boolean).join("\n") || normalize(intro.text());
+      const contact = exhibitionFields.find(({ label }) => /^담당\s*부서$/u.test(label))?.value || "";
+      result.exhibitionPhone = contact.match(/\b02-\d{3,4}-\d{4}\b/u)?.[0] || "";
+      result.museumAddress = text.match(/(?:서울시|서울특별시)\s+용산구\s+서빙고로\s+137\b/u)?.[0] || "";
+    }
     const images = new Set();
     const contentImages = $("main img,article img");
     const nodes = [...(contentImages.length ? contentImages : $("img")).toArray(), ...$("meta[property='og:image']").toArray()];

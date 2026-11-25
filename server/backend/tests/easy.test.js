@@ -21,6 +21,13 @@ test("페이지 전체가 한 줄에 저장된 경우 메뉴·일정·후원 정
   assert.equal(cleanExhibitionDescription(intro), intro);
 });
 
+test("웹사이트 메뉴가 포함된 자료는 소개 구간을 읽거나 빈 설명으로 둔다", () => {
+  const intro = "《작품을 만나는 시간》은 그림을 보며 일상의 풍경을 새롭게 발견하도록 이끄는 전시입니다.";
+  assert.equal(cleanExhibitionDescription("조회수 732 추가 입력 행사기간 2026.11.4 ■전시소개 " + intro + " ■작품소개 작품 목록"), intro);
+  assert.equal(cleanExhibitionDescription("뒤로가기 메뉴 전시와 프로그램 전시 안내 *전시장 1층입니다. " + intro + " ○ 전시 연계 프로그램 안내"), intro);
+  assert.equal(cleanExhibitionDescription("뒤로가기 메뉴 전시와 프로그램 도슨트안내 본 전시는 도슨트를 운영하지 않습니다."), "");
+});
+
 test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and search", async () => {
   const { createAI } = require("../ai");
   const { aiProvider, aiKey, model } = config;

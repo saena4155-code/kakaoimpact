@@ -1516,14 +1516,6 @@ a {
   letter-spacing: 2px;
   color: #376d40;
 }
-.gw-group-leave {
-  width: auto;
-  flex: none;
-  min-height: 40px;
-  padding: 8px 12px;
-  margin: 0;
-  font-size: 14px;
-}
 .gw-group-delete {
   color: #b3261e;
   margin-bottom: 0;
@@ -1679,4 +1671,21 @@ a {
 .gw-dday-ended {
   color: #56574e;
   background: #eeede8;
+}
+.gwp-replies {
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.gwp-read-replies {
+  margin-block: 12px;
+}
+.gw-visit-history > summary {
+  font-size: 1.17rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gw-visit-history details > summary {
+  margin-block: 10px;
+  cursor: pointer;
 }

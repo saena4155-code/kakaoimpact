@@ -175,10 +175,14 @@ function createPlay(db, { events, cards, mobile }) {
         }
       : null;
 
-  // 그룹으로 연 투표는 지금도 그 그룹 구성원일 때만 고를 수 있다(그룹 해제·삭제 뒤에는 기록만 남는다).
-  const inGroup = (session, clientId) =>
-    !session.group_id ||
-    !!db.get("SELECT 1 AS x FROM ut_group_members WHERE group_id=? AND client_id=?", [session.group_id, clientId]);
+  // 개인 링크 초대는 해당 투표에서만 유효하다. 계정 참여자는 그룹 구성원이어야 한다.
+  function canVoteInGroup(session, client) {
+    if (!session.group_id) return true;
+    if (!client.user_id) {
+      return !!db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NULL", [session.group_id]);
+    }
+    return !!db.get("SELECT 1 FROM ut_group_members WHERE group_id=? AND client_id=?", [session.group_id, client.id]);
+  }
 
   // 이 라운드에서 viewer가 응답할 당사자(초대받은 당사자 중 하나)
   function roundAccess(v, roundId) {
@@ -201,7 +205,7 @@ function createPlay(db, { events, cards, mobile }) {
       sessionId: session.id,
       roundNo: round.round_no,
       isLatest: latest.id === round.id,
-      open: sessionOpen(session) && latest.id === round.id && inGroup(session, client.id),
+      open: sessionOpen(session) && latest.id === round.id && canVoteInGroup(session, client),
       question: "어느 전시에 가고 싶어요?",
       cards: round.eventIds.map((id) => cards.card(session.id, id)),
       confirmed: confirmedJson(answers),
@@ -213,7 +217,7 @@ function createPlay(db, { events, cards, mobile }) {
     if (latestRound(session).id !== round.id)
       throw httpError(409, "새로 고를 내용이 있어요. 처음 화면에서 다시 열어 주세요.");
     if (!sessionOpen(session)) throw httpError(410, "고르는 시간이 끝났어요. 지원자 선생님께 알려 주세요.");
-    if (!inGroup(session, client.id)) throw httpError(403, "그룹에서 나와서 더 고를 수 없어요.");
+    if (!canVoteInGroup(session, client)) throw httpError(403, "그룹에서 나와서 더 고를 수 없어요.");
     const list = Array.isArray(input.answers) ? input.answers : null;
     if (!list || list.length !== round.eventIds.length) throw httpError(400, "모든 사진에 스티커를 붙여 주세요.");
     const seen = new Set();
@@ -247,6 +251,7 @@ function createPlay(db, { events, cards, mobile }) {
       done = [],
       visits = [];
     const ids = v.clients.map((c) => c.id);
+    const clients = new Map(v.clients.map((client) => [client.id, client]));
     if (ids.length) {
       const rows = db.all(
         `SELECT s.*, i.client_id FROM ut_sessions s JOIN play_invites i ON i.session_id=s.id
@@ -255,6 +260,7 @@ function createPlay(db, { events, cards, mobile }) {
       );
       for (const s of rows) {
         const r = latestRound(s);
+        const open = sessionOpen(s) && canVoteInGroup(s, clients.get(s.client_id));
         const answers = answersOf(r.id, s.client_id);
         const titles = r.eventIds.map((id) => cards.thumb(s.id, id));
         const item = {
@@ -270,9 +276,9 @@ function createPlay(db, { events, cards, mobile }) {
             ...item,
             answers: Object.fromEntries(answers.map((a) => [a.event_id, a.value])),
             confirmedAt: answers[0].confirmed_at,
-            editable: sessionOpen(s) && inGroup(s, s.client_id),
+            editable: open,
           });
-        else if (sessionOpen(s) && inGroup(s, s.client_id)) todo.push(item);
+        else if (open) todo.push(item);
         const d = latestDecision(s.id);
         if (d?.decision === "visit" && d.event_id) {
           const review = db.get("SELECT mood FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [s.id, s.client_id, d.event_id]);
@@ -283,7 +289,10 @@ function createPlay(db, { events, cards, mobile }) {
     const groups = ids.length
       ? db
           .all(
-            `SELECT DISTINCT g.name FROM ut_group_members m JOIN ut_groups g ON g.id=m.group_id
+            `SELECT DISTINCT g.name FROM (
+               SELECT group_id,client_id,joined_at FROM ut_group_members
+               UNION ALL SELECT group_id,client_id,joined_at FROM ut_group_guests
+             ) m JOIN ut_groups g ON g.id=m.group_id
              WHERE g.deleted_at IS NULL AND m.client_id IN (${ids.map(() => "?").join(",")}) ORDER BY m.joined_at`,
             ids,
           )
@@ -350,7 +359,9 @@ function createPlay(db, { events, cards, mobile }) {
 
   // ── 지원자: 결과 요약·참여자·결정·새 라운드 ───────────────────────────────
   const latestDecision = (sessionId) =>
-    db.get("SELECT * FROM play_decisions WHERE session_id=? ORDER BY id DESC LIMIT 1", [sessionId]);
+    db.get(`SELECT * FROM play_decisions WHERE session_id=? AND
+      (round_id IS NULL OR round_id=(SELECT id FROM play_rounds WHERE session_id=? ORDER BY round_no DESC LIMIT 1))
+      ORDER BY id DESC LIMIT 1`, [sessionId, sessionId]);
 
   function summary(workerId, sessionId) {
     const s = ownSession(workerId, sessionId);
@@ -420,9 +431,10 @@ function createPlay(db, { events, cards, mobile }) {
       decision: decision || null,
       visitPrep: decision?.decision === "visit" && prep.eventId === decision.event_id ? prep : {},
       decisions: db.all("SELECT * FROM play_decisions WHERE session_id=? ORDER BY id DESC LIMIT 20", [s.id]),
-      messageReplies: db.all(`SELECT c.alias,m.event_id,m.message,r.reply,r.replied_at
+      messageReplies: db.all(`SELECT m.id,c.alias,m.event_id,m.message,r.reply,r.replied_at,v.read_at
         FROM play_coordination_messages m JOIN play_coordination_receipts r ON r.message_id=m.id
-        JOIN clients c ON c.id=m.client_id WHERE m.session_id=? AND r.reply IS NOT NULL ORDER BY r.replied_at DESC LIMIT 30`, [s.id]),
+        JOIN clients c ON c.id=m.client_id LEFT JOIN play_coordination_reply_reads v ON v.message_id=m.id
+        WHERE m.session_id=? AND r.reply IS NOT NULL ORDER BY v.read_at IS NOT NULL,r.replied_at DESC,m.id DESC`, [s.id]),
     };
   }
 
@@ -437,6 +449,29 @@ function createPlay(db, { events, cards, mobile }) {
       link = issueLink(client, workerId, s.id, origin);
     });
     return { client: { id: client.id, alias: client.alias }, link };
+  }
+
+  function inviteGroupGuest(workerId, groupId, input, origin) {
+    const group = db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, workerId]);
+    if (!group) throw httpError(404, "그룹을 찾을 수 없어요.");
+    const alias = String(input.alias || "").trim();
+    const existingId = String(input.clientId || "");
+    if (!existingId && (alias.length < 1 || alias.length > 24))
+      throw httpError(400, "부를 이름을 1~24자로 입력해 주세요.");
+    return db.tx(() => {
+      let client;
+      if (existingId) {
+        if (!db.get("SELECT 1 FROM ut_group_guests WHERE group_id=? AND client_id=?", [group.id, existingId]))
+          throw httpError(404, "이 그룹의 참여자를 찾을 수 없어요.");
+        client = ownClient(workerId, existingId);
+      } else {
+        client = createClient(workerId, alias);
+        db.run("INSERT INTO ut_group_guests(group_id,client_id,joined_at) VALUES(?,?,?)", [group.id, client.id, nowIso()]);
+      }
+      for (const session of db.all("SELECT * FROM ut_sessions WHERE group_id=?", [group.id]))
+        if (sessionOpen(session)) invite(session.id, client.id);
+      return { client: { id: client.id, alias: client.alias }, link: issueLink(client, workerId, null, origin) };
+    });
   }
 
   function newLink(workerId, clientId, input, origin) {
@@ -474,12 +509,12 @@ function createPlay(db, { events, cards, mobile }) {
     const reason = String(input.reason || "").trim();
     if (
       !Array.isArray(ids) ||
-      ids.length < 2 ||
+      ids.length < 1 ||
       ids.length > MAX_EVENTS ||
       new Set(ids).size !== ids.length ||
       ids.some((x) => typeof x !== "string" || x.length > 200)
     )
-      throw httpError(400, `전시는 2~${MAX_EVENTS}개 골라 주세요.`);
+      throw httpError(400, `전시는 1~${MAX_EVENTS}개 골라 주세요.`);
     for (const id of ids) if (!events.exists(id)) throw httpError(400, "목록에 없는 전시가 포함되어 있어요.");
     if (reason.length > 500) throw httpError(400, "이유는 500자 이내로 적어 주세요.");
     const last = latestRound(s);
@@ -564,8 +599,22 @@ function createPlay(db, { events, cards, mobile }) {
 
     // 지원자 쪽 (Bearer)
     const worker = () => mobile.requireUser(req, "worker", "지원자만 할 수 있어요.");
+    if (parts[0] === "groups" && parts.length === 3 && parts[2] === "participants" && method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      return (send(inviteGroupGuest(worker().id, parts[1], await body(), origin), 201), true);
+    }
     if (parts[0] === "sessions" && parts.length === 2 && method === "GET")
       return (send(summary(worker().id, parts[1])), true);
+    if (parts[0] === "sessions" && parts.length === 5 && parts[2] === "replies" && parts[4] === "read" && method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const session = ownSession(worker().id, parts[1]);
+      const id = Number(parts[3]);
+      if (!Number.isSafeInteger(id) || id <= 0 || !db.get(`SELECT 1 FROM play_coordination_messages m
+        JOIN play_coordination_receipts r ON r.message_id=m.id WHERE m.id=? AND m.session_id=? AND r.reply IS NOT NULL`, [id, session.id]))
+        throw httpError(404, "답장을 찾을 수 없어요.");
+      db.run("INSERT OR IGNORE INTO play_coordination_reply_reads(message_id,read_at) VALUES(?,?)", [id, nowIso()]);
+      return (send({ ok: true }), true);
+    }
     if (parts[0] === "sessions" && parts.length === 3 && method === "POST" && ["message", "visit-prep"].includes(parts[2])) {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
       const session = ownSession(worker().id, parts[1]);

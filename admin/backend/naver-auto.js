@@ -310,7 +310,8 @@ async function enrich(db, id, f, candidates, { protectEdits = false, registeredO
   let introduction = null;
   for (const page of orderedPages) {
     const blocks = (page.paragraphs || []).join("\n");
-    const original = cleanExhibitionDescription(page.exhibitionSummary) || labeledIntroduction(blocks) || extractIntroduction(blocks, title);
+    const original = cleanExhibitionDescription(page.exhibitionBody) || cleanExhibitionDescription(page.exhibitionSummary) ||
+      labeledIntroduction(blocks) || extractIntroduction(blocks, title);
     if (original.length >= 30) {
       introduction = { original, url: page.url, official: page.official };
       break;
@@ -329,7 +330,14 @@ async function enrich(db, id, f, candidates, { protectEdits = false, registeredO
     if (!row) return "needs_review";
     const latest = JSON.parse(row.fields);
     if (naver.fingerprint(latest) !== naver.fingerprint(f)) return "needs_review";
-    const offered = matched.map(({ text, url }) => ({ facts: extractFacts(text, latest), url }));
+    const offered = matched.map(({ text, url, exhibitionPhone, museumAddress }) => ({
+      facts: {
+        ...extractFacts(text, latest),
+        ...(registeredOnly && exhibitionPhone ? { phone: exhibitionPhone } : {}),
+        ...(registeredOnly && museumAddress ? { address: museumAddress } : {}),
+      },
+      url,
+    }));
     const facts = {};
     for (const key of new Set(offered.flatMap((page) => Object.keys(page.facts)))) {
       const sources = offered.filter((page) => page.facts[key]);
@@ -406,8 +414,10 @@ function createRunner(db) {
           }
         }
         const fp = naver.fingerprint(f);
+        // Recheck older institution matches once when the official-list lookup is introduced.
+        const autoFingerprint = (fields) => naver.fingerprint(fields) + (registered ? ":museum-detail-v1" : "");
         const prior = db.get("SELECT fingerprint,checked_at,result FROM gw_naver_auto WHERE event_id=?", [row.id]);
-        if (!batch && prior?.fingerprint === fp) {
+        if (!batch && prior?.fingerprint === autoFingerprint(f)) {
           const failed = prior.result === "search_error" || prior.result === "error";
           if (!failed || Date.now() - Date.parse(prior.checked_at) < 7 * 86400000) continue;
         }
@@ -427,7 +437,7 @@ function createRunner(db) {
               progress.processed++;
               progress.found++;
               db.run("INSERT OR REPLACE INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?,'')",
-                [row.id, naver.fingerprint(f), new Date().toISOString(), direct]);
+                [row.id, autoFingerprint(f), new Date().toISOString(), direct]);
               continue;
             }
             if (direct === "manual_skip" && batch) {
@@ -476,7 +486,7 @@ function createRunner(db) {
         }
         db.run(
           "INSERT INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked_at=excluded.checked_at,result=excluded.result,error=excluded.error",
-          [row.id, naver.fingerprint(f), new Date().toISOString(), result, error],
+          [row.id, autoFingerprint(f), new Date().toISOString(), result, error],
         );
         progress.processed++;
         if (["official_api", "auto_matched_official_url", "human_verified"].includes(result)) progress.found++;

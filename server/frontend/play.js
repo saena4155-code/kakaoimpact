@@ -495,10 +495,19 @@ async function markInboxRead() {
 let refreshingHome = false;
 async function refreshHomeNotifications() {
   const canRefresh = () => !document.hidden && P.view === "tabs" && P.tab === "home" && !P.settings && P.home;
-  if (!canRefresh() || refreshingHome) return;
+  const round = ["round", "done"].includes(P.view) && !P.sending ? P.round : null;
+  if (document.hidden || (!canRefresh() && !round) || refreshingHome) return;
   refreshingHome = true;
   try {
     const home = await api("/api/play/me");
+    if (round && P.round === round && !P.sending && ["round", "done"].includes(P.view)) {
+      const next = home.todo.find((item) => item.sessionId === round.sessionId && item.roundNo > round.roundNo);
+      if (next) {
+        P.home = home;
+        location.hash = "round=" + next.roundId;
+      }
+      return;
+    }
     if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
@@ -513,7 +522,14 @@ async function refreshHomeNotifications() {
 
 async function openRound(roundId, { edit = false } = {}) {
   const r = await api("/api/play/rounds/" + encodeURIComponent(roundId));
-  if (!P.home) P.home = await api("/api/play/me").catch(() => null);
+  if (!P.home || r.isLatest === false) P.home = await api("/api/play/me").catch(() => null);
+  if (r.isLatest === false) {
+    const next = P.home?.todo.find((item) => item.sessionId === r.sessionId && item.roundNo > r.roundNo);
+    if (next) {
+      location.hash = "round=" + next.roundId;
+      return;
+    }
+  }
   Object.assign(P, { round: r, active: null, detail: null, picked: null, notice: "" });
   if (r.confirmed && !edit) {
     P.view = "done";
