@@ -533,7 +533,7 @@ function accessCommunityView() {
       const name = ACCESS_ITEMS.find(([key]) => key === request.field)?.[2] || request.field;
       return `<article class="gw-access-post">
         <div class="gw-request-heading"><strong>${h(name)} · ${h(requestStatus[request.requested_status])}</strong>
-          <span class="${request.resolved_at ? "gw-request-done" : "sub"}">${request.resolved_at ? "✓ 반영 완료" : "확인 대기"}</span></div>
+          <span class="${request.resolved_at ? "gw-request-done" : "sub"}">${request.rejected_at ? "반려됨" : request.resolved_at ? "✓ 반영 완료" : "확인 대기"}</span></div>
         <p class="gw-access-body">${h(request.body)}</p><p class="sub">${h(request.created_at.slice(0, 10))} 요청</p>
       </article>`;
     }).join("") || '<p class="sub">이 전시에 보낸 요청이 없어요.</p>'}</section>` : "";

@@ -31,13 +31,23 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
   }
   if (action === "accessibility-requests" && req.method === "GET") {
     const labels = mapAccessibility(null);
-    const total = db.get("SELECT count(*) AS n FROM gw_access_requests WHERE resolved_at IS NULL").n;
+    const total = db.get("SELECT count(*) AS n FROM gw_access_requests WHERE resolved_at IS NULL AND rejected_at IS NULL").n;
     const items = db.all(
       `SELECT r.*,json_extract(e.fields,'$.title.value') AS title
        FROM gw_access_requests r JOIN events e ON e.id=r.event_id
-       WHERE r.resolved_at IS NULL ORDER BY r.id LIMIT 50`,
+       WHERE r.resolved_at IS NULL AND r.rejected_at IS NULL ORDER BY r.id LIMIT 50`,
     ).map((row) => ({ ...row, label: labels[row.field]?.label || row.field }));
     return send({ items, total });
+  }
+  const rejection = /^accessibility-requests\/(\d+)\/reject$/u.exec(action);
+  if (rejection && req.method === "POST") {
+    if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
+    const id = Number(rejection[1]);
+    if (!Number.isSafeInteger(id)) throw httpError(400, "요청을 확인해 주세요.");
+    const result = db.run("UPDATE gw_access_requests SET rejected_at=? WHERE id=? AND resolved_at IS NULL AND rejected_at IS NULL",
+      [new Date().toISOString(), id]);
+    if (!result.changes) throw httpError(409, "이미 처리됐거나 찾을 수 없는 요청입니다.");
+    return send({ ok: true });
   }
   if (action === "naver/recheck" && ["GET", "POST"].includes(req.method)) {
     if (!naverAuto) throw httpError(503, "전시 재검색을 사용할 수 없습니다.");
@@ -199,7 +209,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
   if (action.startsWith("accessibility/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
     const id = decodeURIComponent(action.slice("accessibility/".length));
-    const { values } = await readJson(req, 2048, "내용이 너무 큽니다.");
+    const { values, requestId } = await readJson(req, 2048, "내용이 너무 큽니다.");
     const items = mapAccessibility(null);
     if (!values || typeof values !== "object" || Array.isArray(values))
       throw httpError(400, "접근성 항목을 확인해 주세요.");
@@ -208,6 +218,14 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       !Object.hasOwn(items, key) || !["AVAILABLE", "UNAVAILABLE", "UNKNOWN"].includes(status)
     )) throw httpError(400, "접근성 항목 또는 상태가 올바르지 않습니다.");
     const updated = db.tx(() => {
+      if (requestId !== undefined) {
+        const request = Number.isSafeInteger(requestId) && db.get(
+          "SELECT field,requested_status FROM gw_access_requests WHERE id=? AND event_id=? AND resolved_at IS NULL AND rejected_at IS NULL",
+          [requestId, id],
+        );
+        if (!request || entries.length !== 1 || values[request.field] !== request.requested_status)
+          throw httpError(409, "이미 처리됐거나 요청 내용이 일치하지 않습니다.");
+      }
       const event = db.get("SELECT id FROM events WHERE id=?", [id]);
       if (!event) throw httpError(404, "전시를 찾지 못했습니다.");
       const previous = db.get("SELECT items FROM accessibility_event_overrides WHERE event_id=?", [id]);
@@ -217,7 +235,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
         [id, JSON.stringify({ ...loads(previous?.items, {}), ...values }), timestamp],
       );
       for (const [key, status] of entries)
-        db.run("UPDATE gw_access_requests SET resolved_at=? WHERE event_id=? AND field=? AND requested_status=? AND resolved_at IS NULL",
+        db.run("UPDATE gw_access_requests SET resolved_at=? WHERE event_id=? AND field=? AND requested_status=? AND resolved_at IS NULL AND rejected_at IS NULL",
           [timestamp, id, key, status]);
       return accessibility.forEvent(id);
     });

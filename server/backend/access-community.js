@@ -54,7 +54,7 @@ function createAccessCommunity(db, mobile) {
       byQuestion.get(answer.parent_id).push(answer);
     }
     const requests = user.role === "worker" ? db.all(
-      `SELECT id,field,requested_status,body,created_at,resolved_at FROM gw_access_requests
+      `SELECT id,field,requested_status,body,created_at,resolved_at,rejected_at FROM gw_access_requests
        WHERE event_id=? AND requester_id=? ORDER BY id DESC`, [eventId, user.id],
     ) : [];
     return { posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed, requests };

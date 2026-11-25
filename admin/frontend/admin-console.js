@@ -155,7 +155,7 @@ async function loadAccessRequests() {
       try {
         const result = await api("accessibility/" + encodeURIComponent(request.event_id), {
           method: "PUT",
-          body: JSON.stringify({ values: { [request.field]: request.requested_status } }),
+          body: JSON.stringify({ requestId: request.id, values: { [request.field]: request.requested_status } }),
         });
         if (current === request.event_id) renderAccessibilityEditor(result.accessibility);
         await loadAccessRequests();
@@ -168,7 +168,26 @@ async function loadAccessRequests() {
     };
     const actions = document.createElement("div");
     actions.className = "actions";
-    actions.append(open, apply);
+    const reject = document.createElement("button");
+    reject.className = "btn secondary";
+    reject.type = "button";
+    reject.textContent = "반려";
+    reject.onclick = async () => {
+      if (!confirm("이 요청을 반려할까요? 현재 접근성 정보는 유지됩니다.")) return;
+      reject.disabled = true;
+      apply.disabled = true;
+      try {
+        await api("accessibility-requests/" + encodeURIComponent(request.id) + "/reject", { method: "POST" });
+        await loadAccessRequests();
+        notice("요청을 반려했습니다.");
+      } catch (error) {
+        notice(error.message, true);
+      } finally {
+        reject.disabled = false;
+        apply.disabled = false;
+      }
+    };
+    actions.append(open, apply, reject);
     card.append(heading, description, actions);
     list.append(card);
   }
