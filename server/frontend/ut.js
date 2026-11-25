@@ -238,10 +238,10 @@ function participantHome() {
   if (!S.groupsLoaded) return '<p class="sub center">불러오는 중이에요…</p>';
   const inbox = '<button class="btn outline" data-action="go-play" data-value="messages">🔔 받은 메시지</button>';
   if (!S.groups.length)
-    return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}${inbox}</section><div class="gw-home-logout"><button class="btn ghost" data-action="logout">로그아웃</button></div>`;
+    return `<section class="gw-group-join"><div class="gw-group-join-art" aria-hidden="true">👥</div><h2>${h(S.user.nickname)}님, 반가워요!</h2><p class="sub">지원자 선생님께 받은 참여 코드를 넣으면<br>그룹에 들어가요.</p>${S.joinOpen ? joinForm() : '<button class="btn gw-join-big" data-action="join-open">🎟️ 참여 코드 입력하기</button>'}${inbox}</section>`;
   const joined = S.joinedGroup;
   S.joinedGroup = "";
-  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button><button class="tile" data-action="logout"><span>🚪</span>로그아웃</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b></div>`).join("")}</section>`;
+  return `${joined ? `<p class="gw-explain-ok" role="status">✓ ‘${h(joined)}’ 그룹에 들어왔어요!</p>` : ""}<section class="panel">${title(`${h(S.user.nickname)}님, 반가워요!`, "그룹에서 함께 고를 전시가 오면 여기에 보여요.")}${inbox}<div id="gw-p-sessions"><p class="sub">불러오는 중이에요…</p></div></section><div class="tiles"><button class="tile" data-action="go-play"><span>❤️</span>내 선택</button><button class="tile" data-action="page" data-value="join"><span>👥</span>다른 그룹 가입</button></div><section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b></div>`).join("")}</section>`;
 }
 async function loadParticipantSessions() {
   try {
