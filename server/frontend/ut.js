@@ -764,7 +764,7 @@ function render() {
     (S.user ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     view +
-    (S.user ? nav() : "") +
+    (S.user && !(S.user.role === "worker" && S.page === "home") ? nav() : "") +
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
       : "");
