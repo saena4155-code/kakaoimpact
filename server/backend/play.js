@@ -16,6 +16,13 @@
 const crypto = require("node:crypto");
 const { httpError, readJson, cookie, cookies, sha256, newToken, nowIso, secondsUntil, rateLimiter } = require("./http");
 
+const QRCode = require("qrcode");
+const { publicLinkBase } = require("./config");
+const { validDate } = require("./core");
+const { canManageGroup, canReadGroupActivity } = require("./organizations");
+const { publicExhibitionUrl, publicExhibitionDetailUrl } = require("./exhibition-url");
+const { todayKST } = require("./http");
+
 const PLAY_COOKIE = "gw_play";
 const LINK_DAYS = 14; // 링크 유효 기간
 const DEVICE_SESSION_DAYS = 30; // 링크로 들어온 기기의 로그인 유지 기간
@@ -44,7 +51,8 @@ function createPlay(db, { events, cards, mobile }) {
 
   function ownSession(workerId, sessionId) {
     const row = ID_RE.test(sessionId) ? getSession(sessionId) : null;
-    if (!row || row.worker_id !== workerId) throw httpError(404, "투표를 찾을 수 없어요.");
+    if (!row || row.worker_id !== workerId || !canManageGroup(db,row.group_id,workerId))
+      throw httpError(404, "투표를 찾을 수 없어요.");
     return row;
   }
 
@@ -141,12 +149,15 @@ function createPlay(db, { events, cards, mobile }) {
         "SELECT c.* FROM clients c JOIN client_sessions s ON s.client_id=c.id WHERE s.token_hash=? AND s.expires_at>?",
         [sha256(t), nowIso()],
       );
-      if (c) return { kind: "link", alias: c.alias, clients: [c] };
+      if (c) {
+        const shared = db.get("SELECT round_id,choice_mode FROM shared_play_sessions WHERE token_hash=?", [sha256(t)]);
+        return { kind: shared ? "shared" : "link", alias: c.alias, clients: [c], shared };
+      }
     }
     const user = mobile.user(req);
     if (user?.role === "participant") {
       const list = db.all("SELECT * FROM clients WHERE user_id=?", [user.id]);
-      return { kind: "account", alias: user.nickname, clients: list };
+      return { kind: "account", alias: user.nickname, userId: user.id, clients: list };
     }
     return null;
   }
@@ -181,11 +192,14 @@ function createPlay(db, { events, cards, mobile }) {
     if (!client.user_id) {
       return !!db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NULL", [session.group_id]);
     }
-    return !!db.get("SELECT 1 FROM ut_group_members WHERE group_id=? AND client_id=?", [session.group_id, client.id]);
+    return !!db.get(`SELECT 1 FROM ut_group_members gm LEFT JOIN organization_groups og ON og.group_id=gm.group_id
+      LEFT JOIN organization_members om ON om.organization_id=og.organization_id AND om.user_id=gm.user_id AND om.active=1
+      WHERE gm.group_id=? AND gm.client_id=? AND (og.organization_id IS NULL OR om.role='participant')`, [session.group_id, client.id]);
   }
 
   // 이 라운드에서 viewer가 응답할 당사자(초대받은 당사자 중 하나)
   function roundAccess(v, roundId) {
+    if (v.shared && v.shared.round_id !== roundId) throw httpError(404, "고를 내용을 찾지 못했어요.");
     const round = ID_RE.test(roundId) ? db.get("SELECT * FROM play_rounds WHERE id=?", [roundId]) : null;
     if (!round) throw httpError(404, "고를 내용을 찾지 못했어요.");
     const session = getSession(round.session_id);
@@ -212,6 +226,23 @@ function createPlay(db, { events, cards, mobile }) {
     };
   }
 
+  function sharedResults(v, roundId) {
+    const { round, session } = roundAccess(v, roundId);
+    if (sessionOpen(session) && latestRound(session).id === round.id)
+      throw httpError(409, "투표가 끝나면 함께 결과를 볼 수 있어요.");
+    const totals = new Map(round.eventIds.map((id) => [id, { like: 0, unsure: 0, dislike: 0 }]));
+    const rows = db.all(`SELECT p.event_id, p.value, COUNT(*) AS count
+      FROM play_responses p
+      JOIN (SELECT client_id, MAX(submission) AS submission FROM play_responses
+            WHERE round_id=? GROUP BY client_id) latest USING (client_id, submission)
+      WHERE p.round_id=? GROUP BY p.event_id,p.value`, [round.id, round.id]);
+    for (const row of rows) {
+      const count = totals.get(row.event_id);
+      if (count) count[row.value] = row.count;
+    }
+    return { events: round.eventIds.map((id) => ({ ...cards.thumb(session.id, id), counts: totals.get(id) })) };
+  }
+
   function confirm(v, roundId, input) {
     const { round, session, client } = roundAccess(v, roundId);
     if (latestRound(session).id !== round.id)
@@ -232,6 +263,7 @@ function createPlay(db, { events, cards, mobile }) {
     try {
       db.tx(() => {
         submission = lastSubmission(round.id, client.id) + 1;
+        db.run("INSERT INTO play_submission_context(round_id,client_id,submission,device,choice_mode) VALUES(?,?,?,?,?)",[round.id,client.id,submission,v.shared ? "shared" : "personal",v.shared?.choice_mode || "direct"]);
         for (const a of list)
           db.run(
             "INSERT INTO play_responses(round_id,client_id,event_id,value,confirmed_at,submission) VALUES(?,?,?,?,?,?)",
@@ -249,7 +281,7 @@ function createPlay(db, { events, cards, mobile }) {
   function home(v) {
     const todo = [],
       done = [],
-      visits = [];
+      visits = [], sharedRounds = [];
     const ids = v.clients.map((c) => c.id);
     const clients = new Map(v.clients.map((client) => [client.id, client]));
     if (ids.length) {
@@ -268,12 +300,19 @@ function createPlay(db, { events, cards, mobile }) {
           sessionId: s.id,
           roundId: r.id,
           roundNo: r.round_no,
+          groupId: s.group_id || null,
           groupName: s.group_name || "",
           expiresAt: s.expires_at,
           count: r.eventIds.length,
           events: titles,
           createdAt: r.created_at,
         };
+        for (const previous of rounds(s)) {
+          if (previous.id === r.id && sessionOpen(s)) continue;
+          if (!sharedRounds.some((entry) => entry.roundId === previous.id))
+            sharedRounds.push({ roundId: previous.id, roundNo: previous.round_no, groupName: s.group_name || "",
+              events: previous.eventIds.map((id) => cards.thumb(s.id, id)) });
+        }
         if (answers.length)
           done.push({
             ...item,
@@ -286,7 +325,11 @@ function createPlay(db, { events, cards, mobile }) {
         if (d?.decision === "visit" && d.event_id) {
           const review = db.get("SELECT mood FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [s.id, s.client_id, d.event_id]);
           // card: 갈 곳에서 사진을 누르면 뒤집혀 보이는 설명 카드(고르기 카드와 같은 모양)
-          visits.push({ sessionId: s.id, event: cards.thumb(s.id, d.event_id), card: cards.card(s.id, d.event_id), decidedAt: d.created_at, review });
+          const plan = visitPlan(s.id, d);
+          const attendee = plan.visitParticipants?.find(({ id }) => id === s.client_id);
+          const attended = (plan.actualAttendees ?? plan.visitParticipants?.map(({ id }) => id))?.includes(s.client_id);
+          if (!review && (plan.status === "completed" ? attended === false : plan.visitParticipants && !attendee)) continue;
+          visits.push({ schedule: visitSchedule(plan), actualDate: plan.status === "completed" ? plan.actualDate || "" : "", escort: attendee?.escort || "", sessionId: s.id, event: cards.thumb(s.id, d.event_id), card: cards.card(s.id, d.event_id), decidedAt: d.created_at, review });
         }
       }
     }
@@ -316,7 +359,11 @@ function createPlay(db, { events, cards, mobile }) {
     }
     messages.sort((a, b) => b.id - a.id);
     memories.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { alias: v.alias, mode: v.kind, groups, todo, done, visits, messages: messages.slice(0, 30), memories };
+    const organization = v.userId && db.get("SELECT 1 FROM organization_members WHERE user_id=? AND role='participant' AND active=1",[v.userId])
+      ? { proposals: !!db.get(`SELECT 1 FROM organization_members m JOIN organization_settings x ON x.organization_id=m.organization_id AND x.proposals_enabled=1
+          JOIN organization_groups og ON og.organization_id=m.organization_id JOIN ut_group_members gm ON gm.group_id=og.group_id AND gm.user_id=m.user_id
+          JOIN ut_groups g ON g.id=gm.group_id AND g.deleted_at IS NULL WHERE m.user_id=? AND m.active=1`,[v.userId]) } : null;
+    return { alias: v.alias, mode: v.kind, groups, organization, todo, done, visits, sharedRounds, messages: messages.slice(0, 30), memories };
   }
 
   function updateMessages(viewer, ids, reply = null) {
@@ -342,7 +389,9 @@ function createPlay(db, { events, cards, mobile }) {
     const client = viewer.clients.find((c) =>
       db.get("SELECT 1 FROM play_invites WHERE session_id=? AND client_id=?", [sessionId, c.id]),
     );
-    if (!client || decision?.decision !== "visit" || decision.event_id !== input.eventId)
+    const plan = visitPlan(sessionId, decision);
+    if (!client || decision?.decision !== "visit" || decision.event_id !== input.eventId ||
+        (plan.visitParticipants && (!(plan.actualAttendees ?? plan.visitParticipants.map(({ id }) => id)).includes(client.id) || plan.status !== "completed")))
       throw httpError(404, "관람 기록을 찾을 수 없어요.");
     const photos = input.photos;
     if (!["good", "okay", "bad"].includes(input.mood) || !Array.isArray(photos) || photos.length > 3 ||
@@ -369,6 +418,51 @@ function createPlay(db, { events, cards, mobile }) {
        OR (round_id IS NULL AND NOT EXISTS (SELECT 1 FROM play_rounds WHERE session_id=? AND round_no>1)))
       ORDER BY id DESC LIMIT 1`, [sessionId, sessionId, sessionId]);
 
+  function visitPlan(sessionId, decision) {
+    if (decision?.decision !== "visit") return {};
+    const prep = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [sessionId])?.details || "{}");
+    return prep.eventId === decision.event_id ? prep : {};
+  }
+
+  function visitSchedule(plan) {
+    if (!plan.date?.[0]) return null;
+    const date = plan.date[0];
+    const days = (Date.parse(date) - Date.parse(todayKST())) / 86400000;
+    return { date, days, time: plan.time || "", meeting: plan.meeting || "", status: plan.status || "planned", updatedAt: plan.updatedAt || "" };
+  }
+
+  function saveVisitPlan(session, decision, input) {
+    const plan = visitPlan(session.id, decision);
+    const { date, time, meeting, internal, instructions, supplies, status, attendees, checklist } = input;
+    const { actualDate, actualAttendees, cancellationReason = "" } = input;
+    const text = [meeting, internal, instructions, supplies, cancellationReason];
+    const allowed = new Set(db.all("SELECT client_id FROM play_invites WHERE session_id=?", [session.id]).map((row) => row.client_id));
+    if (!validDate(date) || typeof time !== "string" || (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) ||
+        text.some((value) => typeof value !== "string" || value.length > 1000) ||
+        !["planned", "completed", "cancelled"].includes(status) ||
+        !Array.isArray(attendees) || attendees.length > allowed.size ||
+        new Set(attendees.map((person) => person?.id)).size !== attendees.length ||
+        attendees.some((person) => !allowed.has(person?.id) || !["0", "1", "2", "3", "4"].includes(person.escort) ||
+          typeof person.note !== "string" || person.note.length > 100) ||
+        !Array.isArray(checklist) || checklist.length > 120 ||
+        checklist.some((item) => typeof item !== "string" || !/^[01]:.{1,100}$/.test(item)))
+      throw httpError(400, "방문 날짜와 준비 내용을 확인해 주세요.");
+    if (status === "completed" && (!validDate(actualDate) || actualDate > todayKST() ||
+        !Array.isArray(actualAttendees) || new Set(actualAttendees).size !== actualAttendees.length ||
+        actualAttendees.some((id) => !allowed.has(id))))
+      throw httpError(400, "실제 방문 날짜와 참석자를 확인해 주세요.");
+    const detail = { ...plan, actualDate: status === "completed" ? actualDate : null,
+      actualAttendees: status === "completed" ? actualAttendees : null,
+      cancellationReason: status === "cancelled" ? cancellationReason.trim() : "", eventId: decision.event_id, date: [date], time, meeting, internal, instructions, supplies, status,
+      visitParticipants: attendees.map(({ id, escort, note }) => ({ id, escort, note })), checklist, updatedAt: nowIso() };
+    db.tx(() => {
+      db.run("INSERT INTO play_visit_prep(session_id,details) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET details=excluded.details",
+        [session.id, JSON.stringify(detail)]);
+    db.run("UPDATE play_visit_shares SET expires_at=? WHERE session_id=? AND decision_id=? AND expires_at>?",
+      [new Date(Math.max(Date.now(), Date.parse(date)) + 14 * 86400000).toISOString(), session.id, decision.id, nowIso()]);
+    });
+  }
+
   function summary(workerId, sessionId) {
     const s = ownSession(workerId, sessionId);
     const list = rounds(s);
@@ -393,6 +487,7 @@ function createPlay(db, { events, cards, mobile }) {
       return {
         clientId: c.id,
         alias: c.alias,
+        allowDetails: canReadGroupActivity(db,s.group_id,c.user_id),
         viaAccount: !!c.user_id,
         linkExpiresAt: link?.expires_at || null,
         rounds: byRound,
@@ -407,8 +502,8 @@ function createPlay(db, { events, cards, mobile }) {
       invited: participants.length,
       responded: responded.length,
       waiting: participants.filter((p) => !p.current).map((p) => p.alias),
-      noLike: responded.filter((p) => likesOf(p).length === 0).map((p) => p.alias),
-      multiLike: responded.filter((p) => likesOf(p).length > 1).map((p) => ({ alias: p.alias, eventIds: likesOf(p) })),
+      noLike: responded.filter((p) => p.allowDetails && likesOf(p).length === 0).map((p) => p.alias),
+      multiLike: responded.filter((p) => p.allowDetails && likesOf(p).length > 1).map((p) => ({ alias: p.alias, eventIds: likesOf(p) })),
       likedByAll: responded.length
         ? current.eventIds.filter((id) => responded.every((p) => p.current.answers[id] === "like"))
         : [],
@@ -432,10 +527,12 @@ function createPlay(db, { events, cards, mobile }) {
       })),
       currentRoundId: current.id,
       events: Object.fromEntries(allEventIds.map((id) => [id, cards.thumb(s.id, id)])),
-      participants,
+      participants: participants.map(({ allowDetails, ...person }) => allowDetails ? person : { ...person, rounds: {}, current: null }),
       cases,
       decision: decision || null,
       visitPrep: decision?.decision === "visit" && prep.eventId === decision.event_id ? prep : {},
+      visitSchedule: visitSchedule(visitPlan(s.id, decision)),
+      visitCard: decision?.event_id ? cards.card(s.id, decision.event_id) : null,
       decisions: db.all(`SELECT * FROM play_decisions WHERE id IN (
         SELECT MAX(id) FROM play_decisions WHERE session_id=?
         GROUP BY round_id, decision, event_id, reason
@@ -462,7 +559,7 @@ function createPlay(db, { events, cards, mobile }) {
 
   function inviteGroupGuest(workerId, groupId, input, origin) {
     const group = db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, workerId]);
-    if (!group) throw httpError(404, "그룹을 찾을 수 없어요.");
+    if (!group || !canManageGroup(db,group.id,workerId)) throw httpError(404, "그룹을 찾을 수 없어요.");
     const alias = String(input.alias || "").trim();
     const existingId = String(input.clientId || "");
     if (!existingId && (alias.length < 1 || alias.length > 24))
@@ -555,12 +652,12 @@ function createPlay(db, { events, cards, mobile }) {
   function latestVotesForResults(session) {
     const r = latestRound(session);
     return db.all(
-      `SELECT p.event_id, p.value AS vote, p.confirmed_at AS updated_at, c.alias AS nickname
+      `SELECT p.event_id, p.value AS vote, p.confirmed_at AS updated_at, c.alias AS nickname,c.user_id
        FROM play_responses p JOIN clients c ON c.id=p.client_id
        WHERE p.round_id=? AND p.submission=(SELECT MAX(q.submission) FROM play_responses q WHERE q.round_id=p.round_id AND q.client_id=p.client_id)
        ORDER BY p.id`,
       [r.id],
-    );
+    ).map(({ user_id, ...vote }) => canReadGroupActivity(db,session.group_id,user_id) ? vote : { ...vote, nickname: "익명", updated_at: null });
   }
 
   // ── 라우트 ────────────────────────────────────────────────────────────────
@@ -582,7 +679,25 @@ function createPlay(db, { events, cards, mobile }) {
     const method = req.method;
     const body = async (limit = 4096) => readJson(req, limit);
 
+    if (parts[0] === "visit-info" && parts.length === 2 && method === "GET") {
+      if (!linkLimit(ip)) throw httpError(429, "잠시 후 다시 시도해 주세요.");
+      const share = LINK_RE.test(parts[1]) && db.get("SELECT * FROM play_visit_shares WHERE token=? AND expires_at>?", [parts[1], nowIso()]);
+      const decision = share && latestDecision(share.session_id);
+      if (!decision || decision.id !== share.decision_id) throw httpError(410, "이 방문 안내 링크는 만료되었어요.");
+      const plan = visitPlan(share.session_id, decision);
+      const schedule = visitSchedule(plan);
+      if (!schedule) throw httpError(410, "이 방문 안내 링크는 만료되었어요.");
+      if (schedule.status !== "planned") return (send({ status: schedule.status }), true);
+      const { title, venue, easyExplanation, photos } = cards.card(share.session_id, decision.event_id);
+      const source = db.get("SELECT source_url FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','auto_matched_official_url')", [decision.event_id]);
+      const institution = db.get("SELECT i.official_url FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.status='verified'", [decision.event_id]);
+      return (send({ schedule, title, venue, easyExplanation, officialDetail: publicExhibitionDetailUrl(source?.source_url),
+        officialVenue: publicExhibitionUrl(institution?.official_url), image: photos[0] || "", supplies: plan.supplies || "", instructions: plan.instructions || "" }), true);
+    }
+
     // 당사자 쪽
+    if (viewer(req)?.shared && !(parts[0] === "logout" || (parts[0] === "rounds" && (parts.length === 2 || parts[2] === "confirm"))))
+      throw httpError(403, "공유 기기에서는 지정된 전시만 고를 수 있어요.");
     if (parts[0] === "me" && method === "GET") return (send(home(requireViewer(req))), true);
     if (parts[0] === "messages" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
@@ -607,6 +722,8 @@ function createPlay(db, { events, cards, mobile }) {
     }
     if (parts[0] === "rounds" && parts.length === 2 && method === "GET")
       return (send(roundView(requireViewer(req), parts[1])), true);
+    if (parts[0] === "rounds" && parts.length === 3 && parts[2] === "results" && method === "GET")
+      return (send(sharedResults(requireViewer(req), parts[1])), true);
     if (parts[0] === "rounds" && parts[2] === "confirm" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
       const v = requireViewer(req);
@@ -615,9 +732,57 @@ function createPlay(db, { events, cards, mobile }) {
 
     // 지원자 쪽 (Bearer)
     const worker = () => mobile.requireUser(req, "worker", "지원자만 할 수 있어요.");
+    if (parts[0] === "groups" && parts.length === 3 && parts[2] === "shared-device" && method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const user = worker();
+      const input = await body();
+      const group = db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [parts[1],user.id]);
+      const session = ownSession(user.id, String(input.sessionId || ""));
+      const client = db.get("SELECT c.* FROM clients c JOIN play_invites i ON i.client_id=c.id WHERE c.id=? AND i.session_id=? AND (EXISTS(SELECT 1 FROM ut_group_members m WHERE m.group_id=? AND m.client_id=c.id) OR EXISTS(SELECT 1 FROM ut_group_guests m WHERE m.group_id=? AND m.client_id=c.id))",[String(input.clientId || ""),session.id,parts[1],parts[1]]);
+      if (!group || session.group_id !== group.id || !sessionOpen(session) || !client || !canVoteInGroup(session,client))
+        throw httpError(404, "이 그룹에서 고를 수 있는 투표와 참여자를 선택해 주세요.");
+      if (!["direct","assisted","recorded"].includes(input.mode)) throw httpError(400,"선택 방식을 확인해 주세요.");
+      const round = latestRound(session);
+      const token = newToken();
+      const at = nowIso();
+      const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
+      db.tx(() => {
+        const old = cookies(req)[PLAY_COOKIE];
+        if (old && db.get("SELECT 1 FROM shared_play_sessions WHERE token_hash=?", [sha256(old)]))
+          db.run("DELETE FROM client_sessions WHERE token_hash=?", [sha256(old)]);
+        db.run("INSERT INTO client_sessions(token_hash,client_id,created_at,expires_at) VALUES(?,?,?,?)",[sha256(token),client.id,at,expiresAt]);
+        db.run("INSERT INTO shared_play_sessions(token_hash,round_id,choice_mode) VALUES(?,?,?)",[sha256(token),round.id,input.mode]);
+      });
+      return (send({url:"/play?shared=1#round="+round.id},200,undefined,{"Set-Cookie":playCookie(token,1800)}),true);
+    }
     if (parts[0] === "groups" && parts.length === 3 && parts[2] === "participants" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
       return (send(inviteGroupGuest(worker().id, parts[1], await body(), origin), 201), true);
+    }
+    if (parts[0] === "sessions" && parts.length === 3 && parts[2] === "visit-share" && ["POST", "DELETE"].includes(method)) {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const session = ownSession(worker().id, parts[1]);
+      if (method === "DELETE") {
+        db.run("DELETE FROM play_visit_shares WHERE session_id=?", [session.id]);
+        return (send({ ok: true }), true);
+      }
+      const decision = latestDecision(session.id);
+      const schedule = visitSchedule(visitPlan(session.id, decision));
+      if (schedule?.status !== "planned") throw httpError(400, "예정된 방문 일정을 먼저 저장해 주세요.");
+      const base = publicLinkBase();
+      if (!base) throw httpError(503, "휴대폰에서 열 수 있는 주소를 PUBLIC_ORIGINS에 추가해 주세요. 주소가 여러 개라면 PUBLIC_BASE_URL도 설정해 주세요.");
+      const token = db.tx(() => {
+        const existing = db.get("SELECT token FROM play_visit_shares WHERE session_id=? AND decision_id=? AND expires_at>?",
+          [session.id, decision.id, nowIso()]);
+        if (existing) return existing.token;
+        const value = newToken(32);
+        db.run("INSERT OR REPLACE INTO play_visit_shares(session_id,decision_id,token,expires_at) VALUES(?,?,?,?)",
+          [session.id, decision.id, value, new Date(Math.max(Date.now(), Date.parse(schedule.date)) + 14 * 86400000).toISOString()]);
+        return value;
+      });
+      const url = new URL("/visit-info", base);
+      url.hash = token;
+      return (send({ url: url.href, image: await QRCode.toDataURL(url.href, { width: 512, margin: 4 }) }), true);
     }
     if (parts[0] === "sessions" && parts.length === 2 && method === "GET")
       return (send(summary(worker().id, parts[1])), true);
@@ -646,6 +811,10 @@ function createPlay(db, { events, cards, mobile }) {
       } else {
         const decision = latestDecision(session.id);
         if (decision?.decision !== "visit") throw httpError(400, "먼저 갈 전시를 정해 주세요.");
+        if (input.section === "all") {
+          saveVisitPlan(session, decision, input);
+          return (send({ ok: true }), true);
+        }
         const previous = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [session.id])?.details || "{}");
         const key = input.section;
         if (!["attendees", "contact", "checklist", "date"].includes(key) || !Array.isArray(input.values) ||

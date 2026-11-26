@@ -13,6 +13,8 @@ const ADDED_COLUMNS = [
   ["gw_access_posts", "author_id", "TEXT"],
   ["gw_access_requests", "requester_id", "TEXT"],
   ["gw_access_requests", "rejected_at", "TEXT"],
+  ["gw_access_observations", "institution_id", "TEXT"],
+  ["gw_access_observations", "visit_session_id", "TEXT"],
 ];
 function migrate(db) {
   for (const [table, column, type] of ADDED_COLUMNS) {

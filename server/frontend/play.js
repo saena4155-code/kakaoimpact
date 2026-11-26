@@ -128,6 +128,7 @@ const lines = (text) => h(text).replace(/\n/g, "<br>");
 const store = {
   key: (roundId) => "gw_play_draft:" + roundId,
   load(roundId) {
+    if (sessionStorage.getItem("gw_shared_device") === "1") return {};
     try {
       const v = JSON.parse(localStorage.getItem(this.key(roundId)) || "{}");
       return v && typeof v === "object" ? v : {};
@@ -136,11 +137,13 @@ const store = {
     }
   },
   save(roundId, draft) {
+    if (sessionStorage.getItem("gw_shared_device") === "1") return;
     try {
       localStorage.setItem(this.key(roundId), JSON.stringify(draft));
     } catch {}
   },
   clear(roundId) {
+    if (sessionStorage.getItem("gw_shared_device") === "1") return;
     try {
       localStorage.removeItem(this.key(roundId));
     } catch {}
@@ -148,6 +151,7 @@ const store = {
 };
 function bearer() {
   try {
+    if (sessionStorage.getItem("gw_shared_device") === "1") return {};
     const t = sessionStorage.getItem("gw_token");
     return t ? { Authorization: "Bearer " + t } : {};
   } catch {
@@ -181,13 +185,14 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
+  const shared = sessionStorage.getItem("gw_shared_device") === "1";
   const out =
     P.home?.mode === "account"
       ? `<button class="pl-logout" data-act="logout">${h(COPY.logout)}</button>`
       : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
   return `<header class="pl-top">
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
-    <div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
+    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}<div class="pl-top-text"><small>${h(groups.length ? "👥 " + groups.join(" · ") : COPY.withFriend(COPY.friend))}</small><strong>${h(COPY.space)}</strong></div>
     <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span>${out}</div>
   </header>`;
 }
@@ -201,8 +206,10 @@ function homeTab() {
   const d = P.home;
   // 고를 전시가 없을 때 캐릭터·안내 아래에 그룹 가입 버튼(계정으로 들어온 참여자만)
   const joinPrompt =
-    d.mode === "account" ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(COPY.joinGroup)}</a>` : "";
-  if (!d.todo.length)
+    d.mode === "account" && !d.groups?.length ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(COPY.joinGroup)}</a>` : "";
+  const groupId = new URLSearchParams(location.search).get("group");
+  const activities = groupId ? d.todo.filter((item) => item.groupId === groupId) : d.todo;
+  if (!activities.length)
     return `<section class="pl-empty-state pl-character-home">${waveCharacter("인사하는 고루다 캐릭터")}<h1>${h(COPY.emptyTitle)}</h1><p>${lines(COPY.emptyBody)}</p>${joinPrompt}</section>`;
   return `<section class="pl-section"><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
@@ -222,17 +229,19 @@ function homeTab() {
 
 function recordsTab() {
   const done = P.home.done;
+  const shared = P.home.sharedRounds || [];
   return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? done
     .map(
       (r) =>
-        `<button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
+        `<div><button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
           .map(
             (e) =>
-              `<span class="pl-record-item">${stickerChip(r.answers[e.id], "pl-sticker-xs")}<span>${h(e.title)}<span class="pl-sr">: ${h(stickerOf(r.answers[e.id])?.label || "")}</span></span></span>`,
+              `<span class="pl-record-item">${photoOrEmpty(e.image)}${stickerChip(r.answers[e.id], "pl-sticker-xs")}<span>${h(e.title)}<span class="pl-sr">: ${h(stickerOf(r.answers[e.id])?.label || "")}</span></span></span>`,
           )
-          .join("")}</button>`,
+          .join("")}</button></div>`,
     )
-    .join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}</section>`;
+    .join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}
+    ${shared.length ? `<h2>결과 함께 보기</h2>${shared.map((r) => `<details class="pl-shared-results"><summary>${h(r.groupName || "함께 고르기")} · ${r.roundNo}번째 · ${h(r.events.map((event) => event.title).join(" / "))}</summary><button class="pl-secondary" data-act="shared-results" data-id="${h(r.roundId)}">결과 불러오기</button><div aria-live="polite"></div></details>`).join("")}` : ""}</section>`;
 }
 
 const MOODS = { good: "😊 좋았어요", okay: "😐 보통이었어요", bad: "🙁 별로였어요" };
@@ -287,17 +296,33 @@ async function reviewPhoto(file) {
   }
 }
 
+function scheduleText(visit) {
+  const schedule = visit.schedule;
+  if (!schedule) return "";
+  if (schedule.status === "cancelled") return "<p>전시를 보러 가는 일정이 취소됐어요.</p>";
+  if (schedule.status === "completed") return "<p>" + (visit.actualDate ? h(visit.actualDate) + "에 다녀왔어요" : "다녀온 곳을 기록해 볼까요?") + "</p>";
+  const days = schedule.days;
+  const timing = days === 0 ? "D-day · 떠나는 날이에요!"
+    : days === 1 ? "D-1 · 내일 전시를 보러 가요!"
+    : days > 1 ? "D-" + days + " · " + days + "일 남았어요!" : "";
+  const escort = ["미정", "보호자와 함께 가요", "혼자 가요", "복지사와 함께 가요", "다른 동행자와 가요"][visit.escort];
+  return [visit.card?.venue, schedule.date, timing,
+    schedule.time && "만나는 시간 " + schedule.time, schedule.meeting && "만나는 장소 " + schedule.meeting, escort]
+    .filter(Boolean).map((line) => "<p>" + h(line) + "</p>").join("");
+}
+
 function visitsTab() {
-  const visits = [...P.home.visits].sort((a, b) => b.decidedAt.localeCompare(a.decidedAt));
+  const visits = [...P.home.visits].sort((a, b) => (a.schedule?.date || "9999").localeCompare(b.schedule?.date || "9999") || b.decidedAt.localeCompare(a.decidedAt));
   if (!visits.length)
     return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><p class="pl-sub">${lines(COPY.visitsEmpty)}</p></section>${memorySection()}`;
   return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.visitsTitle)}</h1><p class="pl-sub">${h(COPY.visitDetailHint)}</p><ul class="pl-list">${visits
     .map((v, index) => {
-      const current = index === 0 && !v.review;
-      const status = v.review ? "관람 완료" : current ? "방문 예정" : "이전 방문 결정";
+      const current = v.schedule ? v.schedule.status === "planned" : index === 0 && !v.review;
+      const status = v.schedule?.status === "cancelled" ? "방문 취소" : v.review || v.schedule?.status === "completed" ? "관람 완료" : current ? "방문 예정" : "이전 방문 결정";
       return `<li class="pl-visit${current ? "" : " pl-visit-past"}"><button class="pl-visit-photo" data-act="visit-detail" data-id="${h(v.sessionId)}" aria-label="${h(v.event.title)} ${h(COPY.seeEvent)}">${photoOrEmpty(v.event.image)}<span class="pl-visit-flip" aria-hidden="true">↻</span></button><div>
         <small class="pl-visit-status">${status}</small><strong>${h(v.event.title)}</strong><br>
-        ${v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}
+        ${scheduleText(v)}
+        ${v.schedule?.status === "cancelled" || v.schedule?.status === "planned" ? "" : v.review ? `<span>${h(MOODS[v.review.mood])}</span>` : `<button class="pl-secondary" data-act="review-open" data-id="${h(v.sessionId)}">관람 후기 쓰기</button>`}
       </div></li>`;
     })
     .join("")}</ul></section>${memorySection()}`;
@@ -319,9 +344,10 @@ function navView() {
 
 const REPLIES = { like: "좋아요", think: "생각해 볼게요", dislike: "싫어요" };
 
+const visitNoticeKey = (visit) => [visit.decidedAt, visit.schedule?.updatedAt, [7, 3, 1, 0].includes(visit.schedule?.days) ? visit.schedule.days : ""].join("|");
 function unreadVisits() {
   return (P.home?.visits || []).filter((visit) => {
-    try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visit.decidedAt; }
+    try { return !visit.review && localStorage.getItem("goruda-visit:" + visit.sessionId) !== visitNoticeKey(visit); }
     catch { return !visit.review; }
   });
 }
@@ -332,7 +358,7 @@ const newRounds = () => (P.home?.todo || []).filter((item) => item.roundNo > 1);
 
 function markVisitsRead() {
   for (const visit of unreadVisits()) {
-    try { localStorage.setItem("goruda-visit:" + visit.sessionId, visit.decidedAt); } catch {}
+    try { localStorage.setItem("goruda-visit:" + visit.sessionId, visitNoticeKey(visit)); } catch {}
   }
 }
 
@@ -345,7 +371,7 @@ function messagesTab() {
     )
     .join("");
   const visits = unreadVisits()
-    .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 갈 곳이 정해졌어요 · ${h(visit.event.title)}</button>`)
+    .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 ${h(visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요")} · ${h(visit.event.title)}</button>`)
     .join("");
   const replyIcon = { like: ICONS.like, think: ICONS.unsure, dislike: ICONS.dislike };
   const list = (P.home?.messages || [])
@@ -369,8 +395,11 @@ function messagesTab() {
 
 function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab }[P.tab]();
+  const visit = P.tab === "home" && P.home?.visits.find((item) => item.schedule?.status === "planned");
+  const schedule = visit ? `<section class="pl-section"><h2>방문 일정</h2><strong>${h(visit.event.title)}</strong>${scheduleText(visit)}<button class="pl-secondary" data-act="visit-notice">일정 보기</button></section>` : "";
+  const organization = P.tab === "home" && P.home?.organization ? `<a class="pl-secondary" href="/main#organization">${P.home.organization.proposals ? "가고 싶은 곳 말하기" : "활동 기록 열람 동의"}</a>` : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav">${headerView()}${flash}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  return `<div class="pl-page with-nav">${headerView()}${flash}${schedule}${organization}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -465,7 +494,7 @@ function doneView() {
     <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
     <p class="pl-hint" role="status">${h(editable ? (P.picked ? COPY.movePicked : P.notice || COPY.moveHint) : COPY.closedNote)}</p>
     <div class="pl-done-actions">
-      <button class="pl-secondary pl-wide" data-act="home">${h(COPY.toHome)}</button>
+      <button class="pl-secondary pl-wide" data-act="home">${sessionStorage.getItem("gw_shared_device") === "1" ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
       ${editable ? `<button class="pl-primary pl-wide" data-act="again">${h(COPY.again)}</button>` : ""}
     </div>
   </div>`;
@@ -537,7 +566,7 @@ async function refreshHomeNotifications() {
       }
       return;
     }
-    const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt]).join("|");
+    const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule?.updatedAt, visit.schedule?.days]).join("|");
     if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
@@ -678,6 +707,21 @@ async function act(name, el, event) {
   P.error = "";
   try {
     switch (name) {
+      case "shared-results": {
+        const target = el.parentElement.querySelector("[aria-live]");
+        el.disabled = true;
+        try {
+          const { events } = await api("/api/play/rounds/" + encodeURIComponent(id) + "/results");
+          target.innerHTML = `<ul class="pl-list">${events.map((entry) =>
+            `<li class="pl-visit">${photoOrEmpty(entry.image)}<div><strong>${h(entry.title)}</strong><p>좋아요 ${entry.counts.like} · 싫어요 ${entry.counts.dislike} · 모르겠어요 ${entry.counts.unsure}</p></div></li>`
+          ).join("")}</ul>`;
+        } catch (error) {
+          target.textContent = error.message;
+        } finally {
+          el.disabled = false;
+        }
+        break;
+      }
       case "memory-photos": {
         const gallery = el.closest(".pl-memory").querySelector(".pl-memory-photos");
         const { photos } = await api("/api/play/reviews/" + encodeURIComponent(id) + "?event=" + encodeURIComponent(el.dataset.event));
@@ -700,6 +744,11 @@ async function act(name, el, event) {
         break;
       case "nav":
         await openTab(id);
+        break;
+      case "shared-device-return":
+        await api("/api/play/logout", { method: "POST" });
+        sessionStorage.removeItem("gw_shared_device");
+        location.replace("/main#groups");
         break;
       case "logout":
         if (!confirm(COPY.logoutConfirm)) break;
@@ -741,6 +790,12 @@ async function act(name, el, event) {
         location.hash = "round=" + id;
         break;
       case "home":
+        if (sessionStorage.getItem("gw_shared_device") === "1") {
+          await post("/api/play/logout", {});
+          sessionStorage.removeItem("gw_shared_device");
+          location.replace("/main#groups");
+          break;
+        }
         stopSpeaking();
         if (location.hash.length > 1)
           location.hash = ""; // hashchange → route()

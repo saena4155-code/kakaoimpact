@@ -264,6 +264,14 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
     const home = (await t.call("GET", "/api/play/me", { cookie: people["가람"] })).json;
     assert.equal(home.todo[0].roundId, nr.json.roundId);
     assert.equal(home.done.length, 0);
+    assert.equal(home.sharedRounds.length, 1);
+    const sharedPath = "/api/play/rounds/" + home.sharedRounds[0].roundId + "/results";
+    assert.equal((await t.call("GET", sharedPath)).status, 401);
+    const shared = await t.call("GET", sharedPath, { cookie: people["가람"] });
+    assert.equal(shared.status, 200);
+    assert.equal(shared.json.events.length, 3);
+    assert.ok(shared.json.events.every((event) => Number.isInteger(event.counts.like)));
+    assert.ok(!JSON.stringify(shared.json).includes("가람"));
     const card = (
       await t.call("GET", "/api/play/rounds/" + nr.json.roundId, { cookie: people["가람"] })
     ).json.cards.find((c) => c.id === "ev-d");
@@ -560,4 +568,150 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
   } finally {
     await t.done();
   }
+});
+
+test("그룹 QR 재발급 후 기존 QR만 만료되고 기존 가입은 유지된다", async () => {
+  const t = await setup();
+  const previous = config.publicBaseUrl;
+  const previousOrigins = config.origins;
+  config.origins = [ORIGIN, "https://goruda.example"];
+  const register = async (username, role) => (await t.call("POST", "/api/mobile/register", {
+    body: { username, password: "River123!Stone", nickname: username, role },
+  })).json.token;
+  try {
+    const worker = await register("qrworker", "worker");
+    const other = await register("qrother", "worker");
+    const participant = await register("qrmember", "participant");
+    const group = (await t.call("POST", "/api/ut/groups", { token: worker, body: { name: "QR 그룹" } })).json;
+    const endpoint = "/api/ut/groups/" + group.id + "/qr";
+    config.publicBaseUrl = "http://127.0.0.1:3001";
+    assert.equal((await t.call("GET", endpoint, { token: worker })).status, 503);
+    config.publicBaseUrl = "";
+    assert.equal((await t.call("GET", endpoint, { token: other })).status, 404);
+    assert.equal((await t.call("GET", endpoint, { token: participant })).status, 403);
+    const qr = (await t.call("GET", endpoint, { token: worker })).json;
+    assert.match(qr.image, /^data:image\/png;base64,/);
+    assert.equal(qr.url, (await t.call("GET", endpoint, { token: worker })).json.url);
+    const tokenOf = (code) => new URL(code.url).searchParams.get("qr");
+    const join = (qr) => t.call("POST", "/api/ut/join", { token: participant, body: { qr: tokenOf(qr) } });
+    assert.equal((await join(qr)).json.group.id, group.id);
+    const replacement = (await t.call("POST", endpoint, { token: worker, body: {} })).json;
+    assert.notEqual(replacement.url, qr.url);
+    assert.equal((await join(qr)).status, 410);
+    assert.equal((await join(replacement)).status, 200);
+    assert.equal((await t.call("GET", "/api/ut/groups", { token: worker })).json.items[0].memberCount, 1);
+    assert.equal((await t.call("DELETE", "/api/ut/groups/" + group.id, { token: worker })).status, 200);
+    assert.equal((await join(replacement)).status, 410);
+  } finally {
+    config.publicBaseUrl = previous;
+    config.origins = previousOrigins;
+    await t.done();
+  }
+});
+
+test("통합 방문 준비와 보호자 공유는 일정만 연동하고 내부 메모를 숨긴다", async () => {
+  const t = await setup();
+  const previous = config.publicBaseUrl;
+  const previousOrigins = config.origins;
+  config.origins = [ORIGIN, "https://goruda.example"];
+  try {
+    const { token, session } = await workerWithSession(t);
+    const base = "/api/play/sessions/" + session.id;
+    const first = (await t.call("POST", base + "/participants", { token, body: { alias: "가람" } })).json;
+    const second = (await t.call("POST", base + "/participants", { token, body: { alias: "나래" } })).json;
+    const cookie = await enter(t, first.link.url);
+    const other = await enter(t, second.link.url);
+    assert.equal((await t.call("POST", base + "/decisions", { token, body: { decision: "visit", eventId: "ev-a" } })).status, 200);
+    const prep = { section: "all", date: "2027-01-29", time: "10:00", meeting: "정문", status: "planned",
+      internal: "내부 메모", instructions: "안내", supplies: "물", checklist: ["1:이동 방법"],
+      attendees: [{ id: first.client.id, escort: "1", note: "비공개" }] };
+    const save = (body) => t.call("POST", base + "/visit-prep", { token, body });
+    assert.equal((await save({ ...prep, date: "2027-02-30" })).status, 400);
+    assert.equal((await save(prep)).status, 200);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.visits[0].schedule.date, prep.date);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie: other })).json.visits.length, 0);
+    config.publicBaseUrl = "https://goruda.example";
+    const share = await t.call("POST", base + "/visit-share", { token, body: {} });
+    assert.equal(share.status, 200);
+    const publicPath = "/api/play/visit-info/" + new URL(share.json.url).hash.slice(1);
+    const publicInfo = () => t.call("GET", publicPath);
+    const info = (await publicInfo()).json;
+    assert.equal(info.schedule.date, prep.date);
+    assert.equal(info.supplies, "물");
+    assert.doesNotMatch(JSON.stringify(info), /내부 메모|비공개|가람|나래/);
+    assert.equal((await save({ ...prep, date: "2027-01-30" })).status, 200);
+    assert.equal((await publicInfo()).json.schedule.date, "2027-01-30");
+    const workerVisits = () => t.call("GET", "/api/ut/access-community/visits", { token });
+    assert.equal((await workerVisits()).json.visits[0].status, "planned");
+    assert.equal((await save({ ...prep, status: "completed" })).status, 400);
+    assert.equal((await save({ ...prep, status: "completed", actualDate: "2020-01-01", actualAttendees: [second.client.id] })).status, 200);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.visits.length, 0);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie: other })).json.visits[0].actualDate, "2020-01-01");
+    assert.equal((await workerVisits()).json.visits[0].status, "completed");
+    assert.equal((await save({ ...prep, status: "cancelled" })).status, 200);
+    assert.deepEqual((await publicInfo()).json, { status: "cancelled" });
+    assert.equal((await t.call("DELETE", base + "/visit-share", { token })).status, 200);
+    assert.equal((await publicInfo()).status, 410);
+  } finally {
+    config.publicBaseUrl = previous;
+    config.origins = previousOrigins;
+    await t.done();
+  }
+});
+
+test("기관 제안 설정과 활동 기록 동의는 서버에서 소속과 담당 그룹을 확인한다", async () => {
+  const t = await setup();
+  try {
+    const register = async (username, role) => (await t.call("POST", "/api/mobile/register", {
+      body: {username, password:"River123!Stone",nickname:username,role},
+    })).json;
+    const worker = await register("orgworker", "worker");
+    const outsider = await register("orgoutside", "worker");
+    const participant = await register("orgmember", "participant");
+    const g = (await t.call("POST", "/api/ut/groups", {token:worker.token,body:{name:"소속 그룹"}})).json;
+    for (const id of ["first","other"]) t.db.run("INSERT INTO organizations(id,name) VALUES(?,?)",[id,id]);
+    for (const [id,user,role] of [["first",worker.user,"admin"],["first",participant.user,"participant"],["other",outsider.user,"admin"]])
+      t.db.run("INSERT INTO organization_members(organization_id,user_id,role) VALUES(?,?,?)",[id,user.id,role]);
+    t.db.run("INSERT INTO organization_groups(group_id,organization_id) VALUES(?,?)",[g.id,"first"]);
+    assert.equal((await t.call("POST","/api/ut/join",{token:participant.token,body:{code:g.code}})).status,200);
+    const api = (method,path,token,body) => t.call(method,"/api/organizations/"+path,{token,body});
+    const proposal = {groupId:g.id,eventId:"ev-a"};
+    assert.equal((await api("POST","proposals",participant.token,proposal)).status,403);
+    assert.equal((await api("POST","settings",outsider.token,{organizationId:"first",enabled:true})).status,403);
+    assert.equal((await api("POST","settings",worker.token,{organizationId:"first",enabled:true})).status,200);
+    assert.equal((await api("POST","proposals",participant.token,proposal)).status,200);
+    assert.equal((await api("GET","proposals?group="+g.id,outsider.token)).status,404);
+    const records = "records?group="+g.id+"&participant="+participant.user.id;
+    assert.equal((await api("GET",records,worker.token)).status,403);
+    assert.equal((await api("POST","consents",participant.token,{organizationId:"first",version:"activity-v1",scope:"activity"})).status,200);
+    assert.equal((await api("GET",records,worker.token)).status,200);
+    const consent = (await api("GET","consents",participant.token)).json.items[0];
+    assert.equal((await api("POST","consents",participant.token,{revoke:consent.id})).status,200);
+    assert.equal((await api("GET",records,worker.token)).status,403);
+    assert.deepEqual((await api("GET","audit",participant.token)).json.items.map((item)=>item.operation),["revoke","read"]);
+  } finally { await t.done(); }
+});
+
+test("공유 기기는 지정한 라운드만 열고 선택 방식을 제출과 함께 기록한다", async () => {
+  const t = await setup();
+  try {
+    const {token,session: unrelated} = await workerWithSession(t);
+    const group = (await t.call("POST", "/api/ut/groups", {token,body:{name:"공유 기기"}})).json;
+    const guest = (await t.call("POST", "/api/play/groups/"+group.id+"/participants", {token,body:{alias:"가람"}})).json;
+    const session = (await t.call("POST", "/api/ut/sessions", {token,body:{eventIds:t.ids.slice(0,2),groupId:group.id,durationMinutes:1440}})).json;
+    const url = "/api/play/groups/"+group.id+"/shared-device";
+    const payload = {sessionId:session.id,clientId:guest.client.id,mode:"assisted"};
+    const result = await t.call("POST",url,{token,body:payload});
+    assert.equal(result.status,200);
+    const cookie = result.headers["set-cookie"][0].split(";")[0];
+    const round = result.json.url.split("#round=")[1];
+    assert.equal((await t.call("GET","/api/play/me",{cookie})).status,403);
+    assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie})).status,200);
+    const unrelatedRound = (await t.call("GET","/api/play/sessions/"+unrelated.id,{token})).json.currentRoundId;
+    assert.equal((await t.call("GET","/api/play/rounds/"+unrelatedRound,{cookie})).status,404);
+    assert.equal((await t.call("POST","/api/play/rounds/"+round+"/confirm",{cookie,body:{answers:t.ids.slice(0,2).map(eventId=>({eventId,value:"like"}))}})).status,200);
+    assert.equal(t.db.get("SELECT choice_mode FROM play_submission_context WHERE round_id=?",[round]).choice_mode,"assisted");
+    assert.equal((await t.call("POST","/api/play/logout",{cookie,body:{}})).status,200);
+    assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie})).status,401);
+  } finally { await t.done(); }
 });

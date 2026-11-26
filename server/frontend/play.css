@@ -230,6 +230,21 @@ button:disabled {
   gap: 10px;
   padding: 4px 0;
 }
+.pl-record-item > img,
+.pl-record-item > .pl-img-empty {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.pl-shared-results {
+  margin: 8px 0 18px;
+}
+.pl-shared-results summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
 .pl-list {
   list-style: none;
   padding: 0;

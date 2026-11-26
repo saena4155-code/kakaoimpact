@@ -44,6 +44,17 @@
 
           <button id="logoutBtn" class="btn secondary" hidden>로그아웃</button>
         </header>
+        <details id="organizationAdmin" hidden>
+          <summary>고루다 이용 기관 관리</summary>
+          <form id="organizationCreate"><label>이용 기관 이름 <input name="name" required maxlength="100"></label><button class="btn">기관 등록</button></form>
+          <form id="organizationMember"><label>이용 기관 <select name="organizationId" required></select></label>
+            <label>계정 <select name="userId" required></select></label>
+            <label>역할 <select name="role"><option value="admin">기관 관리자</option><option value="worker">지원자</option><option value="participant">참여자</option></select></label>
+            <label><input type="checkbox" name="active" checked> 소속 활성</label><button class="btn">소속 저장</button></form>
+          <form id="organizationGroup"><label>이용 기관 <select name="organizationId" required></select></label>
+            <label>그룹 <select name="groupId" required></select></label><button class="btn">그룹 배정</button></form>
+          <p id="organizationNotice" role="status"></p>
+        </details>
 
         <!-- ========================================
            관리자 로그인

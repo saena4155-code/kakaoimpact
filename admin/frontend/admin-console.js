@@ -82,10 +82,40 @@ async function refresh() {
     $("login").hidden = me.authenticated;
     $("panel").hidden = !me.authenticated;
     $("logoutBtn").hidden = !me.authenticated;
+    $("organizationAdmin").hidden = !me.authenticated;
     if (me.authenticated) await Promise.all([loadAccessRequests(), loadRecheckStatus()]);
   } catch (error) {
     notice(error.message);
   }
+}
+
+async function loadOrganizations() {
+  const data = await api("organizations");
+  for (const id of ["organizationMember", "organizationGroup"]) {
+    const form = $(id);
+    form.elements.organizationId.replaceChildren(...data.items.map((org) => new Option(org.name, org.id)));
+  }
+  $("organizationMember").elements.userId.replaceChildren(...data.accounts.map((account) =>
+    new Option(account.nickname + " (" + account.username + ")", account.id)));
+  $("organizationGroup").elements.groupId.replaceChildren(...data.groups.map((group) =>
+    new Option(group.name + (group.organization_id ? " · 기관 배정됨" : ""), group.id)));
+}
+$("organizationAdmin").addEventListener("toggle", async () => {
+  if (!$("organizationAdmin").open) return;
+  try { await loadOrganizations(); }
+  catch (error) { $("organizationNotice").textContent = error.message; }
+});
+for (const [id, action] of Object.entries({ organizationCreate: "create", organizationMember: "member", organizationGroup: "group" })) {
+  $(id).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    try {
+      await api("organizations", { method: "POST", body: JSON.stringify({ ...values, action, active: !!values.active }) });
+      await loadOrganizations();
+      $("organizationNotice").textContent = "저장했어요.";
+    } catch (error) { $("organizationNotice").textContent = error.message; }
+  });
 }
 
 let recheckTimer;

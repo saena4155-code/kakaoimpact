@@ -78,6 +78,60 @@ const GWPlay = (() => {
     return `<h2>${prepTitles[section]}</h2><p class="sub">${h(event.title)}</p><form id="gwp-prep-form" data-section="${section}">${fields}<button class="btn">저장하기</button></form>`;
   }
 
+  function shareVisitView(s) {
+    const share = G.visitShare?.sessionId === s.session.id ? G.visitShare : null;
+    return `<div class="gwp-actions">
+      <button class="btn outline" data-action="gwp-visit-share">방문 일정 공유하기</button>
+      ${share ? `<img class="gw-qr-image" src="${h(share.image)}" alt="보호자용 방문 안내 QR코드">
+        <button class="btn outline" data-action="gwp-copy-visit">링크 복사</button>
+        <button class="btn outline" data-action="gwp-native-visit">휴대폰으로 공유</button>
+        <button class="btn outline" data-action="gwp-copy-visit-text">방문 안내 메시지 복사</button>
+        <button class="btn ghost" data-action="gwp-revoke-visit">공유 링크 폐기</button>` : ""}
+    </div>`;
+  }
+
+  function integratedPrep(s) {
+    if (!s.visitCard) return "<p>먼저 갈 전시를 정해 주세요.</p>";
+    const p = s.visitPrep || {};
+    const escorts = ["미정", "보호자와 함께 방문해요", "혼자 방문해요", "복지사와 함께 방문해요", "기타 동행자"];
+    const checklist = [...new Set([...defaultChecklist, ...(p.checklist || []).map((item) => item.slice(2))])];
+    return `<h2>방문 준비</h2><h3>${h(s.visitCard.title)}</h3><p>${h(s.visitCard.venue)} · ${h(s.visitCard.period)}</p>
+    <form id="gwp-integrated-prep" data-period="${h(s.visitCard.period)}">
+      <h3>방문 일정</h3>
+      <label class="field">방문 날짜<input required type="date" name="date" value="${h(p.date?.[0] || "")}"></label>
+      <p data-visit-warning class="sub" role="status"></p>
+      <label class="field">만나는 시간<input type="time" name="time" value="${h(p.time || "")}"></label>
+      <label class="field">만나는 장소<input name="meeting" maxlength="1000" value="${h(p.meeting || "")}"></label>
+      <label class="field">방문 상태<select name="status">${Object.entries({planned:"방문 예정",completed:"방문 완료",cancelled:"방문 취소"}).map(([value, label]) =>
+        `<option value="${value}" ${p.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label class="field">실제 방문 날짜 <small>방문 완료 시 입력</small><input type="date" name="actualDate" value="${h(p.actualDate || "")}"></label>
+      <label class="field">취소 사유 <small>선택</small><textarea name="cancellationReason" maxlength="1000">${h(p.cancellationReason || "")}</textarea></label>
+      <h3>참여자 및 동행자</h3>
+      ${s.participants.map((person) => {
+        const id = h(person.clientId);
+        const saved = p.visitParticipants?.find((row) => row.id === person.clientId);
+        const legacy = p.attendees?.find((row) => row.startsWith(person.clientId + ":"))?.split(":")[1];
+        return `<fieldset class="gwp-checks"><legend>${h(person.alias)}</legend>
+        <label><input type="checkbox" name="attendee" value="${id}" ${saved ? "checked" : ""}> 방문 예정</label>
+        <label><input type="checkbox" name="actualAttendee" value="${id}" ${p.actualAttendees?.includes(person.clientId) ? "checked" : ""}> 실제로 참석했어요</label>
+        <label class="field">동행자<select name="escort:${id}">${escorts.map((label, i) =>
+          `<option value="${i}" ${(saved?.escort || legacy) === String(i) ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="field">동행자 이름 또는 관계<input name="note:${id}" maxlength="100" value="${h(saved?.note || "")}"></label></fieldset>`;
+      }).join("")}
+      <h3>방문 체크리스트</h3><p data-visit-progress class="sub">${checklist.filter((item) => p.checklist?.includes("1:" + item)).length}/${checklist.length} 완료</p>
+      <div class="gwp-checks">${checklist.map((item) => `<label><input name="item" type="checkbox" value="${h(item)}" ${p.checklist?.includes("1:" + item) ? "checked" : ""}> ${h(item)}</label>`).join("")}</div>
+      <label class="field">준비 항목 추가<input name="newItem" maxlength="100"></label>
+      <h3>추가 확인 내용</h3>
+      <label class="field">지원자 내부 메모<textarea name="internal" maxlength="1000">${h(p.internal ?? p.attendees?.find((row) => row.startsWith("note:"))?.slice(5) ?? "")}</textarea></label>
+      <details><summary>전시장 문의</summary><textarea readonly rows="6">${h(contactText(p.contact || []))}</textarea></details>
+      <h3>방문 일정 공유</h3>
+      <label class="field">공유용 준비물<textarea name="supplies" maxlength="1000">${h(p.supplies || "")}</textarea></label>
+      <label class="field">공유용 추가 안내<textarea name="instructions" maxlength="1000">${h(p.instructions || "")}</textarea></label>
+      <p role="alert" data-visit-error></p>
+      <button class="btn">방문 준비 저장하기</button>
+    </form>${s.visitSchedule?.status === "planned" ? shareVisitView(s) : ""}`;
+  }
+
   function screen(d) {
     if (G.screen?.sessionId !== d.id) return "";
     const s = G.summary[d.id];
@@ -217,7 +271,9 @@ const GWPlay = (() => {
           .join("")}</select></label>
         <button class="btn">${COPY.saveDecision}</button>
       </form>`}
-      ${d?.decision === "visit" ? '<button class="btn outline" data-action="gwp-screen" data-id="prep">단체 방문 준비</button>' : ""}
+      ${s.visitSchedule ? `<p>${h(s.visitCard?.venue || "")} · ${h(s.visitSchedule.date)} ${h(s.visitSchedule.time)} · 참여 예정 ${s.visitPrep.visitParticipants?.length ?? "미정"}명</p>
+      <p>${({planned:"방문 예정", completed:"방문 완료", cancelled:"방문 취소"})[s.visitSchedule.status]} ${s.visitSchedule.status === "planned" && s.visitSchedule.days >= 0 ? " · " + (s.visitSchedule.days ? "D-" + s.visitSchedule.days : "D-day") : ""} · 준비 ${(s.visitPrep.checklist || []).filter((item) => item.startsWith("1:")).length}/${(s.visitPrep.checklist || []).length}</p>` : d?.decision === "visit" ? "<p>방문 날짜를 정해 주세요.</p>" : ""}
+      ${d?.decision === "visit" ? '<button class="btn outline" data-action="gwp-screen" data-id="prep">방문 준비하기</button>' : ""}${s.visitSchedule?.status === "planned" ? shareVisitView(s) : ""}
       ${
         s.decisions.length
           ? `<details class="gwp-history"><summary>${COPY.history}</summary><ul class="gwp-log">${s.decisions
@@ -323,6 +379,31 @@ const GWPlay = (() => {
         rememberRound(el.form, G.summary[sessionId]);
         await openExplanationEditor(el.dataset.id);
         return true;
+      case "gwp-visit-share":
+      case "gwp-revoke-visit":
+      case "gwp-copy-visit":
+      case "gwp-copy-visit-text":
+      case "gwp-native-visit": {
+        const id = S.results?.id;
+        if (!id) return true;
+        const path = "/api/play/sessions/" + encodeURIComponent(id) + "/visit-share";
+        if (action === "gwp-visit-share") {
+          G.visitShare = { sessionId: id, ...(await post(path, {})) };
+          render();
+        } else if (action === "gwp-revoke-visit") {
+          if (!confirm("보호자에게 보낸 안내 링크를 폐기할까요?")) return true;
+          await api(path, { method: "DELETE" });
+          G.visitShare = null;
+          render();
+        } else {
+          const url = G.visitShare.url;
+          const s = G.summary[id];
+          const text = [s.visitCard.title, s.visitSchedule.date, s.visitSchedule.time, s.visitSchedule.meeting, url].filter(Boolean).join("\n");
+          if (action === "gwp-native-visit" && navigator.share) await navigator.share({ title: "고루다 방문 안내", url });
+          else await navigator.clipboard.writeText(action === "gwp-copy-visit-text" ? text : url);
+        }
+        return true;
+      }
       case "gwp-screen":
         G.screen = el.dataset.id ? { sessionId, name: el.dataset.id } : null;
         G.accessNotes = null;
@@ -369,10 +450,44 @@ const GWPlay = (() => {
     return false;
   }
 
+  app.addEventListener("input", (event) => {
+    const form = event.target.closest("#gwp-integrated-prep");
+    if (!form) return;
+    form.dataset.dirty = "1";
+    const [start, end] = form.dataset.period.split(" ~ ");
+    const date = form.elements.date.value;
+    form.querySelector("[data-visit-warning]").textContent = date && start && end && (date < start || date > end)
+      ? "선택한 날짜가 전시 기간 밖이에요. 일정을 확인해 주세요." : "";
+    const items = [...form.querySelectorAll('[name="item"]')];
+    form.querySelector("[data-visit-progress]").textContent = items.filter((item) => item.checked).length + "/" + items.length + " 완료";
+  });
+
   async function submit(form) {
     const sessionId = S.results?.id;
     if (!sessionId) return false;
     const fd = new FormData(form);
+    if (form.id === "gwp-integrated-prep") {
+      const button = form.querySelector("button");
+      if (button.disabled) return true;
+      button.disabled = true;
+      const checklist = [...form.querySelectorAll('[name="item"]')].map((input) => (input.checked ? "1:" : "0:") + input.value);
+      const newItem = fd.get("newItem").trim();
+      if (newItem && !checklist.some((item) => item.slice(2) === newItem)) checklist.push("0:" + newItem);
+      try {
+        await post("/api/play/sessions/" + encodeURIComponent(sessionId) + "/visit-prep", {
+          section: "all", actualDate: fd.get("actualDate"), actualAttendees: fd.getAll("actualAttendee"), cancellationReason: fd.get("cancellationReason"), date: fd.get("date"), time: fd.get("time"), meeting: fd.get("meeting"),
+          status: fd.get("status"), internal: fd.get("internal"), instructions: fd.get("instructions"), supplies: fd.get("supplies"), checklist,
+          attendees: fd.getAll("attendee").map((id) => ({ id, escort: fd.get("escort:" + id), note: fd.get("note:" + id) })),
+        });
+        G.screen = null;
+        await reload(sessionId);
+      } catch (err) {
+        form.querySelector("[data-visit-error]").textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+      return true;
+    }
     if (form.id === "gwp-message-form") {
       const button = form.querySelector("button");
       if (button.disabled) return true;

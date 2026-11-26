@@ -11,6 +11,21 @@ const scopeOf = (event) => {
   return venue && address ? placeKey(venue, address) : "event:" + event.id;
 };
 
+const presence = ["있음", "없음", "확인하지 못함"];
+const usability = ["이용 가능", "이용 어려움", "이용 불가", "확인하지 못함"];
+const intensity = ["낮음", "보통", "높음", "확인하지 못함"];
+const methods = ["현장 방문", "전화 문의", "공식 홈페이지", "공공데이터"];
+const fields = [
+  ["장애인 출입구", presence],
+  ["휠체어 접근", usability], ["경사로", presence], ["경사로 이용", usability],
+  ["출입구 단차", presence], ["엘리베이터", usability], ["장애인 주차장", usability],
+  ["장애인 화장실", presence], ["방문 당일 화장실 이용", usability, true],
+  ["화장실 접근", usability], ["소음", intensity, true], ["혼잡도", intensity, true],
+  ["조명 밝기", intensity, true], ["휴식 공간", presence], ["쉬운 안내문", presence, true],
+  ["음성 안내", presence, true], ["단체 관람", usability, true], ["지원자 동행", usability, true],
+  ["기타 현장 특이사항", ["기록함", "확인하지 못함"], true],
+];
+
 function createAccessCommunity(db, mobile) {
   function event(id) {
     const row = db.get("SELECT id,fields FROM events WHERE id=?", [id]);
@@ -19,14 +34,23 @@ function createAccessCommunity(db, mobile) {
   }
 
   function visits(workerId) {
-    return db.all(
-      `SELECT e.id,e.fields,max(d.created_at) AS decided_at
+    const rows = db.all(
+      `SELECT e.id,e.fields,d.created_at AS decided_at,p.details
        FROM play_decisions d JOIN events e ON e.id=d.event_id
+       LEFT JOIN play_visit_prep p ON p.session_id=d.session_id
        WHERE d.created_by=? AND d.decision='visit'
        AND d.id=(SELECT max(later.id) FROM play_decisions later WHERE later.session_id=d.session_id)
-       GROUP BY e.id ORDER BY decided_at DESC, max(d.id) DESC`,
+       ORDER BY decided_at DESC, d.id DESC`,
       [workerId],
-    ).map((row) => ({ id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at }));
+    );
+    const entries = new Map();
+    for (const row of rows) {
+      const plan = JSON.parse(row.details || "{}");
+      const status = plan.eventId === row.id ? plan.status || "planned" : "planned";
+      const key = row.id + ":" + status;
+      if (!entries.has(key)) entries.set(key, { id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at, status });
+    }
+    return [...entries.values()];
   }
 
   function canAnswer(user, scope) {
@@ -57,7 +81,15 @@ function createAccessCommunity(db, mobile) {
       `SELECT id,field,requested_status,body,created_at,resolved_at,rejected_at FROM gw_access_requests
        WHERE event_id=? AND requester_id=? ORDER BY id DESC`, [eventId, user.id],
     ) : [];
-    return { posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed, requests };
+    const observations = user.role === "worker" ? {
+      fields, methods,
+      activities: db.all(`SELECT d.session_id,d.created_at FROM play_decisions d
+        WHERE d.created_by=? AND d.event_id=? AND d.decision='visit'
+        AND d.id=(SELECT max(id) FROM play_decisions WHERE session_id=d.session_id) ORDER BY d.id DESC`, [user.id,eventId]),
+      items: db.all("SELECT field,result,method,notes,observed_at,institution_id,visit_session_id FROM gw_access_observations WHERE worker_id=? AND place_key IN (?,?) ORDER BY id DESC LIMIT 50",
+        [user.id, scope, "event:" + eventId]),
+    } : null;
+    return { observations, posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed, requests };
   }
 
   function reviewPhotos(input) {
@@ -76,11 +108,31 @@ function createAccessCommunity(db, mobile) {
 
   async function route(req, tail, sameOrigin) {
     const user = mobile.requireUser(req);
+    if (req.method === "POST" && tail.endsWith("/observation")) {
+      if (!sameOrigin || user.role !== "worker") throw httpError(403, "지원자만 현장 확인을 기록할 수 있어요.");
+      const exhibition = event(decodeURIComponent(tail.slice(0, -"/observation".length)));
+      const input = await readJson(req, 4096);
+      const field = fields.find(([name]) => name === input.field);
+      const notes = typeof input.notes === "string" ? input.notes.trim() : "";
+      if (!field?.[1].includes(input.result) || !methods.includes(input.method) || notes.length > 500)
+        throw httpError(400, "항목, 확인 결과와 확인 방법을 확인해 주세요.");
+      const observedAt = nowIso();
+      const scope = field[2] ? "event:" + exhibition.id : scopeOf(exhibition);
+      const activity = typeof input.activity === "string" ? input.activity : "";
+      if (activity && !db.get(`SELECT 1 FROM play_decisions WHERE session_id=? AND created_by=? AND event_id=? AND decision='visit'
+        AND id=(SELECT max(id) FROM play_decisions WHERE session_id=?)`, [activity,user.id,exhibition.id,activity]))
+        throw httpError(404, "담당 방문 활동을 찾을 수 없어요.");
+      const institution = db.get("SELECT institution_id FROM links WHERE event_id=?", [exhibition.id]);
+      db.run("INSERT INTO gw_access_observations(worker_id,place_key,event_id,field,result,method,notes,observed_at,updated_at,institution_id,visit_session_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [user.id, scope, exhibition.id, field[0], input.result, input.method, notes, observedAt, observedAt, institution?.institution_id || null, activity || null]);
+      return threadData(scopeOf(exhibition), canAnswer(user, scopeOf(exhibition)), user, exhibition.id);
+    }
     if (req.method === "GET" && tail === "visits") {
       if (user.role !== "worker") throw httpError(403, "지원자만 이용할 수 있어요.");
       return { visits: visits(user.id).map((entry) => ({
         id: entry.id, title: entry.fields.title?.value || entry.id, venue: entry.fields.venue?.value || "",
         decidedAt: entry.decidedAt,
+        status: entry.status,
         questions: db.get(
           `SELECT count(*) AS n FROM gw_access_posts q WHERE q.place_key=? AND q.kind='question'
            AND NOT EXISTS (SELECT 1 FROM gw_access_posts a WHERE a.parent_id=q.id)`,

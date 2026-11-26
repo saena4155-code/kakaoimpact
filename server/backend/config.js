@@ -14,6 +14,7 @@ const config = {
   root: ROOT,
   port,
   host: process.env.HOST || "0.0.0.0",
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || "").trim(),
   origins: (process.env.PUBLIC_ORIGINS || `http://localhost:${port},http://127.0.0.1:${port}`)
     .split(",")
     .map((s) => s.trim())
@@ -33,10 +34,27 @@ const config = {
   lookahead: number("LOOKAHEAD_DAYS", 365, 0),
   interval: number("SYNC_INTERVAL_HOURS", 24, 1, 8760),
 };
+function publicLinkBase() {
+  const usable = (value) => {
+    try {
+      const url = new URL(value);
+      if (!["https:", "http:"].includes(url.protocol) || url.origin !== value.replace(/\/$/, "") ||
+          /^(localhost\.?|.*\.localhost\.?|0\.0\.0\.0|127\..*|\[::1\]|\[::\])$/i.test(url.hostname)) return null;
+      return url.origin;
+    } catch {
+      return null;
+    }
+  };
+  const allowed = [...new Set(config.origins.map(usable).filter(Boolean))];
+  const base = config.publicBaseUrl ? usable(config.publicBaseUrl) : allowed.length === 1 ? allowed[0] : null;
+  if (base && allowed.includes(base)) return base;
+  return null;
+}
+
 function redact(value) {
   let out = String(value);
   for (const key of [config.apiKey, config.aiKey, config.accessibilityKey, config.naverId, config.naverSecret])
     if (key) for (const k of [key, encodeURIComponent(key)]) out = out.split(k).join("[REDACTED]");
   return out;
 }
-module.exports = { config, redact };
+module.exports = { config, redact, publicLinkBase };

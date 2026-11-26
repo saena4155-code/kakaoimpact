@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id 
 -- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).
 -- 투표를 끝내도 그룹은 그대로다.
 CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS ut_group_qr(group_id TEXT PRIMARY KEY REFERENCES ut_groups(id),token TEXT NOT NULL UNIQUE);
 CREATE INDEX IF NOT EXISTS ut_groups_worker ON ut_groups(worker_id);
 CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,PRIMARY KEY(group_id,user_id));
 CREATE INDEX IF NOT EXISTS ut_group_members_user ON ut_group_members(user_id);
@@ -113,3 +114,16 @@ CREATE INDEX IF NOT EXISTS play_coordination_recipient ON play_coordination_mess
 CREATE TABLE IF NOT EXISTS play_coordination_receipts(message_id INTEGER PRIMARY KEY REFERENCES play_coordination_messages(id) ON DELETE CASCADE,read_at TEXT NOT NULL,reply TEXT CHECK(reply IN ('like','dislike','think')),replied_at TEXT);
 CREATE TABLE IF NOT EXISTS play_coordination_reply_reads(message_id INTEGER PRIMARY KEY REFERENCES play_coordination_receipts(message_id) ON DELETE CASCADE,read_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ut_group_guests(group_id TEXT NOT NULL REFERENCES ut_groups(id),client_id TEXT NOT NULL REFERENCES clients(id),joined_at TEXT NOT NULL,PRIMARY KEY(group_id,client_id));
+
+CREATE TABLE IF NOT EXISTS gw_access_observations(id INTEGER PRIMARY KEY, worker_id TEXT NOT NULL, place_key TEXT NOT NULL, event_id TEXT NOT NULL, field TEXT NOT NULL, result TEXT NOT NULL, method TEXT NOT NULL, notes TEXT NOT NULL, observed_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS gw_access_observations_worker ON gw_access_observations(worker_id,place_key,field,id);
+CREATE TABLE IF NOT EXISTS play_visit_shares(session_id TEXT PRIMARY KEY, decision_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS organization_members(organization_id TEXT NOT NULL REFERENCES organizations(id),user_id TEXT NOT NULL REFERENCES mobile_users(id),role TEXT NOT NULL CHECK(role IN ('admin','worker','participant')),active INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(organization_id,user_id));
+CREATE TABLE IF NOT EXISTS organization_settings(organization_id TEXT PRIMARY KEY REFERENCES organizations(id),proposals_enabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS organization_groups(group_id TEXT PRIMARY KEY REFERENCES ut_groups(id),organization_id TEXT NOT NULL REFERENCES organizations(id));
+CREATE TABLE IF NOT EXISTS organization_proposals(id INTEGER PRIMARY KEY,organization_id TEXT NOT NULL REFERENCES organizations(id),group_id TEXT NOT NULL REFERENCES ut_groups(id),participant_id TEXT NOT NULL REFERENCES mobile_users(id),event_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'submitted',assisted INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,UNIQUE(group_id,participant_id,event_id));
+CREATE TABLE IF NOT EXISTS organization_consents(id INTEGER PRIMARY KEY,organization_id TEXT NOT NULL REFERENCES organizations(id),participant_id TEXT NOT NULL REFERENCES mobile_users(id),purpose TEXT NOT NULL,scope TEXT NOT NULL,version TEXT NOT NULL,assisted INTEGER NOT NULL DEFAULT 0,granted_at TEXT NOT NULL,revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS organization_record_audit(id INTEGER PRIMARY KEY,organization_id TEXT NOT NULL,actor_id TEXT NOT NULL,participant_id TEXT NOT NULL,operation TEXT NOT NULL,record_id TEXT NOT NULL,at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shared_play_sessions(token_hash TEXT PRIMARY KEY REFERENCES client_sessions(token_hash) ON DELETE CASCADE,round_id TEXT NOT NULL REFERENCES play_rounds(id),choice_mode TEXT NOT NULL CHECK(choice_mode IN ('direct','assisted','recorded')));
+CREATE TABLE IF NOT EXISTS play_submission_context(round_id TEXT NOT NULL,client_id TEXT NOT NULL,submission INTEGER NOT NULL,device TEXT NOT NULL,choice_mode TEXT NOT NULL,PRIMARY KEY(round_id,client_id,submission));

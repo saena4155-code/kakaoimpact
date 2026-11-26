@@ -875,6 +875,16 @@ a {
   font-size: 12px;
   margin: 5px 0 12px;
 }
+.gw-candidate-preview {
+  text-align: start;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.gw-candidate-preview summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 700;
+}
 .vote-grid {
   margin: 20px 0 30px;
   gap: 12px;
@@ -1480,9 +1490,25 @@ a {
   gap: 12px;
   margin-top: 20px;
 }
-#worker-edit-form [data-action="generate-easy"] {
+#worker-edit-form > label { display: block; font-weight: 700; }
+#worker-edit-form > .sub { margin: 6px 0 14px; }
+#worker-edit-form > textarea { box-sizing: border-box; width: 100%; }
+.wire-editor-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 10px;
   margin: 14px 0 10px;
-  width: 100%;
+}
+.wire-editor-actions .btn {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wire-editor-actions .wire-confirm { background: #315437; color: white; }
+@media (max-width: 19rem) {
+  .wire-editor-actions { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── [B 라인] 결과 화면 아래 패널(ut-play.js) ─────────────────────────── */
@@ -1912,4 +1938,11 @@ a {
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 700;
+}
+
+.gw-qr-image { display: block; width: min(100%, 300px); height: auto; margin: 12px auto; }
+.gw-qr { margin-block: 12px; }
+@media print {
+  body.gw-print-qr * { visibility: hidden; }
+  body.gw-print-qr .gw-qr-image { visibility: visible; position: absolute; inset: 0 auto auto 0; width: 300px; }
 }

@@ -1,4 +1,5 @@
 "use strict";
+const { serviceOrganizations } = require("../../server/backend/organizations");
 const naver = require("./naver-search");
 const { enrich } = require("./naver-auto");
 const { config } = require("../../server/backend/config");
@@ -31,6 +32,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     superAdmin.logout(cookies(req).gw_super_admin);
     return send({ ok: true }, 200, "application/json; charset=utf-8", { "Set-Cookie": adminCookie("", 0) });
   }
+  if (action === "organizations") return send(await serviceOrganizations(db, req, sameOrigin));
   if (action === "accessibility-requests" && req.method === "GET") {
     const labels = mapAccessibility(null);
     const total = db.get("SELECT count(*) AS n FROM gw_access_requests WHERE resolved_at IS NULL AND rejected_at IS NULL").n;

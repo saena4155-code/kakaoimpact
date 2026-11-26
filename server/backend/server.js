@@ -24,6 +24,7 @@ const { createEvents } = require("./events");
 const { createCards } = require("./cards");
 const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
+const { createOrganizations } = require("./organizations");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
 const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
@@ -66,6 +67,8 @@ const STATIC = {
   "/ut-manifest.webmanifest": "ut-manifest.webmanifest",
   "/ut-sw.js": "ut-sw.js",
   // [B] 당사자 화면(링크 진입 후)
+  "/visit-info": "visit-info.html",
+  "/visit-info.js": "visit-info.js",
   "/play": "play.html",
   "/play.html": "play.html",
   "/play.js": "play.js",
@@ -127,6 +130,7 @@ function handler(
   const cards = createCards(db, events);
   const mobile = createMobileAuth(db, { authLimit });
   const social = createSocial(db, auth, mobile);
+  const organizations = createOrganizations(db, mobile);
   const mobileGrants = new Map();
   const play = createPlay(db, { events, cards, mobile });
   const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI });
@@ -192,6 +196,7 @@ function handler(
       // ── Bearer 토큰 API(/ut 화면, Expo 앱)
       if (await mobile.route(ctx)) return;
       if (await ut.route(ctx)) return;
+      if (u.pathname.startsWith("/api/organizations/")) return send(await organizations.route(req, u.pathname.slice("/api/organizations/".length), sameOrigin, u));
       if (await easy.route(ctx)) return;
 
       // ── 여기부터는 쿠키를 쓰므로 Host가 PUBLIC_ORIGINS에 있어야 한다
