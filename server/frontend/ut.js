@@ -865,7 +865,7 @@ function render() {
     view +
     (fixedDetailActions ? detailActions : showNav ? nav() : "") +
     (S.easyConfirm
-      ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">쉬운 설명을 만드시겠습니까?</h3><p>기존에 작성한 설명은 AI 생성이 성공하면 새 설명으로 바뀝니다.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">예</button></div></section></div>`
+      ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">AI로 쉬운 설명을 다시 만들까요?</h3><p>새 설명이 만들어지면 입력창에 표시돼요. 확인을 누르면 저장돼요.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">다시 생성</button></div></section></div>`
       : "");
   if (S.page === "sessions") {
     loadSessions();
@@ -1170,7 +1170,7 @@ async function run(action, el) {
       case "easy-yes":
         S.easyConfirm = false;
         render();
-        await generateEasyExplanation();
+        await generateEasyExplanation(true);
         break;
       case "add":
         if (typeof GWPlay !== "undefined" && GWPlay.returnToRound(S.current)) break;
@@ -1358,7 +1358,7 @@ app.addEventListener(
   },
   true,
 );
-async function generateEasyExplanation() {
+async function generateEasyExplanation(refresh = false) {
   if (S.user?.role !== "worker" || !S.current || S.tab !== "edit" || S.easyLoading || S.easySaving) return;
   const eventId = S.current.id;
   const original = S.workerText;
@@ -1367,7 +1367,8 @@ async function generateEasyExplanation() {
   render();
   try {
     // AI generation does not persist until the worker presses Save.
-    const result = await api("/api/easy-description/" + encodeURIComponent(eventId));
+    const path = "/api/easy-description/" + encodeURIComponent(eventId);
+    const result = await (refresh ? post(path, {}) : api(path));
     if (S.current?.id !== eventId) return;
     if (!String(result.text || "").trim()) throw Error("AI 설명이 비어 있어요.");
     S.workerText = String(result.text);

@@ -11,7 +11,7 @@ const { openDatabase } = require("../database");
 const { followsEasyDescriptionRules } = require("../easy-description");
 const { cleanExhibitionDescription } = require("../exhibition-description");
 
-const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"];
+const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"].map((line) => line + ".");
 
 test("페이지 전체가 한 줄에 저장된 경우 메뉴·일정·후원 정보를 제거한다", () => {
   const intro = "이 전시는 서로 다른 도시에서 살아온 작가들의 작품과 이야기를 소개합니다.";
@@ -58,15 +58,15 @@ test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and se
   }
 });
 
-test("쉬운 글 작성 가이드 검사: 3~5문장·45자·해요체·문장부호 없음", () => {
+test("쉬운 글 작성 가이드 검사: 3~5문장·45자·해요체·문장 끝 마침표", () => {
   assert.equal(followsEasyDescriptionRules(GOOD.join("\n")), true);
   assert.equal(followsEasyDescriptionRules(GOOD.slice(0, 2).join("\n")), false); // 2문장
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림이 예뻐요."].join("\n")), false); // 마침표
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림, 사진이 있어요"].join("\n")), false); // 쉼표
-  assert.equal(followsEasyDescriptionRules([...GOOD, "‘바다’를 볼 수 있어요"].join("\n")), false); // 따옴표
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림을 사용함"].join("\n")), false); // 명사형 끝맺음
-  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(44) + "요"].join("\n")), true); // 45자는 허용
-  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(45) + "요"].join("\n")), false); // 46자
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림이 예뻐요"].join("\n")), false); // 마침표 누락
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림, 사진이 있어요."].join("\n")), false); // 쉼표
+  assert.equal(followsEasyDescriptionRules([...GOOD, "‘바다’를 볼 수 있어요."].join("\n")), false); // 따옴표
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림을 사용함."].join("\n")), false); // 명사형 끝맺음
+  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(43) + "요."].join("\n")), true); // 45자는 허용
+  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(44) + "요."].join("\n")), false); // 46자
 });
 
 test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고, 지원자가 저장한 설명은 남긴다", () => {
@@ -142,18 +142,26 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     const first = await call("GET", "/api/easy-description/ev-sea", { token });
     assert.equal(first.status, 200);
     assert.equal(first.json.cached, false);
-    // 문장 끝 부호는 떼고 저장한다
-    assert.equal(first.json.text, "당신은 바다 그림을 볼 수 있어요\n그림은 파란색이에요\n그림은 크고 넓어요");
+    // 문장 끝에 마침표를 하나씩 붙여 저장한다
+    assert.equal(first.json.text, "당신은 바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n그림은 크고 넓어요.");
     assert.match(prompts[0], /한자어, 약어, 속어, 은어, 외국어는 쓰지 않는다/);
     assert.match(prompts[0], /특수문자와 문장부호/);
-    assert.match(prompts[0], /주어는 ‘나’ 또는 ‘당신’/);
-    assert.match(prompts[0], /서술어를 하나만/);
+    assert.match(prompts[0], /주어는 나 또는 당신/);
+    assert.match(prompts[0], /서술어 하나와 정보 하나만/);
 
     // 같은 원문: 모델을 바꿔도 캐시를 다시 쓰고 Gemini는 부르지 않는다
     config.model = "other-model";
     const again = await call("GET", "/api/easy-description/ev-sea", { token });
     assert.equal(again.json.cached, true);
     assert.equal(again.json.text, first.json.text);
+    assert.equal(prompts.length, 1);
+
+    const refreshed = await call("POST", "/api/easy-description/ev-sea", { token, body: {} });
+    assert.equal(refreshed.status, 200);
+    assert.equal(refreshed.json.cached, true);
+    assert.equal(refreshed.json.text, first.json.text);
+    assert.equal(prompts.length, 1);
+    assert.equal((await call("GET", "/api/easy-description/ev-sea", { token })).json.cached, true);
     assert.equal(prompts.length, 1);
 
     // 원문이 바뀌면 새로 만들고, 가이드를 지키지 못한 글은 저장하지 않는다

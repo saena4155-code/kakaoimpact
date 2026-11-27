@@ -4,15 +4,15 @@
 // 결과는 캐시에 저장하고, 지원자가 저장한 설명은 덮어쓰지 않는다(저장은 지원자가 직접 한다).
 const crypto = require("node:crypto");
 const { config } = require("./config");
-const { createAI, EASY_GUIDE_VERSION } = require("./ai");
+const { createAI, EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
 // 쉬운 글 작성 가이드 검사: 3~5문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
-// 특수문자·문장부호 없음(한글·영문 고유명사·숫자·띄어쓰기만).
+// 문장부호는 각 문장 끝에 마침표 한 개만 허용한다.
 function followsEasyDescriptionRules(text) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   return lines.length >= 3 && lines.length <= 5 && lines.every((line) =>
-    [...line].length <= 45 && /^[가-힣A-Za-z0-9 ]+$/u.test(line) && /[가-힣]요$/u.test(line),
+    [...line].length <= 45 && /^[가-힣A-Za-z0-9 ]+\.$/u.test(line) && /[가-힣]요\.$/u.test(line),
   );
 }
 
@@ -50,9 +50,8 @@ function createEasyDescription(core, events, mobile) {
       genre: event.fields.genre?.value || "",
       description,
     };
-    // 캐시 키: 가이드 버전 + 전시 + 원문. 모델을 바꿔도 같은 원문이면 다시 쓰고(Gemini 호출 절약),
-    // 가이드가 바뀌면(EASY_GUIDE_VERSION) 새로 만든다.
-    const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, eventId, facts]));
+    // 버전 번호를 그대로 둔 채 문구만 바뀌어도 이전 결과와 캐시를 공유하지 않는다.
+    const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES, eventId, facts]));
     const cached = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
     if (cached && followsEasyDescriptionRules(cached.text))
       return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
@@ -91,8 +90,10 @@ function createEasyDescription(core, events, mobile) {
   async function route({ req, u, send }) {
     const prefix = "/api/easy-description/";
     if (!u.pathname.startsWith(prefix)) return false;
-    if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
-    mobile.requireUser(req);
+    const refresh = req.method === "POST";
+    if (!refresh && req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
+    if (refresh) mobile.requireUser(req, "worker", "지원자만 AI 쉬운 설명을 다시 생성할 수 있어요.");
+    else mobile.requireUser(req);
     const [status, body] = await generate(decodeURIComponent(u.pathname.slice(prefix.length)));
     send(body, status);
     return true;
