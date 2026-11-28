@@ -12,9 +12,6 @@ const FIELDS = [
   ["wheelchairRental", "휠체어 대여", "휠체어 대여 가능 여부"],
   ["accessibleRestroom", "장애인 화장실", "장애인 화장실 유무"],
   ["accessibleParking", "장애인 전용 주차장", "장애인 전용 주차장 여부"],
-  ["guideDog", "안내견 동반", "시각장애인 안내견 동반 가능 여부"],
-  ["brailleGuide", "점자 가이드", "점자 가이드 여부"],
-  ["audioGuide", "한국어 오디오 가이드", "오디오 가이드(한국어)"],
 ];
 const YES = ["Y", "YES", "O", "가능"];
 const NO = ["N", "NO", "X", "불가"];
@@ -245,7 +242,9 @@ function createAccessibilityStore(db) {
       db.run("DELETE FROM accessibility_facilities");
       for (const f of facilities) {
         const key = normalize(f["시설명"]);
-        if (key) db.run("INSERT INTO accessibility_facilities(name_key,record) VALUES(?,?)", [key, JSON.stringify(f)]);
+        if (!key) continue;
+        const { "시각장애인 안내견 동반 가능 여부": guideDog, "오디오 가이드(한국어)": audioGuide, "점자 가이드 여부": brailleGuide, ...record } = f;
+        db.run("INSERT INTO accessibility_facilities(name_key,record) VALUES(?,?)", [key, JSON.stringify(record)]);
       }
       db.run("DELETE FROM accessibility_results");
       for (const { venue, address } of places) {

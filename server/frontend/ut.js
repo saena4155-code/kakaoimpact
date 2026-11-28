@@ -337,9 +337,6 @@ const ACCESS_ITEMS = [
   ["wheelchairRental", "♿", "휠체어 대여"],
   ["accessibleRestroom", "🚻", "장애인 화장실"],
   ["accessibleParking", "🅿️", "장애인 전용 주차장"],
-  ["guideDog", "🐕", "안내견 동반"],
-  ["brailleGuide", "📖", "점자 안내"],
-  ["audioGuide", "🎧", "음성 안내"],
 ];
 function accessStatus(value) {
   const v = String(value ?? "")
@@ -488,22 +485,6 @@ async function openAccessibility(preferredTab = "review") {
   }
 }
 
-function observationsView() {
-  const data = S.community?.observations;
-  if (!data) return "";
-  return `<details><summary>현장 확인 기록</summary>
-    <form id="access-observation">
-      <label class="field">확인 항목<select name="field">${data.fields.map(([name]) => `<option>${h(name)}</option>`).join("")}</select></label>
-      <label class="field">확인 결과<select name="result">${data.fields[0][1].map((value) => `<option>${h(value)}</option>`).join("")}</select></label>
-      <label class="field">확인 방법<select name="method">${data.methods.map((value) => `<option>${h(value)}</option>`).join("")}</select></label>
-      ${data.activities?.length ? `<label class="field">연결할 방문 활동<select name="activity"><option value="">선택 안 함</option>${data.activities.map((item) => `<option value="${h(item.session_id)}">${h(new Date(item.created_at).toLocaleString("ko-KR"))} 방문 결정</option>`).join("")}</select></label>` : ""}
-      <label class="field">추가 설명<textarea name="notes" maxlength="500"></textarea></label>
-      <button class="btn outline">기록하기</button>
-    </form>
-    ${data.items.map((item) => `<p><strong>${h(item.field)} · ${h(item.result)}</strong><br><small>${h(item.method)} · ${h(new Date(item.observed_at).toLocaleString("ko-KR"))}</small>${item.notes ? `<br>${h(item.notes)}` : ""}</p>`).join("")}
-  </details>`;
-}
-
 function accessCommunityView() {
   const worker = S.user?.role === "worker";
   const isReview = S.communityTab === "review";
@@ -571,7 +552,7 @@ function accessCommunityView() {
         <p class="gw-access-body">${h(request.body)}</p><p class="sub">${h(request.created_at.slice(0, 10))} 요청</p>
       </article>`;
     }).join("") || '<p class="sub">이 전시에 보낸 요청이 없어요.</p>'}</section>` : "";
-  return `${observationsView()}${correction}<p class="sub" role="status">${h(S.communityNotice)}</p>${requests}<section class="gw-access-community">
+  return `${correction}<p class="sub" role="status">${h(S.communityNotice)}</p>${requests}<section class="gw-access-community">
     ${tabs}${form}
     ${list || `<p class="sub">${S.community ? (isReview ? "아직 접근성 후기가 없어요." : "아직 질문이 없어요.") : "접근성 정보를 불러오는 중이에요."}</p>`}
   </section>`;
@@ -606,7 +587,7 @@ function workerEditView() {
     <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea></label>
     <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button><button class="btn wire-confirm" type="submit" ${S.easyLoading || S.easySaving ? "disabled" : ""}>${S.easySaving ? "저장 중…" : "✓ 확인"}</button></div>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
-    ${official ? `<dt>소개</dt><dd><p class="wire-intro-preview">${h(official)}</p><details><summary>전체 보기</summary>${exhibitionDescription(official)}</details></dd>` : ""}</dl></section></section>`;
+    ${official ? `<dt>소개</dt><dd class="wire-intro"><p id="wire-intro-text" class="wire-intro-preview">${h(official.trim())}</p><button type="button" class="wire-intro-toggle" aria-controls="wire-intro-text" aria-expanded="false" hidden>더보기</button></dd>` : ""}</dl></section></section>`;
 }
 async function loadWorkerText() {
   if (S.user?.role !== "worker" || !S.current) return;
@@ -831,6 +812,14 @@ function resultsDetailView() {
         }`
   }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
 }
+const wireIntroObserver = new ResizeObserver(([entry]) => {
+  const intro = entry.target;
+  const text = intro.querySelector(".wire-intro-preview");
+  const toggle = intro.querySelector(".wire-intro-toggle");
+  const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
+  toggle.hidden = text.scrollHeight <= Math.ceil(lineHeight * 3);
+});
+
 function render() {
   if (S.user?.role === "participant" && S.page === "home") {
     location.replace("/play");
@@ -859,6 +848,7 @@ function render() {
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
   )}${nav()}</div>` : "";
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
+  wireIntroObserver.disconnect();
   app.innerHTML =
     (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
@@ -867,6 +857,16 @@ function render() {
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">AI로 쉬운 설명을 다시 만들까요?</h3><p>새 설명이 만들어지면 입력창에 표시돼요. 확인을 누르면 저장돼요.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">다시 생성</button></div></section></div>`
       : "");
+  const intro = app.querySelector(".wire-intro");
+  if (intro) {
+    const toggle = intro.querySelector(".wire-intro-toggle");
+    toggle.addEventListener("click", () => {
+      const expanded = intro.classList.toggle("wire-intro-expanded");
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? "접기" : "더보기";
+    });
+    wireIntroObserver.observe(intro);
+  }
   if (S.page === "sessions") {
     loadSessions();
     loadVisitHistory();
@@ -1315,11 +1315,6 @@ async function search() {
     } else alertError(e);
   }
 }
-app.addEventListener("change", (e) => {
-  if (!e.target.matches('#access-observation select[name="field"]')) return;
-  const outcomes = S.community.observations.fields.find(([name]) => name === e.target.value)[1];
-  e.target.form.elements.result.replaceChildren(...outcomes.map((value) => new Option(value, value)));
-});
 app.addEventListener("input", (e) => {
   if (e.target.id === "worker-intro") { S.workerText = e.target.value; S.easyText = ""; }
   if (e.target.matches('#search-form input[name="q"]')) {
@@ -1438,22 +1433,6 @@ app.addEventListener("submit", async (e) => {
         const { items } = await api("/api/organizations/proposals?group=" + encodeURIComponent(d.groupId));
         const labels = { submitted:"제안했어요", seen:"지원자가 확인했어요", candidate:"전시 후보에 들어갔어요", declined:"이번에는 가지 않아요" };
         root.innerHTML = items.map((item) => `<p>${h(item.title)} · ${h(labels[item.status])}</p>${S.user.role === "worker" ? `<button class="btn outline" data-action="detail" data-id="${h(item.event_id)}">전시 보기</button><form data-org="proposal-status"><input type="hidden" name="id" value="${item.id}"><input type="hidden" name="groupId" value="${h(d.groupId)}"><label class="field">제안 상태<select name="status">${Object.entries(labels).filter(([key]) => key !== "submitted").map(([key,label]) => `<option value="${key}" ${item.status === key ? "selected" : ""}>${label}</option>`).join("")}</select></label><button class="btn outline">상태 저장</button></form>` : ""}`).join("") || "<p>전시 제안이 없어요.</p>";
-      }
-    } else if (f.id === "access-observation" && S.current) {
-      const eventId = S.current.id;
-      const button = f.querySelector("button");
-      if (button.disabled) return;
-      button.disabled = true;
-      try {
-        const data = await post(communityPath(eventId) + "/observation", d);
-        if (S.current?.id === eventId && S.tab === "access") {
-          S.community = data;
-          S.communityNotice = "현장 확인을 기록했어요.";
-          render();
-          $("#access-observation")?.closest("details").setAttribute("open", "");
-        }
-      } finally {
-        button.disabled = false;
       }
     } else if (f.dataset.accessPost && S.current) {
       const id = S.current.id;

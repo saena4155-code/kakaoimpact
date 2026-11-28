@@ -6,8 +6,12 @@ test("공공데이터 실제 한글 필드를 지원 여부로 매핑", () => {
     "장애인용 출입문": "Y",
     "휠체어 대여 가능 여부": "N",
     "점자 가이드 여부": "N",
+    "시각장애인 안내견 동반 가능 여부": "Y",
     "오디오 가이드(한국어)": "N",
   });
+  assert.deepEqual(Object.keys(mapped), [
+    "disabledEntrance", "wheelchairRental", "accessibleRestroom", "accessibleParking",
+  ]);
   assert.equal(mapped.disabledEntrance.status, "AVAILABLE");
   assert.equal(mapped.wheelchairRental.status, "UNAVAILABLE");
   assert.equal(mapped.accessibleRestroom.status, "UNKNOWN");
@@ -76,7 +80,7 @@ test("evaluate: 확인 전 / 데이터에 없음 / 동명 시설 / 찾음을 구
   assert.equal(ok.facility.name, "고루다미술관");
   assert.equal(ok.items.disabledEntrance.status, "AVAILABLE");
   assert.equal(ok.items.wheelchairRental.status, "UNAVAILABLE");
-  assert.equal(ok.items.guideDog.status, "UNKNOWN");
+  assert.equal(ok.items.accessibleParking.status, "UNKNOWN");
 });
 
 test("갱신 뒤에 들어온 새 장소도 저장된 시설 목록으로 즉시 판정(24시간 대기 없음)", () => {

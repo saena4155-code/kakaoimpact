@@ -785,7 +785,21 @@ a {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
+  white-space: pre-line;
+  line-height: 1.5;
   margin: 0;
+}
+.wire-intro-expanded .wire-intro-preview {
+  display: block;
+}
+.wire-intro-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .wire-recipient-sheet {
   overscroll-behavior: contain;

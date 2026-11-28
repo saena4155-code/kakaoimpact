@@ -60,7 +60,7 @@ function openDatabase(filename) {
   }
   let txDepth = 0;
   let closed = false;
-  return {
+  const connection = {
     all: (sql, params) => prepare(sql).all(...bindable(params)),
     get: (sql, params) => prepare(sql).get(...bindable(params)),
     run: (sql, params) => prepare(sql).run(...bindable(params)),
@@ -90,5 +90,25 @@ function openDatabase(filename) {
     },
     raw: db,
   };
+  const accessibilityCleanup = "remove-deprecated-accessibility-fields";
+  if (!connection.get("SELECT 1 FROM gw_auto_migrations WHERE name=?", [accessibilityCleanup])) {
+    connection.tx(() => {
+      if (!connection.run("INSERT OR IGNORE INTO gw_auto_migrations(name) VALUES(?)", [accessibilityCleanup]).changes)
+        return;
+      db.exec(`
+        UPDATE accessibility_facilities
+        SET record=json_remove(record, '$."시각장애인 안내견 동반 가능 여부"', '$."오디오 가이드(한국어)"', '$."점자 가이드 여부"')
+        WHERE json_type(record, '$."시각장애인 안내견 동반 가능 여부"') IS NOT NULL
+           OR json_type(record, '$."오디오 가이드(한국어)"') IS NOT NULL OR json_type(record, '$."점자 가이드 여부"') IS NOT NULL;
+        UPDATE accessibility_results SET result=json_remove(result, '$.items.guideDog', '$.items.audioGuide', '$.items.brailleGuide')
+        WHERE json_type(result, '$.items.guideDog') IS NOT NULL OR json_type(result, '$.items.audioGuide') IS NOT NULL OR json_type(result, '$.items.brailleGuide') IS NOT NULL;
+        UPDATE accessibility_event_overrides SET items=json_remove(items, '$.guideDog', '$.audioGuide', '$.brailleGuide')
+        WHERE json_type(items, '$.guideDog') IS NOT NULL OR json_type(items, '$.audioGuide') IS NOT NULL OR json_type(items, '$.brailleGuide') IS NOT NULL;
+        DELETE FROM gw_access_requests WHERE field IN ('guideDog', 'audioGuide', 'brailleGuide');
+        DELETE FROM gw_access_observations WHERE field IN ('guideDog', 'audioGuide', 'brailleGuide');
+      `);
+    });
+  }
+  return connection;
 }
 module.exports = { openDatabase };

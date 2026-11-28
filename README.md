@@ -88,7 +88,7 @@ admin/
 | API | 용도 | .env 키 |
 |---|---|---|
 | 공공데이터포털 · 한국문화정보원 「한눈에보는문화정보조회서비스」 (`apis.data.go.kr/B553457/cultureinfo`, `realm2`·`detail2`) | 서울·경기 전시 목록과 상세 수집 | `DATA_SERVICE_KEY` |
-| 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차·안내견·점자·오디오가이드) | `ACCESSIBILITY_SERVICE_KEY` |
+| 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차) | `ACCESSIBILITY_SERVICE_KEY` |
 | OpenAI Responses API (`api.openai.com`) | 쉬운 글, 전시 분류, 공식 페이지 검색, 포스터 글자 읽기 | `OPENAI_API_KEY`, `AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna` |
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
 | Google OAuth, 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
