@@ -1,10 +1,170 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const network = require("../network");
+const naver = require("../../../admin/backend/naver-search");
 const { enrich, createRunner } = require("../../../admin/backend/naver-auto");
 const { openDatabase } = require("../database");
 const { fingerprint } = require("../../../admin/backend/naver-search");
 const { createEvents } = require("../events");
+const { cleanExhibitionDescription } = require("../exhibition-description");
+const { extractExhibitionPhone } = require("../exhibition-phone");
+const { portalCards, portalDetail, recordExternal, existingExternalId } = require("../seoul-portal");
+
+test("공식 목록, 공공 상세, 네이버 검색을 순서대로 쓰고 URL 중복 요청을 막는다", async (t) => {
+  const db = openDatabase(":memory:");
+  const runner = createRunner(db);
+  t.after(() => { runner.stop(); db.close(); });
+  const venue = "한빛 미술관";
+  const list = "https://gallery.example/list";
+  const intro = "한빛 미술관에서는 현대 작가들이 제작한 조각과 회화 작품을 함께 소개합니다.";
+  const titles = new Map([["one", "기억의 그림자"], ["two", "바다의 그림자"], ["three", "바람의 그림자"], ["missing", "하늘의 그림자"]]);
+  db.run("INSERT INTO institutions(id,name,catalog_region,catalog_list_url) VALUES('csv:TEST',?,?,?)", [venue, "서울", list]);
+  for (const [id, title] of titles) {
+    const fields = Object.fromEntries(Object.entries({
+      title, venue, region: "서울", genre: "전시", start: "2026-11-01", end: "2026-11-30",
+      eventUrl: id === "one" || id === "missing" ? list : "https://public.example/" + id,
+    }).map(([key, value]) => [key, { value }]));
+    db.run("INSERT INTO events(id,seq,fields) VALUES(?,?,?)", [id, id, JSON.stringify(fields)]);
+    db.run("INSERT INTO links VALUES(?, 'csv:TEST')", [id]);
+    if (id !== "three") {
+      db.run("INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,?,'empty','[]')",
+        [id, fingerprint(fields), "2026-11-20"]);
+    } else {
+      db.run("INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,?,'ok',?)",
+        [id, fingerprint(fields), "2026-11-20", JSON.stringify([{ url: "https://museum.go.kr/three" }])]);
+    }
+  }
+  const lookup = t.mock.method(naver, "lookup", async () => { throw Error("Unexpected search"); });
+  const reads = [];
+  t.mock.method(network, "document", async (url) => {
+    reads.push(url);
+    if (url === list) return { url, text: "현재 전시 목록", labeledLinks: [{ label: titles.get("one"), url: "https://gallery.example/one" }] };
+    const id = new URL(url).pathname.slice(1);
+    if (url === "https://public.example/three") throw Error("HTTP_404");
+    return { url, text: `${titles.get(id)} ${venue} 전시기간: 2026-11-01~2026-11-30`,
+      headings: [titles.get(id)], exhibitionSummary: intro };
+  });
+  await runner.run(true);
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.equal(reads.filter((url) => url === list).length, 1);
+  assert.deepEqual(Object.fromEntries(db.all("SELECT event_id,result FROM gw_naver_auto").map((r) => [r.event_id, r.result])),
+    { one: "official_website", two: "public_api_detail", three: "naver_search", missing: "unavailable" });
+  assert.equal(db.get("SELECT count(*) n FROM gw_verified_sources").n, 3);
+});
+
+test("공식 소개는 본문 뒤의 안내사항, 문의처, SNS와 하단 메뉴를 제외한다", () => {
+  const intro = "이번 전시는 한지가 지닌 다양한 가치를 살펴보기 위해 마련되었습니다.";
+  assert.equal(cleanExhibitionDescription(
+    intro + "\n안내사항\n문의처\nkakao\nswcf_official\nfacebook\n하단메뉴\nCOPYRIGHT SWCF.",
+  ), intro);
+  assert.equal(cleanExhibitionDescription(intro + " 안내사항 문의처 kakao facebook"), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n\n전시 제목: 김태연 개인전 《새는 아침을 기다린다》\n운영 시간: 화요일 – 토요일 11:00 – 18:00"), intro);
+  assert.equal(cleanExhibitionDescription("전시 제목: 찬탁\n" + intro), intro);
+  assert.equal(extractExhibitionPhone("전시 문의 031-324-9114~5"), "031-324-9114, 031-324-9115");
+  assert.equal(extractExhibitionPhone("031-324-9119~2"), "");
+});
+
+test("홈페이지 바로가기 안내를 줄바꿈과 따옴표 표기에 관계없이 소개에서 제거한다", () => {
+  const intro = "서울의 교통이 형성되는 과정을 공공기록과 시민기록을 통해 살펴봅니다.";
+  const notice = "※ 해당 행사 상세 정보는 상단의 '홈페이지\n바로가기' 에서 참고 부탁드립니다.";
+  const next = "기록에는 이들의 삶과 시대의 이야기가 담겨 있습니다.";
+  assert.equal(cleanExhibitionDescription(intro + "\n\n" + notice), intro);
+  assert.equal(cleanExhibitionDescription(intro + " " + notice.replace("\n", " ")), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n자세한 정보는 '바로가기' 링크를 통해 확인하시기 바랍니다."), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n※ 전시 세부 내용은 공식 홈페이지에서 확인하실 수 있습니다."), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n" + notice + "\n" + next), intro + "\n\n" + next);
+  assert.equal(cleanExhibitionDescription("작품에 담긴 홈페이지 바로가기 이미지를 살펴봅니다."), "작품에 담긴 홈페이지 바로가기 이미지를 살펴봅니다.");
+});
+
+test("전시 일정과 관련 사이트 섹션만 잘라내고 본문의 작가·작품 소개는 유지한다", () => {
+  const intro = "공공미술 작품을 통해 선유도의 시간과 풍경을 감상할 수 있습니다.";
+  const appendix = "■ 전시 일정\n전 시 명 : 선유담담\n전시운영 : 2025.\n4.\n23.(\n수) ~\n주최기관 : 서울시\n■ 작가 및 작품 소개\n그림자 아카이브\n■ 관련 사이트 안내\n홈페이지 이동";
+  assert.equal(cleanExhibitionDescription(intro + "\n\n" + appendix), intro);
+  assert.equal(cleanExhibitionDescription(intro + " ■ 전시 일정 전 시 명 : 선유담담"), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n■ 관련 사이트 안내\n인스타그램 이동"), intro);
+  const artist = "■ 작가 및 작품 소개\n작가는 전시 일정표를 작품 소재로 사용했습니다.";
+  assert.ok(cleanExhibitionDescription(intro + "\n" + artist).includes(artist));
+});
+
+test("서울문화포털은 전시 카드만 등록하고 같은 전시의 비어 있는 값만 채운다", () => {
+  const db = openDatabase(":memory:");
+  try {
+    const title = "공간에 새겨진 기억";
+    const venue = "한빛미술관";
+    const details = "/culture/culture/cultureEvent/view.do?cultcode=42&menuNo=200009";
+    const url = "https://culture.seoul.go.kr" + details;
+    const cards = new Map();
+    assert.deepEqual([...portalCards(
+      `<a href="${details}"><span class="cate">전시/미술</span><p class="tit">${title}</p></a>
+      <a href="/culture/culture/cultureEvent/view.do?cultcode=43"><span class="label">공연</span></a>`,
+      cards,
+    )], [["42",url]]);
+    const data = portalDetail(`<h2>전시</h2><h3>상세보기</h3>
+      <div class="type-th">장소</div><div class="type-td">${venue}</div>
+      <div class="type-th">기간</div><div class="type-td">2026-11-01 ~ 2026-12-31</div>
+      <div class="type-th">요금</div><div class="type-td">무료</div>
+      <div class="type-th">문의</div><div class="type-td">02-970-4500</div>
+      <div class="intro-section"><div class="culture-content">한빛미술관에서 지역의 기억을 현대작가가 제작한 회화와 조각으로 소개하는 전시입니다.</div></div>`, url, cards.get("42"));
+    assert.equal(data.title, title);
+    assert.equal(data.phone, "02-970-4500");
+    assert.equal(recordExternal(db,"seoul:42",url,data,"seoul_culture_portal").status,"added");
+    assert.equal(existingExternalId(db, "8042", data), "seoul:42");
+    const same = recordExternal(db,"seoul:42",url,{ ...data, phone:"02-000-0000" },"seoul_culture_portal");
+    assert.equal(same.status,"matched");
+    assert.deepEqual(same.changed,[]);
+    assert.equal(JSON.parse(db.get("SELECT fields FROM events").fields).phone.value,"02-970-4500");
+    assert.equal(db.get("SELECT count(*) n FROM events").n,1);
+  } finally { db.close(); }
+});
+
+test("전시 제목 아래의 표제 없는 소개와 문의 번호를 가져온다", async (t) => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const url = "https://museum.example/exhibitions/42";
+  const title = "2026 국립농업박물관 테마전 <따스하게 달그락>";
+  const venue = "국립농업박물관";
+  const intro = [
+    "우리 부엌의 오래된 가구 찬탁이 오늘날의 예술작품으로 다시 태어납니다.",
+    "박물관은 찬탁을 중심으로 한식문화를 새롭게 조명하는 테마전을 개최합니다.",
+    "작가의 작품을 통해 현대적으로 재해석한 찬탁을 만나보세요.",
+  ];
+  const fields = Object.fromEntries(Object.entries({
+    title, venue, eventUrl: url, start: "2026-10-20", end: "2026-12-13", phone: "031-324-9114~5",
+  }).map(([key, value]) => [key, { value }]));
+  db.run("INSERT INTO events(id,seq,fields) VALUES('agri','agri',?)", [JSON.stringify(fields)]);
+  t.mock.method(network, "document", async () => ({
+    url, text: `${title} ${venue} 전시기간: 2026. 10. 20.(화) ~ 2026. 12. 13.(일)`, headings: [`행사정보 - ${title} | 재단`],
+    paragraphs: [title, intro.join("\n"), "행사개요", "전시내용: 찬탁을 소개합니다.", "문의처"],
+    exhibitionSummary: "전통 부엌 가구의 가치와 의미를 조명하고 현대적 감각으로 재해석한 작품 전시",
+    exhibitionPhone: "031-324-9114~5",
+  }));
+  assert.equal(await enrich(db, "agri", fields, []), "auto_matched_official_url");
+  const saved = createEvents(db, { forFields: () => ({}) }).detail("agri");
+  assert.equal(saved.descriptionText, intro.join("\n"));
+  assert.equal(saved.fields.phone.value, "031-324-9114, 031-324-9115");
+  assert.equal(JSON.parse(db.get("SELECT fields FROM events WHERE id='agri'").fields).phone.value, saved.fields.phone.value);
+});
+
+test("전시 제목 표기가 달라도 공식 상세의 비용과 문의를 읽는다", async (t) => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const url = "https://museum.example/exhibition";
+  const title = "서울시립과학관 특별기획전 '겉은 바삭하게, 속은 과학으로'";
+  const fields = Object.fromEntries(Object.entries({
+    title, venue: "서울시립과학관", start: "2026-11-27", end: "2027-05-30",
+  }).map(([key, value]) => [key, { value }]));
+  db.run("INSERT INTO events(id,seq,fields) VALUES('science','science',?)", [JSON.stringify(fields)]);
+  t.mock.method(network, "document", async () => ({
+    url, text: "겉은 바삭하게, 속은 과학으로 전시기간: 2026-11-27~2027-05-30 서울시립과학관",
+    headings: ["기획전시 안내", "[특별기획전] '겉은 바삭하게, 속은 과학으로'"],
+    paragraphs: ["비용 : 무료", "문의 : 02-970-4500", "관람 시간: 평일 10:00~18:00"],
+  }));
+  assert.equal(await enrich(db, "science", fields, [{ url, title }], { admissionOnly: true }), "admission_contact_filled");
+  const saved = JSON.parse(db.get("SELECT fields FROM events WHERE id='science'").fields);
+  assert.equal(saved.price.value, "무료");
+  assert.equal(saved.phone.value, "02-970-4500");
+  assert.equal(saved.hours, undefined);
+});
 
 test("지원자 공식 안내는 빈 화면이 보고된 Archivist 링크를 검증된 전시 상세로 대체한다", () => {
   const db = openDatabase(":memory:");
@@ -58,6 +218,31 @@ test("공식 목록에서 전시 제목 링크를 따라가 상세 페이지의 
   assert.equal(await enrich(db, "example:42", fields, []), "auto_matched_official_url");
   assert.deepEqual(source, { original: description, url: detail, verification: "auto_matched_official_url" });
   assert.equal(network.document.mock.callCount(), 2);
+});
+
+test("서울문화포털 홈페이지 바로가기는 같은 전시의 소개를 우선 사용한다", async (t) => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const portal = "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=42";
+  const wrong = "https://gallery.example/other";
+  const official = "https://gallery.example/exhibition/42";
+  const title = "걷기와 기억 사이";
+  const description = "골목을 걸으며 마주한 풍경과 사람들의 기억을 그림으로 들려주는 전시입니다.";
+  const fields = Object.fromEntries(Object.entries({
+    title, venue: "한빛 미술관", start: "2026-11-01", end: "2026-11-30", eventUrl: portal,
+  }).map(([key, value]) => [key, { value }]));
+  db.run("INSERT INTO events(id,seq,fields,created) VALUES('seoul:42','seoul:42',?,'2026-11-01')", [JSON.stringify(fields)]);
+  t.mock.method(network, "document", async (url) => ({
+    url,
+    text: `${title} 한빛 미술관 전시 기간 2026-11-01 ~ ${url === wrong ? "2026-11-29" : "2026-11-30"}`,
+    headings: [title],
+    paragraphs: ["전시 소개", url === official ? description : "이 페이지에는 걷기와 기억 사이 전시를 소개하는 별도의 안내 문장이 있습니다."],
+    labeledLinks: url === portal ? [wrong, official].map((url) => ({url,label:"홈페이지 바로가기"})) : [],
+  }));
+  assert.equal(await enrich(db, "seoul:42", fields, [], { stage: "seoul_culture_portal" }), "seoul_culture_portal");
+  const source = db.get("SELECT original,source_url FROM gw_verified_sources WHERE event_id='seoul:42'");
+  assert.equal(source.original, description);
+  assert.equal(source.source_url, official);
 });
 
 test("기존 전시 다시 확인에서 관리자 편집과 승인 기록을 제외하고 검색 캐시를 재사용한다", async (t) => {

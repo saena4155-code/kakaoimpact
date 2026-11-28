@@ -3,6 +3,7 @@ const network = require("./network");
 const { config } = require("./config");
 const { validDate } = require("./core");
 const { cleanExhibitionDescription } = require("./exhibition-description");
+const { normalizeExhibitionPhone } = require("./exhibition-phone");
 const SOURCE = {
   provider: "한국문화정보원_한눈에보는문화정보조회서비스",
   catalog: "https://www.data.go.kr/data/15138937/openapi.do",
@@ -61,7 +62,7 @@ function fields(row) {
     region: network.plain(row.area),
     price: network.plain(row.price),
     description: cleanExhibitionDescription(network.plain(row.contents1, { preserveLines: true })).slice(0, 20000),
-    phone: network.plain(row.phone),
+    phone: normalizeExhibitionPhone(network.plain(row.phone)),
     address: network.plain(row.placeAddr),
     image: link(row.imgUrl || row.thumbnail),
     eventUrl: link(row.url),

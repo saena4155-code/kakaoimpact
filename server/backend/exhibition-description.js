@@ -1,6 +1,8 @@
 "use strict";
 
-const labels = String.raw`출처(?:\s*URL)?|자료\s*제공|이미지\s*출처|문의(?:처|\s*전화(?:번호)?)?|전화(?:번호)?|연락처|대표\s*전화|TEL|PHONE|전시\s*기간|관람\s*시간|입장료|관람료|전시\s*장소|주소|홈페이지|오시는\s*길|주최|주관`;
+const admissionLabels = String.raw`(?:관람|입장|이용)\s*(?:료|요금|비용)|티켓\s*가격|요금|비용|가격`;
+const contactLabels = String.raw`(?:관람|전시|관련)\s*문의|문의(?:\s*처|\s*전화(?:\s*번호)?)?|전화(?:\s*번호)?|연락처|TEL|PHONE`;
+const labels = String.raw`출처(?:\s*URL)?|자료\s*(?:제공|출처)|이미지\s*출처|${contactLabels}|대표\s*전화|전시\s*(?:제목|명|기간|장소)|(?:관람|운영|개관)\s*시간|${admissionLabels}|주소|홈페이지|오시는\s*길|주최|주관`;
 const metadata = new RegExp(String.raw`(?:^|\s)(?:${labels})\s*[:：]\s*`, "iu");
 const contact = /(?:^|\s)(?:(?:문의(?:처)?|전화(?:번호)?|연락처|대표\s*전화|TEL)\s*)?[（(]?(?:0\d{1,2}[-. )]\s*\d{3,4}[-. ]\d{4}|1[568]\d{2}-\d{4}|https?:\/\/\S+)(?=\s|$|[,.)])/iu;
 const metadataLine = /^(?:출처|자료\s*제공|이미지\s*출처)(?=\s|[:：]|$)|^(?:관람\s*안내|전시\s*정보|오시는\s*길|목록|공유하기)\s*$/u;
@@ -18,9 +20,26 @@ const inlineTail = /(?:^|\s)(?:공동\s*주최\s*[·ㆍ/]\s*주관|공식\s*후�
 const visitorSection = /(?:^|\n|[.!?。]\s+|\s+[▶◆■●]\s*)(?:[▶◆■●]\s*)?(?:예매\s*링크\s*바로\s*가기|입장권\s*예매\s*정보(?:를)?|입장권\s*예매(?=\s*[:：]|\s*\()|관람\s*(?:안내|정보)(?=\s*[:：\n]|\s*$)|전시\s*정보(?=\s*(?:[:：\n]|[-•]\s*전시\s*명)))(?=\s|[:：(.]|$)/u;
 const calendarDate = String.raw`20\d{2}\s*\.\s*\d{1,2}\s*\.\s*\d{1,2}\s*\.?\s*\(\s*[월화수목금토일]\s*\)`;
 const calendarRows = new RegExp(String.raw`(?:${calendarDate}\s*(?:\d{1,2}:\d{2}\s*|[~～–—-]\s*)?){3,}`, "u");
+const logisticsHeading = /^(?:[▪■◆●•※-]\s*)?(?:행사\s*개요|전시\s*개요|안내\s*사항|유의\s*사항|문의\s*처|문의|하단\s*메뉴|관람\s*안내|전시\s*정보|오시는\s*길|목록)(?=\s*[:：]|\s*$)/u;
+const footer = /^(?:kakao|facebook|youtube|instagram|naver\s*blog|당근마켓|개인정보\s*처리\s*방침)\s*$|^(?:사업자\s*등록\s*번호|대표\s*전화\s*번호)\s*[:：]|^COPYRIGHT\b/iu;
+const inlineLogistics = /([.!?。])\s+(?:안내\s*사항\s+문의\s*처|하단\s*메뉴\s|COPYRIGHT\s)/iu;
+const homepageNotice = /(^|\n[ \t]*|[.!?。！？][ \t]*)(?:[※*•]\s*)?(?:해당\s*)?(?:행사|공연|전시)\s*(?:상세\s*(?:정보|내용)|자세한\s*(?:정보|내용))\s*(?:는|은)\s*상단\s*(?:의)?\s*['"‘’“”「」]?\s*홈페이지\s*바로\s*가기\s*['"‘’“”「」]?\s*(?:에서|를|을)?\s*(?:참고|확인)(?:해\s*주시기\s*바랍니다|해\s*주세요|\s*부탁\s*드립니다|\s*바랍니다)[.!。！？]*/gu;
+const websiteDirection = /(^|\n[ \t]*|[.!?。！？][ \t]*)(?:[※*•]\s*)?(?:(?:해당\s*)?(?:행사|공연|전시|관람)\s*)?(?:자세한|상세한?|세부)\s*(?:정보|내용|사항)\s*(?:는|은)\s*(?:(?:상단|하단|아래|위)\s*(?:의)?\s*)?(?:(?:전시장|주최\s*기관|공식)\s*)?['"‘’“”「」]?\s*(?:홈페이지(?:\s*바로\s*가기)?|바로\s*가기)\s*['"‘’“”「」]?\s*(?:링크\s*)?(?:에서|를\s*통해|을\s*통해|를|을)?\s*(?:확인|참고|참조)\s*(?:해\s*주세요|하시기\s*바랍니다|하실\s*수\s*있습니다|하여\s*주시기\s*바랍니다|해\s*주시기\s*바랍니다|부탁\s*드립니다|바랍니다)[.!。！？]*/gu;
+const programLinksNotice = /(^|\n[ \t]*|[.!?。！？][ \t]+)(?:※\s*)?프로그램\s*설명\s*및\s*오시는\s*길\s*등\s*세부\s*사항[은는]\s*(?:아래|상단)의?\s*홈페이지\s*및\s*인스타그램[을를]\s*참고(?:하여|해)\s*주시기\s*바랍니다[.!。！？]*/gu;
+const appendixHeading = /(?:^|\n[ \t]*|[ \t]+(?=[■◆●▪▶]))(?:[■◆●▪▶][ \t]*)?(?:(?:전시|행사|관람|운영)[ \t]*일정|관련[ \t]*(?:사이트|홈페이지|링크)[ \t]*안내)(?=[ \t]*(?:[:：\n]|$)|[ \t]+(?:전[ \t]*시[ \t]*명|전시[ \t]*운영|전시[ \t]*기간|주최[ \t]*기관)[ \t]*[:：])/u;
+
+function stripExhibitionHomepageNotices(value) {
+  return String(value || "").replace(homepageNotice, "$1").replace(websiteDirection, "$1").replace(programLinksNotice, "$1");
+}
+
+function stripExhibitionAppendix(value) {
+  const text = stripExhibitionHomepageNotices(value);
+  const boundary = text.search(appendixHeading);
+  return boundary > 0 && text.slice(0, boundary).trim() ? text.slice(0, boundary) : text;
+}
 
 function cleanExhibitionDescription(value) {
-  let text = String(value || "");
+  let text = stripExhibitionAppendix(value);
   if (pageChrome.test(text)) {
     const start = introHeading.exec(text) || guideWithTitle.exec(text);
     if (!start) return "";
@@ -46,7 +65,12 @@ function cleanExhibitionDescription(value) {
   const description = [];
   for (const raw of text.split(/\r?\n/u)) {
     const line = raw.trim();
-    if (siteTail.test(line)) break;
+    const inline = inlineLogistics.exec(line);
+    if (inline) {
+      description.push(line.slice(0, inline.index + 1));
+      break;
+    }
+    if (siteTail.test(line) || logisticsHeading.test(line) || footer.test(line)) break;
     if (metadataLine.test(line) || siteCopy.test(line) || visitorNotice.test(line)) continue;
     const cuts = [line.search(metadata), line.search(contact), line.search(trailingCredit)].filter((index) => index >= 0);
     description.push((cuts.length ? line.slice(0, Math.min(...cuts)) : line).trim());
@@ -54,4 +78,4 @@ function cleanExhibitionDescription(value) {
   return description.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-module.exports = { cleanExhibitionDescription };
+module.exports = { cleanExhibitionDescription, stripExhibitionAppendix, logisticsHeading, admissionLabels, contactLabels };

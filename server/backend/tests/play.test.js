@@ -659,7 +659,7 @@ test("통합 방문 준비와 보호자 공유는 일정만 연동하고 내부 
   }
 });
 
-test("기관 제안 설정과 활동 기록 동의는 서버에서 소속과 담당 그룹을 확인한다", async () => {
+test("담당 지원자만 참여자의 전체 전시 보기 권한을 켜고 끌 수 있다", async () => {
   const t = await setup();
   try {
     const register = async (username, role) => (await t.call("POST", "/api/mobile/register", {
@@ -669,26 +669,31 @@ test("기관 제안 설정과 활동 기록 동의는 서버에서 소속과 담
     const outsider = await register("orgoutside", "worker");
     const participant = await register("orgmember", "participant");
     const g = (await t.call("POST", "/api/ut/groups", {token:worker.token,body:{name:"소속 그룹"}})).json;
-    for (const id of ["first","other"]) t.db.run("INSERT INTO organizations(id,name) VALUES(?,?)",[id,id]);
-    for (const [id,user,role] of [["first",worker.user,"admin"],["first",participant.user,"participant"],["other",outsider.user,"admin"]])
-      t.db.run("INSERT INTO organization_members(organization_id,user_id,role) VALUES(?,?,?)",[id,user.id,role]);
-    t.db.run("INSERT INTO organization_groups(group_id,organization_id) VALUES(?,?)",[g.id,"first"]);
+    const other = await register("othermember", "participant");
     assert.equal((await t.call("POST","/api/ut/join",{token:participant.token,body:{code:g.code}})).status,200);
-    const api = (method,path,token,body) => t.call(method,"/api/organizations/"+path,{token,body});
-    const proposal = {groupId:g.id,eventId:"ev-a"};
-    assert.equal((await api("POST","proposals",participant.token,proposal)).status,403);
-    assert.equal((await api("POST","settings",outsider.token,{organizationId:"first",enabled:true})).status,403);
-    assert.equal((await api("POST","settings",worker.token,{organizationId:"first",enabled:true})).status,200);
-    assert.equal((await api("POST","proposals",participant.token,proposal)).status,200);
-    assert.equal((await api("GET","proposals?group="+g.id,outsider.token)).status,404);
-    const records = "records?group="+g.id+"&participant="+participant.user.id;
-    assert.equal((await api("GET",records,worker.token)).status,403);
-    assert.equal((await api("POST","consents",participant.token,{organizationId:"first",version:"activity-v1",scope:"activity"})).status,200);
-    assert.equal((await api("GET",records,worker.token)).status,200);
-    const consent = (await api("GET","consents",participant.token)).json.items[0];
-    assert.equal((await api("POST","consents",participant.token,{revoke:consent.id})).status,200);
-    assert.equal((await api("GET",records,worker.token)).status,403);
-    assert.deepEqual((await api("GET","audit",participant.token)).json.items.map((item)=>item.operation),["revoke","read"]);
+    assert.equal((await t.call("POST","/api/ut/join",{token:other.token,body:{code:g.code}})).status,200);
+    const catalog = "/api/ut/catalog/events";
+    const get = (path, user = participant) => t.call("GET", path, {token:user.token});
+    const set = (actor, enabled) => t.call("POST", "/api/ut/groups/"+g.id+"/catalog-access", {
+      token:actor.token, body:{participantId:participant.user.id,enabled},
+    });
+    assert.equal((await get(catalog)).status,403);
+    assert.equal((await get(catalog+"/ev-d")).status,403);
+    assert.equal((await set(outsider,true)).status,404);
+    assert.equal((await set(participant,true)).status,403);
+    assert.equal((await set(worker,true)).status,200);
+    const query = "?q=" + encodeURIComponent("전시");
+    assert.deepEqual((await get(catalog+query)).json,(await get("/api/events"+query,worker)).json);
+    assert.equal((await get(catalog+"/ev-d")).json.id,"ev-d");
+    assert.equal((await get(catalog,other)).status,403);
+    assert.equal((await get("/api/play/me")).json.canBrowseExhibitions,true);
+    assert.equal((await set(worker,false)).status,200);
+    assert.equal((await get(catalog+"/ev-d")).status,403);
+    assert.equal((await get("/api/play/me")).json.canBrowseExhibitions,false);
+    assert.equal((await set(worker,true)).status,200);
+    assert.equal((await t.call("POST","/api/ut/groups/"+g.id+"/leave",{token:participant.token})).status,200);
+    assert.equal((await get(catalog)).status,403);
+    assert.equal((await get("/api/organizations/overview")).status,404);
   } finally { await t.done(); }
 });
 

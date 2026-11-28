@@ -89,7 +89,7 @@ admin/
 |---|---|---|
 | 공공데이터포털 · 한국문화정보원 「한눈에보는문화정보조회서비스」 (`apis.data.go.kr/B553457/cultureinfo`, `realm2`·`detail2`) | 서울·경기 전시 목록과 상세 수집 | `DATA_SERVICE_KEY` |
 | 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차) | `ACCESSIBILITY_SERVICE_KEY` |
-| OpenAI Responses API (`api.openai.com`) | 쉬운 글, 전시 분류, 공식 페이지 검색, 포스터 글자 읽기 | `OPENAI_API_KEY`, `AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna` |
+| OpenAI Responses API (`api.openai.com`) | 쉬운 글, 전시 분류, 관리자 기관 출처 후보 검색 | `OPENAI_API_KEY`, `AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna` |
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
 | Google OAuth, 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
 
@@ -176,4 +176,8 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 - 카드 내용은 `cards.js`의 `card()` 한 곳에서 만듭니다. A의 승인된 카드 데이터가 생기면 이 함수만 바꾸면 됩니다.
 
 ## 자동 수집
-서버 시작 약 15초 후, 이후 24시간 간격으로 실행합니다. 문화포털 상세조회(하루 최대 80건), 네이버 검색(하루 100회 이하), 배리어프리 시설 목록 갱신, AI 쉬운 설명 캐시. 확인되지 않은 정보는 추측해서 채우지 않습니다.
+신규 전시는 공공 문화 API, 서울문화포털 공개 전시 목록, CSV에 지정한 공식 전시 목록으로 등록합니다. 서울문화포털과 공식 목록은 서버의 일일 수집 작업에서 갱신합니다. 전시 소개는 전시장 CSV의 공식 사이트·전시 목록, 공공 API 상세, 서울문화포털 상세, 네이버 웹문서 검색 순으로 확인합니다. 확인된 소개가 있으면 자동 작업에서 재사용하고, 실패한 탐색은 재시도 간격을 둡니다.
+
+`server`에서 `npm run admin -- sync-seoul`, `npm run admin -- sync-official-venues`로 신규 출처를 즉시 수집할 수 있습니다. `npm run admin -- fill-exhibitions`는 서비스 전시 전체에서 비어 있는 전시 소개·요금·문의를 확인합니다. 기존 값과 관리자 승인 원문을 보존합니다.
+
+프로젝트 루트의 `공식홈페이지.csv`는 서버 시작 시 반영됩니다. 실행 중인 서버의 DB에는 `cd server` 뒤 `npm run admin -- import-venues`로 적용할 수 있습니다. 기존 시설의 `시설 ID`는 유지하고 공식 주소나 편의시설을 갱신하세요. 필요한 경우 `별칭`(세미콜론으로 구분), `배리어프리 확인일`, `전시 목록 URL`을 추가할 수 있습니다. 프로그램의 편의시설 표시는 출입문·휠체어 대여·화장실·전용 주차장과 CSV 상세정보를 사용합니다. CSV가 반영된 DB에서는 공공 배리어프리 목록의 자동 갱신을 중단합니다.

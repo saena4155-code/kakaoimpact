@@ -24,7 +24,6 @@ const { createEvents } = require("./events");
 const { createCards } = require("./cards");
 const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
-const { createOrganizations } = require("./organizations");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
 const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
@@ -130,7 +129,6 @@ function handler(
   const cards = createCards(db, events);
   const mobile = createMobileAuth(db, { authLimit });
   const social = createSocial(db, auth, mobile);
-  const organizations = createOrganizations(db, mobile);
   const mobileGrants = new Map();
   const play = createPlay(db, { events, cards, mobile });
   const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI });
@@ -196,7 +194,6 @@ function handler(
       // ── Bearer 토큰 API(/ut 화면, Expo 앱)
       if (await mobile.route(ctx)) return;
       if (await ut.route(ctx)) return;
-      if (u.pathname.startsWith("/api/organizations/")) return send(await organizations.route(req, u.pathname.slice("/api/organizations/".length), sameOrigin, u));
       if (await easy.route(ctx)) return;
 
       // ── 여기부터는 쿠키를 쓰므로 Host가 PUBLIC_ORIGINS에 있어야 한다
@@ -345,6 +342,8 @@ function handler(
 
 async function main() {
   const db = openDatabase(config.db);
+  const catalog = require("./venue-catalog").importVenueCatalog(db);
+  if (catalog) console.log("전시장 CSV:", catalog);
   const core = createCore(db);
   const auth = createAuth(db);
   const accessibility = createAccessibilityStore(db);
@@ -397,7 +396,8 @@ async function main() {
   server.listen(config.port, config.host, () => {
     console.log(`고루다 http://localhost:${config.port}`);
     worker.start();
-    if (config.accessibilityKey) stopAccessibility = startAccessibilityRefresh(db, accessibilityAPI, accessibility);
+    if (config.accessibilityKey && !db.get("SELECT 1 FROM institutions WHERE catalog_region IS NOT NULL LIMIT 1"))
+      stopAccessibility = startAccessibilityRefresh(db, accessibilityAPI, accessibility);
   });
 }
 

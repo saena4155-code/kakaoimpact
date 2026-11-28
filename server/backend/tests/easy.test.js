@@ -28,7 +28,7 @@ test("웹사이트 메뉴가 포함된 자료는 소개 구간을 읽거나 빈 
   assert.equal(cleanExhibitionDescription("뒤로가기 메뉴 전시와 프로그램 도슨트안내 본 전시는 도슨트를 운영하지 않습니다."), "");
 });
 
-test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and search", async () => {
+test("GPT-5.6 Luna uses Responses with a 4000-token cap for text and search", async () => {
   const { createAI } = require("../ai");
   const { aiProvider, aiKey, model } = config;
   const calls = [];
@@ -39,34 +39,34 @@ test("GPT-5.6 Luna uses Responses with a 4000-token cap for text, images, and se
       assert.equal(url, "https://api.openai.com/v1/responses");
       const body = JSON.parse(options.body);
       calls.push(body);
-      const blocks = body.input[0].content;
       const result = body.tools
         ? { candidates: [{ url: official }, { url: "https://unverified.example/" }] }
-        : blocks.length > 1 ? { text: "포스터 글" } : { sentences: GOOD };
+        : { sentences: GOOD };
       const output = [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(result) }] }];
       if (body.tools) output.unshift({ type: "web_search_call", action: { sources: [{ url: official }] } });
       return { raw: Buffer.from(JSON.stringify({ status: "completed", output })) };
     });
     assert.equal(await ai.easyDescription({ description: "바다를 그린 그림" }), GOOD.join("\n"));
-    assert.equal(await ai.transcribeExhibitionImage(Buffer.from("image"), "image/jpeg"), "포스터 글");
     assert.deepEqual(await ai.discover({ name: "갤러리" }), [{ url: official }]);
     assert(calls.every((request) => request.model === "gpt-5.6-luna" && request.max_output_tokens === 4000));
-    assert.equal(calls[1].input[0].content[1].type, "input_image");
-    assert.equal(calls[2].tools[0].type, "web_search");
+    assert.equal(calls[1].tools[0].type, "web_search");
   } finally {
     Object.assign(config, { aiProvider, aiKey, model });
   }
 });
 
-test("쉬운 글 작성 가이드 검사: 3~5문장·45자·해요체·문장 끝 마침표", () => {
+test("쉬운 글 작성 가이드 검사: 1~3문장·45자·해요체·문장 끝 마침표", () => {
+  assert.equal(followsEasyDescriptionRules(""), false);
+  assert.equal(followsEasyDescriptionRules(GOOD[0]), true);
+  assert.equal(followsEasyDescriptionRules(GOOD.slice(0, 2).join("\n")), true);
   assert.equal(followsEasyDescriptionRules(GOOD.join("\n")), true);
-  assert.equal(followsEasyDescriptionRules(GOOD.slice(0, 2).join("\n")), false); // 2문장
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림이 예뻐요"].join("\n")), false); // 마침표 누락
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림, 사진이 있어요."].join("\n")), false); // 쉼표
-  assert.equal(followsEasyDescriptionRules([...GOOD, "‘바다’를 볼 수 있어요."].join("\n")), false); // 따옴표
-  assert.equal(followsEasyDescriptionRules([...GOOD, "그림을 사용함."].join("\n")), false); // 명사형 끝맺음
-  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(43) + "요."].join("\n")), true); // 45자는 허용
-  assert.equal(followsEasyDescriptionRules([...GOOD, "가".repeat(44) + "요."].join("\n")), false); // 46자
+  assert.equal(followsEasyDescriptionRules([...GOOD, "그림이 예뻐요."].join("\n")), false);
+  assert.equal(followsEasyDescriptionRules("그림이 예뻐요"), false); // 마침표 누락
+  assert.equal(followsEasyDescriptionRules("그림, 사진이 있어요."), false); // 쉼표
+  assert.equal(followsEasyDescriptionRules("‘바다’를 볼 수 있어요."), false); // 따옴표
+  assert.equal(followsEasyDescriptionRules("그림을 사용함."), false); // 명사형 끝맺음
+  assert.equal(followsEasyDescriptionRules("가".repeat(43) + "요."), true); // 45자는 허용
+  assert.equal(followsEasyDescriptionRules("가".repeat(44) + "요."), false); // 46자
 });
 
 test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고, 지원자가 저장한 설명은 남긴다", () => {

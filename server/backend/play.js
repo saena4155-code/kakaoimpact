@@ -19,7 +19,7 @@ const { httpError, readJson, cookie, cookies, sha256, newToken, nowIso, secondsU
 const QRCode = require("qrcode");
 const { publicLinkBase } = require("./config");
 const { validDate } = require("./core");
-const { canManageGroup, canReadGroupActivity } = require("./organizations");
+const { canBrowseExhibitions, canReadGroupActivity } = require("./catalog-access");
 const { publicExhibitionUrl, publicExhibitionDetailUrl } = require("./exhibition-url");
 const { todayKST } = require("./http");
 
@@ -51,7 +51,7 @@ function createPlay(db, { events, cards, mobile }) {
 
   function ownSession(workerId, sessionId) {
     const row = ID_RE.test(sessionId) ? getSession(sessionId) : null;
-    if (!row || row.worker_id !== workerId || !canManageGroup(db,row.group_id,workerId))
+    if (!row || row.worker_id !== workerId)
       throw httpError(404, "투표를 찾을 수 없어요.");
     return row;
   }
@@ -192,9 +192,7 @@ function createPlay(db, { events, cards, mobile }) {
     if (!client.user_id) {
       return !!db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NULL", [session.group_id]);
     }
-    return !!db.get(`SELECT 1 FROM ut_group_members gm LEFT JOIN organization_groups og ON og.group_id=gm.group_id
-      LEFT JOIN organization_members om ON om.organization_id=og.organization_id AND om.user_id=gm.user_id AND om.active=1
-      WHERE gm.group_id=? AND gm.client_id=? AND (og.organization_id IS NULL OR om.role='participant')`, [session.group_id, client.id]);
+    return !!db.get(`SELECT 1 FROM ut_group_members WHERE group_id=? AND client_id=?`, [session.group_id, client.id]);
   }
 
   // 이 라운드에서 viewer가 응답할 당사자(초대받은 당사자 중 하나)
@@ -359,11 +357,7 @@ function createPlay(db, { events, cards, mobile }) {
     }
     messages.sort((a, b) => b.id - a.id);
     memories.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const organization = v.userId && db.get("SELECT 1 FROM organization_members WHERE user_id=? AND role='participant' AND active=1",[v.userId])
-      ? { proposals: !!db.get(`SELECT 1 FROM organization_members m JOIN organization_settings x ON x.organization_id=m.organization_id AND x.proposals_enabled=1
-          JOIN organization_groups og ON og.organization_id=m.organization_id JOIN ut_group_members gm ON gm.group_id=og.group_id AND gm.user_id=m.user_id
-          JOIN ut_groups g ON g.id=gm.group_id AND g.deleted_at IS NULL WHERE m.user_id=? AND m.active=1`,[v.userId]) } : null;
-    return { alias: v.alias, mode: v.kind, groups, organization, todo, done, visits, sharedRounds, messages: messages.slice(0, 30), memories };
+    return { alias: v.alias, mode: v.kind, groups, canBrowseExhibitions: canBrowseExhibitions(db, v.userId), todo, done, visits, sharedRounds, messages: messages.slice(0, 30), memories };
   }
 
   function updateMessages(viewer, ids, reply = null) {
@@ -559,7 +553,7 @@ function createPlay(db, { events, cards, mobile }) {
 
   function inviteGroupGuest(workerId, groupId, input, origin) {
     const group = db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, workerId]);
-    if (!group || !canManageGroup(db,group.id,workerId)) throw httpError(404, "그룹을 찾을 수 없어요.");
+    if (!group) throw httpError(404, "그룹을 찾을 수 없어요.");
     const alias = String(input.alias || "").trim();
     const existingId = String(input.clientId || "");
     if (!existingId && (alias.length < 1 || alias.length > 24))

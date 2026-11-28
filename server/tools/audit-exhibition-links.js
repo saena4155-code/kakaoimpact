@@ -59,7 +59,7 @@ async function audit(rows, inventoryOnly) {
     if (!row.url) return { ...row, status: "주소 없음" };
     if (inventoryOnly) return { ...row, status: "미검사" };
     if (!pages.has(row.url)) {
-      pages.set(row.url, document(row.url, undefined, { includeImages: true })
+      pages.set(row.url, document(row.url, undefined, { includeDetails: true })
         .then((page) => ({ page }), (error) => ({ error })));
     }
     const { page, error } = await pages.get(row.url);

@@ -20,6 +20,10 @@ async function main() {
     "retry",
     "rediscover",
     "history",
+    "import-venues",
+    "sync-seoul",
+    "sync-official-venues",
+    "fill-exhibitions",
   ];
   if (!commands.includes(command)) {
     console.log("사용법: node admin.js " + commands.join(" | "));
@@ -34,6 +38,22 @@ async function main() {
     return Number(args[0]);
   };
   try {
+    if (command === "fill-exhibitions") {
+      const runner = require("../../admin/backend/naver-auto").createRunner(db);
+      try {
+        await runner.run(true, { fillOnly: true });
+        print(runner.recheck);
+        if (runner.recheck.lastError) process.exitCode = 1;
+      } finally { runner.stop(); }
+    }
+    if (command === "sync-seoul") print(await require("./seoul-portal").syncSeoulPortal(db));
+    if (command === "sync-official-venues")
+      print(await require("../../admin/backend/official-registration").syncOfficialListings(db));
+    if (command === "import-venues") {
+      const report = require("./venue-catalog").importVenueCatalog(db, args[0]);
+      if (!report) throw Error("전시장 CSV 파일을 찾지 못했습니다.");
+      print(report);
+    }
     if (command === "reviews") print(db.all("SELECT * FROM reviews WHERE status='pending' ORDER BY id"));
     if (command === "show") print(db.all("SELECT * FROM reviews WHERE id=?", [id()]));
     if (command === "institutions") print(db.all("SELECT id,name,status,official_url,updated FROM institutions"));

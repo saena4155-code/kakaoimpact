@@ -82,41 +82,12 @@ async function refresh() {
     $("login").hidden = me.authenticated;
     $("panel").hidden = !me.authenticated;
     $("logoutBtn").hidden = !me.authenticated;
-    $("organizationAdmin").hidden = !me.authenticated;
     if (me.authenticated) await Promise.all([loadAccessRequests(), loadRecheckStatus()]);
   } catch (error) {
     notice(error.message);
   }
 }
 
-async function loadOrganizations() {
-  const data = await api("organizations");
-  for (const id of ["organizationMember", "organizationGroup"]) {
-    const form = $(id);
-    form.elements.organizationId.replaceChildren(...data.items.map((org) => new Option(org.name, org.id)));
-  }
-  $("organizationMember").elements.userId.replaceChildren(...data.accounts.map((account) =>
-    new Option(account.nickname + " (" + account.username + ")", account.id)));
-  $("organizationGroup").elements.groupId.replaceChildren(...data.groups.map((group) =>
-    new Option(group.name + (group.organization_id ? " · 기관 배정됨" : ""), group.id)));
-}
-$("organizationAdmin").addEventListener("toggle", async () => {
-  if (!$("organizationAdmin").open) return;
-  try { await loadOrganizations(); }
-  catch (error) { $("organizationNotice").textContent = error.message; }
-});
-for (const [id, action] of Object.entries({ organizationCreate: "create", organizationMember: "member", organizationGroup: "group" })) {
-  $(id).addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
-    try {
-      await api("organizations", { method: "POST", body: JSON.stringify({ ...values, action, active: !!values.active }) });
-      await loadOrganizations();
-      $("organizationNotice").textContent = "저장했어요.";
-    } catch (error) { $("organizationNotice").textContent = error.message; }
-  });
-}
 
 let recheckTimer;
 function showRecheckStatus(state) {
@@ -309,10 +280,10 @@ async function listEvents() {
   try {
     const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status }));
     if (request !== listRequest) return;
-    if (data.status !== status) {
+    if (data.status !== status || data.missingDescriptionFirst !== true) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "서버에서 전시 상태 필터를 적용하지 않았습니다. 고루다 서버를 최신 코드로 다시 실행해 주세요.";
+      empty.textContent = "현재 접속한 서버에 최신 전시 목록 정렬이 적용되지 않았습니다. 고루다 서버를 최신 코드로 다시 실행해 주세요.";
       $("results").replaceChildren(empty);
       $("resultCount").textContent = "";
       $("pageInfo").textContent = "";
@@ -393,6 +364,11 @@ async function listEvents() {
       id.textContent = item.id;
 
       copy.append(name, id);
+      if (!item.hasDescription) {
+        const missing = document.createElement("small");
+        missing.textContent = "소개 미확보";
+        copy.append(missing);
+      }
       button.append(copy);
 
       // ----------------------------
@@ -534,7 +510,7 @@ async function openEvent(id) {
     $("officialUrl").defaultValue = data.fields.eventUrl?.value || data.fields.url?.value || "";
     $("officialUrl").value = $("officialUrl").defaultValue;
     updateOfficialSearchFallback();
-    $("officialText").defaultValue = data.fields.description?.value || "";
+    $("officialText").defaultValue = data.descriptionText || "";
     $("officialText").value = $("officialText").defaultValue;
     renderAccessibilityEditor(data.accessibility);
 
@@ -802,7 +778,8 @@ async function loadNaverStatus(id) {
     if (source) {
       for (const [key, value] of [["officialUrl", source.source_url], ["officialText", source.original]]) {
         const input = $(key);
-        if (input.value !== input.defaultValue) continue;
+        if (input.value !== input.defaultValue ||
+            (key === "officialText" && (!value || (!detail.approved && input.value)))) continue;
         input.defaultValue = value || "";
         input.value = input.defaultValue;
       }
@@ -894,18 +871,18 @@ $("officialApproveBtn").onclick = async () => {
   if (!confirm(original ? "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 원문을 승인·저장할까요?" : "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 소개 원문을 비워 두고 출처를 저장할까요?")) return;
   $("officialApproveBtn").disabled = true;
   try {
-    await api("naver/approve/" + encodeURIComponent(id), {
+    const result = await api("naver/approve/" + encodeURIComponent(id), {
       method: "POST",
       body: JSON.stringify({ url, original, confirmed: true }),
     });
     if (current !== id) return;
-    for (const [key, value] of [["officialUrl", url], ["officialText", original]]) {
+    for (const [key, value, submitted] of [["officialUrl", url, url], ["officialText", result.original, original]]) {
       const input = $(key);
-      if (input.value.trim() === value) input.value = value;
+      if (input.value.trim() === submitted) input.value = value;
       input.defaultValue = value;
     }
-    notice(original ? "공식 원문을 승인·저장했습니다." : "공식 출처를 저장했습니다.");
-    await loadNaverStatus(id);
+    notice(result.original ? "공식 원문을 승인·저장했습니다." : "공식 출처를 저장했습니다.");
+    await Promise.all([loadNaverStatus(id), listEvents()]);
   } catch (e) {
     if (current === id) notice(e.message, true);
   } finally {

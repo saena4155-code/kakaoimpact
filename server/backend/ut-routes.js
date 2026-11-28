@@ -10,7 +10,7 @@ const QRCode = require("qrcode");
 const { config, publicLinkBase } = require("./config");
 const { httpError, readJson, pathTail, nowIso, rateLimiter } = require("./http");
 const { createAccessCommunity } = require("./access-community");
-const { canManageGroup, canReadGroupActivity } = require("./organizations");
+const { canBrowseExhibitions, canReadGroupActivity } = require("./catalog-access");
 
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
@@ -156,8 +156,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   // ── 그룹 ────────────────────────────────────────────────────────────────
   const groupMembers = (groupId) =>
     db.all(
-      `SELECT m.user_id,m.client_id,m.joined_at,u.nickname FROM ut_group_members m JOIN mobile_users u ON u.id=m.user_id WHERE m.group_id=?
-      UNION ALL SELECT NULL,m.client_id,m.joined_at,c.alias FROM ut_group_guests m JOIN clients c ON c.id=m.client_id
+      `SELECT m.user_id,m.client_id,m.joined_at,u.nickname,m.can_browse_exhibitions FROM ut_group_members m JOIN mobile_users u ON u.id=m.user_id WHERE m.group_id=?
+      UNION ALL SELECT NULL,m.client_id,m.joined_at,c.alias,0 FROM ut_group_guests m JOIN clients c ON c.id=m.client_id
       WHERE m.group_id=? ORDER BY joined_at`,
       [groupId, groupId],
     );
@@ -169,7 +169,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       code: g.code,
       createdAt: g.created_at,
       memberCount: members.length,
-      ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, userId: m.user_id || null, joinedAt: m.joined_at, clientId: m.client_id, guestClientId: m.user_id ? null : m.client_id })) } : {}),
+      ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, canBrowseExhibitions: Boolean(m.can_browse_exhibitions), userId: m.user_id || null, joinedAt: m.joined_at, clientId: m.client_id, guestClientId: m.user_id ? null : m.client_id })) } : {}),
     };
   };
 
@@ -177,7 +177,6 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (user.role === "worker")
       return db
         .all("SELECT * FROM ut_groups WHERE worker_id=? AND deleted_at IS NULL ORDER BY created_at DESC", [user.id])
-        .filter((g) => canManageGroup(db,g.id,user.id))
         .map((g) => groupJson(g, true));
     return db
       .all(
@@ -205,9 +204,6 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
 
   // 참여자가 그룹 초대코드를 입력하면 그룹에 넣고, 그 그룹에서 진행 중인 투표에도 바로 초대한다.
   function joinGroup(group, user) {
-    const organization = db.get("SELECT organization_id FROM organization_groups WHERE group_id=?", [group.id]);
-    if (organization && !db.get("SELECT 1 FROM organization_members WHERE organization_id=? AND user_id=? AND role='participant' AND active=1", [organization.organization_id, user.id]))
-      throw httpError(403, "이용 기관 소속을 확인해 주세요.");
     db.tx(() => {
       const client = play.clientForUser(group.worker_id, user);
       db.run("INSERT OR IGNORE INTO ut_group_members(group_id,user_id,client_id,joined_at) VALUES(?,?,?,?)", [
@@ -235,7 +231,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   function deleteGroup(user, groupId) {
     if (user.role !== "worker") throw httpError(403, "지원자만 그룹을 삭제할 수 있어요.");
     const group = db.get("SELECT * FROM ut_groups WHERE id=? AND deleted_at IS NULL", [groupId]);
-    if (!group || group.worker_id !== user.id || !canManageGroup(db,groupId,user.id)) throw httpError(404, "그룹을 찾을 수 없어요.");
+    if (!group || group.worker_id !== user.id) throw httpError(404, "그룹을 찾을 수 없어요.");
     const at = nowIso();
     db.tx(() => {
       db.run("UPDATE ut_groups SET deleted_at=? WHERE id=?", [at, group.id]);
@@ -253,7 +249,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     let group = null;
     if (input.groupId != null) {
       group = db.get("SELECT * FROM ut_groups WHERE id=? AND deleted_at IS NULL", [String(input.groupId)]);
-      if (!group || group.worker_id !== user.id || !canManageGroup(db,group.id,user.id)) throw httpError(404, "그룹을 찾을 수 없어요.");
+      if (!group || group.worker_id !== user.id) throw httpError(404, "그룹을 찾을 수 없어요.");
     }
     const ids = input.eventIds;
     const members = group ? groupMembers(group.id) : [];
@@ -304,11 +300,6 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   // 참여자 계정으로 코드 입력. 그룹 초대코드면 그룹에 들어가고,
   // 예전 투표 참여코드면 응답 화면(/play)으로 이어진다.
   function requireSelectedRecipient(session, userId) {
-    const organization = session.group_id && db.get("SELECT organization_id FROM organization_groups WHERE group_id=?", [session.group_id]);
-    if (organization && !db.get(`SELECT 1 FROM ut_group_members gm JOIN organization_members m ON m.user_id=gm.user_id
-      WHERE gm.group_id=? AND gm.user_id=? AND m.organization_id=? AND m.role='participant' AND m.active=1`,
-      [session.group_id,userId,organization.organization_id]))
-      throw httpError(403, "해당 기관의 그룹 참여자만 투표할 수 있어요.");
     if (session.selected_recipients && !db.get(
       `SELECT 1 FROM play_invites i
        JOIN ut_group_members m ON m.client_id=i.client_id AND m.group_id=?
@@ -320,7 +311,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   async function groupQr(user, groupId, rotate) {
     if (user.role !== "worker") throw httpError(403, "지원자만 그룹 QR코드를 관리할 수 있어요.");
     const group = db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, user.id]);
-    if (!group || !canManageGroup(db,group.id,user.id)) throw httpError(404, "그룹을 찾을 수 없어요.");
+    if (!group) throw httpError(404, "그룹을 찾을 수 없어요.");
     const base = publicLinkBase();
     if (!base) throw httpError(503, "휴대폰에서 열 수 있는 주소를 PUBLIC_ORIGINS에 추가해 주세요. 주소가 여러 개라면 PUBLIC_BASE_URL도 설정해 주세요.");
     const url = new URL(base);
@@ -389,7 +380,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
 
   function results(user, sessionId) {
     const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [sessionId]);
-    if (!row || row.worker_id !== user.id || !canManageGroup(db,row.group_id,user.id)) throw httpError(403, "해당 세션을 조회할 수 없어요.");
+    if (!row || row.worker_id !== user.id) throw httpError(403, "해당 세션을 조회할 수 없어요.");
     const round = play.latestRound(row);
     const legacy = db
       .all(
@@ -413,13 +404,30 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     };
   }
 
-  async function ut(req, action, sameOrigin) {
+  async function ut(req, action, sameOrigin, url) {
     const user = mobile.requireUser(req);
+    const catalog = /^catalog\/events(?:\/([^/]+))?$/.exec(action);
+    if (catalog && req.method === "GET") {
+      if (user.role !== "participant" || !canBrowseExhibitions(db, user.id))
+        throw httpError(403, "전체 전시 보기 권한이 꺼져 있어요.");
+      return [200, catalog[1] ? events.detail(decodeURIComponent(catalog[1])) : events.list(url.searchParams)];
+    }
+    const catalogSetting = /^groups\/([0-9a-f-]{36})\/catalog-access$/.exec(action);
+    if (catalogSetting && req.method === "POST") {
+      if (user.role !== "worker") throw httpError(403, "지원자만 전체 전시 보기 권한을 설정할 수 있어요.");
+      const { participantId, enabled } = await readJson(req, 1024);
+      if (typeof participantId !== "string" || typeof enabled !== "boolean")
+        throw httpError(400, "참여자와 전체 전시 보기 설정을 확인해 주세요.");
+      const result = db.run(`UPDATE ut_group_members SET can_browse_exhibitions=? WHERE group_id=? AND user_id=?
+        AND EXISTS (SELECT 1 FROM ut_groups WHERE id=ut_group_members.group_id AND worker_id=? AND deleted_at IS NULL)`,
+      [Number(enabled), catalogSetting[1], participantId, user.id]);
+      if (!result.changes) throw httpError(404, "그룹 참여자를 찾을 수 없어요.");
+      return [200, { enabled }];
+    }
     if (action === "sessions" && req.method === "GET") {
       const rows =
         user.role === "worker"
           ? db.all("SELECT * FROM ut_sessions WHERE worker_id=? ORDER BY created_at DESC, id DESC", [user.id])
-              .filter((row) => canManageGroup(db,row.group_id,user.id))
           : db.all(
               `SELECT s.* FROM ut_sessions s WHERE EXISTS(SELECT 1 FROM ut_votes v WHERE v.session_id=s.id AND v.participant_id=?)
                OR EXISTS(SELECT 1 FROM play_invites i JOIN clients c ON c.id=i.client_id WHERE i.session_id=s.id AND c.user_id=?)
@@ -436,7 +444,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       ];
     }
     if (action === "sessions" && req.method === "POST") return [201, await createSession(req, user)];
-    if (action === "groups" && req.method === "GET") return [200, { items: listGroups(user).map((group) => user.role !== "worker" ? group : {
+    if (action === "groups" && req.method === "GET") return [200, { canBrowseExhibitions: user.role === "participant" && canBrowseExhibitions(db, user.id), items: listGroups(user).map((group) => user.role !== "worker" ? group : {
       ...group, openVotes: db.all("SELECT * FROM ut_sessions WHERE group_id=? AND worker_id=? ORDER BY created_at DESC",[group.id,user.id])
         .filter(play.sessionOpen).map((session) => ({ id: session.id, date: session.created_at, code: session.code })),
     }) }];
@@ -459,7 +467,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (close && req.method === "POST") {
       if (user.role !== "worker") throw httpError(403, "지원자만 투표를 종료할 수 있어요.");
       const row = db.get("SELECT * FROM ut_sessions WHERE id=?", [close[1]]);
-      if (!row || row.worker_id !== user.id || !canManageGroup(db,row.group_id,user.id)) throw httpError(404, "투표를 찾을 수 없어요.");
+      if (!row || row.worker_id !== user.id) throw httpError(404, "투표를 찾을 수 없어요.");
       if (!row.closed_at) db.run("UPDATE ut_sessions SET closed_at=? WHERE id=?", [nowIso(), row.id]);
       return [200, { ok: true, status: "closed" }];
     }
@@ -522,7 +530,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       return reply(await accessibilityCheck(req, u, sameOrigin));
     if (p.startsWith("/api/ut/access-community/"))
       return (send(await community.route(req, p.slice("/api/ut/access-community/".length), sameOrigin)), true);
-    if (p.startsWith("/api/ut/")) return reply(await ut(req, p.slice("/api/ut/".length), sameOrigin));
+    if (p.startsWith("/api/ut/")) return reply(await ut(req, p.slice("/api/ut/".length), sameOrigin, u));
     return false;
   }
 

@@ -2,8 +2,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { cleanExhibitionDescription } = require("./exhibition-description");
+const { normalizeExhibitionPhone } = require("./exhibition-phone");
 // schema.sql의 CREATE TABLE IF NOT EXISTS는 예전 테이블에 컬럼을 더하지 못한다. 빠진 컬럼만 추가한다.
 const ADDED_COLUMNS = [
+  ["ut_group_members", "can_browse_exhibitions", "INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1))"],
   ["ut_sessions", "expires_at", "TEXT"],
   ["ut_sessions", "closed_at", "TEXT"],
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
@@ -15,6 +18,11 @@ const ADDED_COLUMNS = [
   ["gw_access_requests", "rejected_at", "TEXT"],
   ["gw_access_observations", "institution_id", "TEXT"],
   ["gw_access_observations", "visit_session_id", "TEXT"],
+  ["institutions", "catalog_region", "TEXT"],
+  ["institutions", "catalog_url", "TEXT"],
+  ["institutions", "catalog_list_url", "TEXT"],
+  ["institutions", "catalog_aliases", "TEXT"],
+  ["institutions", "catalog_access", "TEXT"],
 ];
 function migrate(db) {
   for (const [table, column, type] of ADDED_COLUMNS) {
@@ -38,6 +46,43 @@ function migrate(db) {
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",
   );
+}
+
+function normalizeStoredExhibitions(db) {
+  const migration = "normalize-exhibition-descriptions-and-phones";
+  if (db.get("SELECT 1 FROM gw_auto_migrations WHERE name=?", [migration])) return;
+  db.tx(() => {
+    if (!db.run("INSERT OR IGNORE INTO gw_auto_migrations(name) VALUES(?)", [migration]).changes) return;
+
+    for (const { id, fields } of db.all("SELECT id,fields FROM events WHERE json_valid(fields)")) {
+      const event = JSON.parse(fields);
+      const description = event?.description?.value;
+      const phone = event?.phone?.value;
+      const cleaned = typeof description === "string" ? cleanExhibitionDescription(description) : "";
+      const normalized = typeof phone === "string" ? normalizeExhibitionPhone(phone) : "";
+      if (cleaned && cleaned !== description) event.description.value = cleaned;
+      if (normalized && normalized !== phone) event.phone.value = normalized;
+      if (event?.description?.value !== description || event?.phone?.value !== phone)
+        db.run("UPDATE events SET fields=? WHERE id=?", [JSON.stringify(event), id]);
+    }
+    // A rejected source extract can still help a reviewer find the correct original later.
+    for (const { event_id, original } of db.all("SELECT event_id,original FROM gw_verified_sources")) {
+      const cleaned = cleanExhibitionDescription(original);
+      if (cleaned && cleaned !== original)
+        db.run("UPDATE gw_verified_sources SET original=? WHERE event_id=?", [cleaned, event_id]);
+    }
+    for (const { event_id, field, value } of db.all(
+      "SELECT event_id,field,value FROM gw_source_facts WHERE field IN ('description','intro_draft','phone')",
+    )) {
+      const cleaned = field === "phone" ? normalizeExhibitionPhone(value) : cleanExhibitionDescription(value);
+      if (cleaned && cleaned !== value)
+        db.run("UPDATE gw_source_facts SET value=? WHERE event_id=? AND field=?", [cleaned, event_id, field]);
+    }
+    for (const { id, api_phone } of db.all("SELECT id,api_phone FROM institutions WHERE api_phone IS NOT NULL")) {
+      const phone = normalizeExhibitionPhone(api_phone);
+      if (phone !== api_phone) db.run("UPDATE institutions SET api_phone=? WHERE id=?", [phone, id]);
+    }
+  });
 }
 const bindable = (params = []) => params.map((p) => (p === undefined ? null : typeof p === "boolean" ? Number(p) : p));
 function openDatabase(filename) {
@@ -109,6 +154,7 @@ function openDatabase(filename) {
       `);
     });
   }
+  normalizeStoredExhibitions(connection);
   return connection;
 }
 module.exports = { openDatabase };

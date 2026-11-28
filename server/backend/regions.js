@@ -25,6 +25,7 @@ function regionKey(value) {
 const exhibitionRegions = ["서울", "경기"];
 
 function isSupportedExhibition(region, genre, title = "") {
+  if (/^\s*(?:상세\s*보기|상세\s*정보|전시\s*안내)\s*$/u.test(String(title))) return false;
   if (/대관\s*(?:공고|모집|신청\s*안내)|대관\s*공간\s*모집/u.test(String(title))) return false;
   return exhibitionRegions.includes(regionKey(region)) && String(genre || "").trim() === "전시";
 }

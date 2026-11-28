@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id 
 CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT);
 CREATE TABLE IF NOT EXISTS ut_group_qr(group_id TEXT PRIMARY KEY REFERENCES ut_groups(id),token TEXT NOT NULL UNIQUE);
 CREATE INDEX IF NOT EXISTS ut_groups_worker ON ut_groups(worker_id);
-CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,PRIMARY KEY(group_id,user_id));
+CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,can_browse_exhibitions INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1)),PRIMARY KEY(group_id,user_id));
 CREATE INDEX IF NOT EXISTS ut_group_members_user ON ut_group_members(user_id);
 CREATE INDEX IF NOT EXISTS mobile_sessions_expires ON mobile_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS ut_sessions_worker ON ut_sessions(worker_id);

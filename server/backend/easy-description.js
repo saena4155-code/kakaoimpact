@@ -7,11 +7,11 @@ const { config } = require("./config");
 const { createAI, EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES } = require("./ai");
 const { httpError, nowIso } = require("./http");
 
-// 쉬운 글 작성 가이드 검사: 3~5문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
+// 쉬운 글 작성 가이드 검사: 1~3문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
 // 문장부호는 각 문장 끝에 마침표 한 개만 허용한다.
 function followsEasyDescriptionRules(text) {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return lines.length >= 3 && lines.length <= 5 && lines.every((line) =>
+  return lines.length >= 1 && lines.length <= 3 && lines.every((line) =>
     [...line].length <= 45 && /^[가-힣A-Za-z0-9 ]+\.$/u.test(line) && /[가-힣]요\.$/u.test(line),
   );
 }

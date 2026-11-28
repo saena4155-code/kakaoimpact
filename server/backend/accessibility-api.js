@@ -47,12 +47,14 @@ function addressAgrees(a, b) {
   const x = addressKey(a),
     y = addressKey(b);
   if (!x || !y) return false;
-  if (x === y || x.startsWith(y) || y.startsWith(x)) return true;
+  if (x === y) return true;
   // 도로명+건물번호가 동일한 경우에만 주소 보조 확인
   const road = (s) => String(s || "").match(/([가-힣0-9]+(?:로|길))\s*(\d+(?:-\d+)?)/);
   const ra = road(a),
     rb = road(b);
-  return !!(ra && rb && normalize(ra[1]) === normalize(rb[1]) && ra[2] === rb[2]);
+  if (ra && rb) return normalize(ra[1]) === normalize(rb[1]) && ra[2] === rb[2];
+  const prefix = (long, short) => long.startsWith(short) && !(/\d$/u.test(short) && /^\d/u.test(long.slice(short.length)));
+  return prefix(x, y) || prefix(y, x);
 }
 function matchFacility(venue, address, facilities) {
   const key = normalize(venue);
@@ -215,7 +217,29 @@ function createAccessibilityStore(db) {
   }
   const forFields = (fields, eventId) => {
     const place = placeOf(fields);
-    const result = lookup(place.venue, place.address);
+    const catalog = eventId && db.get(
+      "SELECT i.id,i.name,i.api_address,i.catalog_access FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.catalog_region IS NOT NULL",
+      [eventId],
+    );
+    const initialized = db.get("SELECT 1 FROM institutions WHERE catalog_region IS NOT NULL LIMIT 1");
+    let result;
+    if (catalog) {
+      const access = JSON.parse(catalog.catalog_access || "{}");
+      const items = mapAccessibility(null);
+      for (const [key, status] of Object.entries(access.items || {}))
+        if (Object.hasOwn(items, key)) items[key] = { ...items[key], status, source: "csv" };
+      const known = Object.values(items).some((item) => item.source === "csv");
+      result = {
+        state: known ? "matched" : "not_listed", reason: known ? null : "no_facility_data",
+        facility: { id: catalog.id, name: catalog.name, address: catalog.api_address },
+        items, sourceUrls: access.sourceUrls || (access.sourceUrl ? [access.sourceUrl] : []),
+        details: access.details, checkedAt: access.checkedAt, extra: access.extra,
+      };
+    } else if (initialized) {
+      result = { ...evaluate(place.venue, place.address, [], true), checkedAt: null };
+    } else {
+      result = lookup(place.venue, place.address);
+    }
     const override = eventId && db.get("SELECT items,updated_at FROM accessibility_event_overrides WHERE event_id=?", [
       eventId,
     ]);

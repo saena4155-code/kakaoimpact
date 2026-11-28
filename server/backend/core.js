@@ -1,5 +1,7 @@
 const crypto = require("node:crypto");
 const { config } = require("./config");
+const { cleanExhibitionDescription } = require("./exhibition-description");
+const { normalizeExhibitionPhone } = require("./exhibition-phone");
 const now = () => new Date().toISOString();
 const loads = (v, fallback = null) => (v ? JSON.parse(v) : fallback);
 const ident = (v) => crypto.createHash("sha256").update(v).digest("hex").slice(0, 24);
@@ -66,9 +68,9 @@ function createCore(db) {
       now(),
     ]);
   }
-  function merge(seq, values, source, actor = "api") {
+  function merge(seq, values, source, actor = "api", existingId) {
     return db.tx(() => {
-      const id = "culture:" + seq,
+      const id = existingId || "culture:" + seq,
         row = db.get("SELECT * FROM events WHERE id=?", [id]),
         f = loads(row?.fields, {});
       if (!row)
@@ -82,7 +84,12 @@ function createCore(db) {
       const start = values.start || f.start?.value,
         end = values.end || f.end?.value;
       const bad = (start && !validDate(start)) || (end && !validDate(end)) || (start && end && start > end);
-      for (const [k, value] of Object.entries(values)) {
+      for (const [k, input] of Object.entries(values)) {
+        let value = input;
+        if (typeof value === "string") {
+          if (k === "description") value = cleanExhibitionDescription(value);
+          if (k === "phone") value = normalizeExhibitionPhone(value);
+        }
         if (
           !FIELDS.has(k) ||
           value === null ||
@@ -93,6 +100,7 @@ function createCore(db) {
           continue;
         const old = f[k],
           next = { value, source, checkedAt: now(), actor };
+        if (existingId && old?.value && !/^(?:정보 미확인|미확인|미정|없음|-|null)$/iu.test(String(old.value).trim())) continue;
         if (actor === "official" && old) {
           if (old.value !== value && CRITICAL.has(k)) review("field", id, k, old, next, source);
           else if (old.value === value) old.officialCorroboration = next;
@@ -173,7 +181,6 @@ function createCore(db) {
           "UPDATE institutions SET official_url=?,approved_hosts=?,status='approved',evidence=?,updated=? WHERE id=?",
           [p.url, JSON.stringify(e.hosts), r.evidence, now(), r.target],
         );
-        enqueue("official_refresh", { institution: r.target }, null, true);
         db.run(
           "UPDATE reviews SET status='superseded',decided=? WHERE kind='institution' AND target=? AND status='pending' AND id<>?",
           [now(), r.target, id],

@@ -397,9 +397,9 @@ function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab }[P.tab]();
   const visit = P.tab === "home" && P.home?.visits.find((item) => item.schedule?.status === "planned");
   const schedule = visit ? `<section class="pl-section"><h2>방문 일정</h2><strong>${h(visit.event.title)}</strong>${scheduleText(visit)}<button class="pl-secondary" data-act="visit-notice">일정 보기</button></section>` : "";
-  const organization = P.tab === "home" && P.home?.organization ? `<a class="pl-secondary" href="/main#organization">${P.home.organization.proposals ? "가고 싶은 곳 말하기" : "활동 기록 열람 동의"}</a>` : "";
+  const catalog = P.tab === "home" && P.home?.canBrowseExhibitions ? `<a class="pl-secondary" href="/main#exhibitions">전체 전시 보기</a>` : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav">${headerView()}${flash}${schedule}${organization}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  return `<div class="pl-page with-nav">${headerView()}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -567,7 +567,8 @@ async function refreshHomeNotifications() {
       return;
     }
     const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule?.updatedAt, visit.schedule?.days]).join("|");
-    if (canRefresh() && (home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
+    if (canRefresh() && (home.canBrowseExhibitions !== P.home.canBrowseExhibitions ||
+        home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
       if (P.tab === "messages") await markInboxRead();

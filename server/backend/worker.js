@@ -4,7 +4,7 @@ const { now, loads, ident } = require("./core");
 const { SOURCE, fields } = require("./culture-api");
 const network = require("./network");
 const { TAXONOMY } = require("./recommend");
-const { verifiedClaim } = require("./ai");
+const { linkCatalogVenue } = require("./venue-catalog");
 const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regions");
 
 // hooks.onEventSaved(eventId): 전시 상세가 저장된 직후 호출(서버는 여기서 배리어프리 결과를 바로 계산).
@@ -15,7 +15,7 @@ function createWorker(core, api, ai, hooks = {}) {
     const row = event(id),
       f = loads(row.fields, {}),
       v = (k) => f[k]?.value || "";
-    if (!v("venue")) return;
+    if (!v("venue") || linkCatalogVenue(db, id, f)) return;
     const iid = "venue:" + ident(v("placeSeq") || [v("venue"), v("region"), v("address")].join("|"));
     db.tx(() => {
       db.run(
@@ -27,13 +27,6 @@ function createWorker(core, api, ai, hooks = {}) {
         [id, iid],
       );
     });
-    const inst = db.get("SELECT * FROM institutions WHERE id=?", [iid]);
-    core.enqueue(
-      inst.status === "approved" ? "enrich" : "discover",
-      inst.status === "approved" ? { event: id } : { institution: iid },
-      null,
-      inst.status === "approved",
-    );
   }
   async function discover(iid) {
     const inst = db.get("SELECT * FROM institutions WHERE id=?", [iid]);
@@ -78,61 +71,6 @@ function createWorker(core, api, ai, hooks = {}) {
     }
     if (!passed) throw Error("OFFICIAL_CANDIDATE_VERIFICATION_FAILED");
   }
-  async function enrich(id) {
-    const row = event(id);
-    if (!row) return;
-    const inst = db.get("SELECT i.* FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?", [
-      id,
-    ]);
-    if (!inst || inst.status !== "approved") return;
-    const f = loads(row.fields, {}),
-      v = (k) => f[k]?.value || "",
-      hosts = loads(inst.approved_hosts, []);
-    if (!v("placeUrl"))
-      core.merge(
-        row.seq,
-        { placeUrl: inst.official_url },
-        {
-          provider: "official",
-          url: inst.official_url,
-          evidence: "관리자 공식 기관 등록",
-          institution: inst.id,
-        },
-        "official",
-      );
-    if (!config.aiKey) return;
-    const home = await network.document(inst.official_url, hosts),
-      docs = [home];
-    const urls = [...new Set([v("eventUrl"), ...home.links.filter((u) => /exhib|display|view|show|전시/i.test(u))])]
-      .filter((u) => {
-        try {
-          return u !== home.url && hosts.includes(new URL(u).hostname);
-        } catch {
-          return false;
-        }
-      })
-      .slice(0, 4);
-    for (const url of urls) {
-      try {
-        docs.push(await network.document(url, hosts));
-      } catch {}
-    }
-    for (const doc of docs)
-      for (const [subject, scope] of [
-        [v("title"), "해당 전시"],
-        [inst.name, "기관 주소·전화·운영시간·휴관일만"],
-      ]) {
-        if (!subject) continue;
-        for (const claim of await ai.extract(doc, subject, scope)) {
-          const good = verifiedClaim(claim, doc, subject);
-          if (!good) continue;
-          const [key, value, source] = good;
-          if (subject === inst.name && !["hours", "closed", "phone", "address"].includes(key)) continue;
-          if (subject === inst.name) source.scope = "기관 공통 안내: " + inst.name;
-          core.merge(row.seq, { [key]: value }, source, "official");
-        }
-      }
-  }
   function schedule(q = "", region = "") {
     const date = new Date(
       new Intl.DateTimeFormat("en-CA", {
@@ -169,12 +107,14 @@ function createWorker(core, api, ai, hooks = {}) {
       );
       for (const r of items)
         if (r.seq && r.title && regionKey(r.area) === p.region && isSupportedExhibition(r.area, r.realmName, r.title)) {
-          const id = core.merge(r.seq, fields(r), {
+          const incoming = fields(r);
+          const existingId = require("./seoul-portal").existingExternalId(db, r.seq, incoming);
+          const id = core.merge(r.seq, incoming, {
             ...SOURCE,
             operation: "realm2",
             seq: r.seq,
-          });
-          core.enqueue("detail", { event: id }, null, true);
+          }, "api", existingId);
+          core.enqueue("detail", existingId ? { event: id, seq: r.seq } : { event: id }, null, true);
         }
       const page = p.page || 1,
         more = total !== null ? page * config.pageSize < total : items.length >= config.pageSize;
@@ -191,12 +131,13 @@ function createWorker(core, api, ai, hooks = {}) {
       if (!row) return; // 만료 정리로 삭제된 전시: 재시도할 이유가 없으므로 완료 처리
       const current = loads(row.fields, {});
       if (!isSupportedExhibition(current.region?.value, current.genre?.value, current.title?.value)) return;
-      const r = await api.detail(row.seq);
-      core.merge(row.seq, fields(r), {
+      const seq = p.seq || row.seq;
+      const r = await api.detail(seq);
+      core.merge(seq, fields(r), {
         ...SOURCE,
         operation: "detail2",
-        seq: row.seq,
-      });
+        seq,
+      }, "api", p.seq ? p.event : undefined);
       institute(p.event);
       try {
         hooks.onEventSaved?.(p.event);
@@ -224,11 +165,14 @@ function createWorker(core, api, ai, hooks = {}) {
         "INSERT INTO features VALUES(?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET input_hash=excluded.input_hash,tags=excluded.tags,checked_at=excluded.checked_at",
         [p.event, hash, JSON.stringify(tags), now()],
       );
+    } else if (kind === "sync_seoul_portal") {
+      const report = await require("./seoul-portal").syncSeoulPortal(db);
+      console.log("서울문화포털 전시:", report);
+    } else if (kind === "sync_official_venues") {
+      const report = await require("../../admin/backend/official-registration").syncOfficialListings(db);
+      console.log("기관 공식 목록 전시:", report);
     } else if (kind === "discover") await discover(p.institution);
-    else if (kind === "enrich") await enrich(p.event);
-    else if (kind === "official_refresh")
-      for (const r of db.all("SELECT event_id FROM links WHERE institution_id=?", [p.institution]))
-        core.enqueue("enrich", { event: r.event_id }, null, true);
+    else if (kind === "enrich" || kind === "official_refresh") return; // Earlier versions queued these jobs.
     else throw Error("UNKNOWN_JOB");
   }
   function recover() {
@@ -275,7 +219,13 @@ function createWorker(core, api, ai, hooks = {}) {
     const cutoff = new Date(Date.parse(today + "T00:00:00Z") - 30 * 86400000).toISOString().slice(0, 10);
     const expired = db.all("SELECT id,fields FROM events").filter((row) => {
       const end = loads(row.fields, {}).end?.value;
-      return typeof end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < cutoff;
+      if (!(typeof end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < cutoff)) return false;
+      return !db.get(`SELECT 1 WHERE EXISTS (SELECT 1 FROM gw_worker_explanations WHERE event_id=?)
+        OR EXISTS (SELECT 1 FROM gw_worker_photos WHERE event_id=?)
+        OR EXISTS (SELECT 1 FROM gw_worker_photo_gallery WHERE event_id=?)
+        OR EXISTS (SELECT 1 FROM gw_worker_photo_settings WHERE event_id=?)
+        OR EXISTS (SELECT 1 FROM ut_sessions s,json_each(s.event_ids) e WHERE e.value=?)
+        OR EXISTS (SELECT 1 FROM play_rounds r,json_each(r.event_ids) e WHERE e.value=?)`, Array(6).fill(row.id));
     });
     if (!expired.length) return 0;
     db.tx(() => {
@@ -307,6 +257,11 @@ function createWorker(core, api, ai, hooks = {}) {
       while (!stopped) {
         try {
           const today = new Date().toISOString().slice(0, 10);
+          if (db.get("SELECT value FROM meta WHERE key='last_seoul_schedule'")?.value !== today) {
+            core.enqueue("sync_seoul_portal", { today }, "seoul-portal:" + today);
+            core.enqueue("sync_official_venues", { today }, "official-venues:" + today);
+            db.run("INSERT INTO meta VALUES('last_seoul_schedule',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [today]);
+          }
           if (db.get("SELECT value FROM meta WHERE key='last_purge_day'")?.value !== today) {
             purgeExpiredEvents();
             db.run(
@@ -320,8 +275,6 @@ function createWorker(core, api, ai, hooks = {}) {
             db.run("INSERT INTO meta VALUES('last_scheduled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [
               String(Date.now() / 1000),
             ]);
-            for (const r of db.all("SELECT id FROM institutions WHERE status='approved'"))
-              core.enqueue("official_refresh", { institution: r.id }, null, true);
           }
           if (!(await processOne())) await new Promise((r) => setTimeout(r, 1000));
           // 작업 사이마다 이벤트 루프에 한 번 양보한다. 이게 없으면 네트워크 대기가 없는 작업
@@ -337,7 +290,6 @@ function createWorker(core, api, ai, hooks = {}) {
   return {
     institute,
     discover,
-    enrich,
     schedule,
     processOne,
     recover,

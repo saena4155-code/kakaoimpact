@@ -4,6 +4,8 @@ const dns = require("node:dns").promises;
 const net = require("node:net");
 const ipaddr = require("ipaddr.js");
 const cheerio = require("cheerio");
+const { extractExhibitionPhone } = require("./exhibition-phone");
+const { admissionLabels, contactLabels } = require("./exhibition-description");
 const normalize = (v) =>
   String(v || "")
     .replace(/\s+/g, " ")
@@ -138,7 +140,7 @@ function plain(html, { preserveLines = false } = {}) {
   }
   return normalize($.root().text());
 }
-async function document(url, hosts, { includeImages = false } = {}) {
+async function document(url, hosts, { includeDetails = false } = {}) {
   const r = await request(url, { hosts });
   if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
   const charset = r.type.match(/charset=["']?([^;\s"']+)/i)?.[1] || "utf-8";
@@ -146,7 +148,7 @@ async function document(url, hosts, { includeImages = false } = {}) {
     $ = cheerio.load(html);
   $("script,style,noscript,template").remove();
   const text = normalize($.root().text());
-  if ((!includeImages && text.length < 60) || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
+  if ((!includeDetails && text.length < 60) || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
     throw Error("BLOCKED_OR_EMPTY");
   const links = [];
   const labeledLinks = [];
@@ -155,7 +157,7 @@ async function document(url, hosts, { includeImages = false } = {}) {
       const anchor = $(a);
       const href = urlcheck(new URL(anchor.attr("href"), r.url).href);
       links.push(href);
-      if (includeImages) {
+      if (includeDetails) {
         const label = normalize([anchor.text(), anchor.attr("title"), anchor.attr("aria-label"), anchor.find("img").first().attr("alt")].filter(Boolean).join(" "));
         if (label) labeledLinks.push({ url: href, label });
       }
@@ -167,43 +169,47 @@ async function document(url, hosts, { includeImages = false } = {}) {
     text,
     links: [...new Set(links)],
   };
-  if (includeImages) {
+  if (includeDetails) {
     result.labeledLinks = labeledLinks;
+    result.poster = $("meta[property='og:image']").attr("content") || "";
     result.headings = [
       $("meta[property='og:title']").attr("content"),
       $("h1").first().text(),
       $("title").text(),
+      ...$("h2,h3,h4,[role='heading'],.event_vt_tit").toArray()
+        .filter((node) => !$(node).closest("nav,header,footer,aside").length)
+        .map((node) => normalize($(node).text())),
     ].filter(Boolean);
-    const exhibitionFields = $("dt + dd, li > strong + p").toArray().map((node) => ({
-      label: normalize($(node).prev().text()),
-      value: $(node).text().trim(),
-    }));
+    const exhibitionFields = $("dt + dd, li > strong + p, th + td").toArray()
+      .filter((node) => !$(node).closest("nav,header,footer,aside,[role='navigation'],[role='contentinfo']").length)
+      .map((node) => ({
+        label: normalize($(node).prev().text()),
+        value: $(node).text().trim(),
+      }));
     result.exhibitionNames = exhibitionFields.filter(({ label }) => /^전시\s*명$/u.test(label)).map(({ value }) => value);
     result.exhibitionSummary = exhibitionFields.find(({ label }) => /^전시\s*(?:요약|소개|내용)$/u.test(label))?.value || "";
+    const labeled = (labels) => exhibitionFields.find(({ label }) =>
+      new RegExp(String.raw`^(?:${labels})\s*[:：]?$`, "iu").test(label),
+    )?.value;
+    const contact = labeled(String.raw`${contactLabels}|담당\s*부서`);
+    result.exhibitionPhone = extractExhibitionPhone(contact);
+    result.exhibitionPrice = labeled(admissionLabels) || "";
     if (/^(?:www\.)?museum\.go\.kr$/iu.test(new URL(r.url).hostname)) {
       const intro = $(".board-view-content .outview-txt-box .view-info-cont").first();
       result.exhibitionBody = intro.children().toArray().map((node) => normalize($(node).text())).filter(Boolean).join("\n") || normalize(intro.text());
-      const contact = exhibitionFields.find(({ label }) => /^담당\s*부서$/u.test(label))?.value || "";
-      result.exhibitionPhone = contact.match(/\b02-\d{3,4}-\d{4}\b/u)?.[0] || "";
       result.museumAddress = text.match(/(?:서울시|서울특별시)\s+용산구\s+서빙고로\s+137\b/u)?.[0] || "";
     }
-    const images = new Set();
-    const contentImages = $("main img,article img");
-    const nodes = [...(contentImages.length ? contentImages : $("img")).toArray(), ...$("meta[property='og:image']").toArray()];
-    for (const node of nodes) {
-      const image = $(node);
-      const src = image.attr("data-src") || image.attr("src") || image.attr("content");
-      if (!src) continue;
-      try {
-        images.add(urlcheck(new URL(src, r.url).href));
-      } catch {}
-      if (images.size === 8) break;
-    }
-    result.images = [...images];
     const body = $("body").clone();
     body.find("nav,header,footer,aside,[role='navigation'],[role='banner'],[role='contentinfo']").remove();
-    const blocks = body.find("main,article").find("h2,h3,h4,h5,h6,p");
-    result.paragraphs = (blocks.length ? blocks : body.find("h2,h3,h4,h5,h6,p")).toArray().map((p) => $(p).text().trim()).filter(Boolean);
+    const blockSelector = "h1,h2,h3,h4,h5,h6,p,div";
+    const blocks = body.find("main,article").find(blockSelector);
+    result.paragraphs = (blocks.length ? blocks : body.find(blockSelector)).toArray()
+      .filter((node) => node.name !== "div" || !$(node).find(blockSelector).length)
+      .map((node) => {
+        const block = $(node).clone();
+        block.find("br").replaceWith("\n");
+        return block.text().trim();
+      }).filter(Boolean);
   }
   return result;
 }

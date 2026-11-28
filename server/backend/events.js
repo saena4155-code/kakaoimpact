@@ -6,6 +6,7 @@ const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regio
 const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
+const { normalizeExhibitionPhone } = require("./exhibition-phone");
 const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
@@ -23,6 +24,7 @@ function exhibitionSchedule(start, end, today) {
 function createEvents(db, accessibility) {
   const publicEvent = (r, full = false) => {
     const fields = loads(r.fields, {});
+    if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
     if (!full) delete fields.description;
     for (const key of ["eventUrl", "url", "placeUrl"]) {
       if (fields[key]?.value) fields[key].value = exhibitionUrl(fields[key].value);
@@ -95,15 +97,19 @@ function createEvents(db, accessibility) {
       id,
     ]);
     out.institution = inst
-      ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: inst.api_phone }
+      ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: normalizeExhibitionPhone(inst.api_phone) }
       : null;
     out.verifiedSource = db.get(
       "SELECT original,source_url,verification FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','official_api','auto_matched_official_url')",
       [id],
     ) || null;
-    if (out.verifiedSource) out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
+    if (out.verifiedSource) {
+      out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
+      out.verifiedSource.original = cleanExhibitionDescription(out.verifiedSource.original);
+    }
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
-    const institutionalDetail = db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='official_detail'", [id])?.source_url;
+    const institutionalDetail = db.get(`SELECT source_url FROM gw_source_facts WHERE event_id=?
+      AND field IN ('official_detail','official_website') ORDER BY field='official_detail' DESC LIMIT 1`, [id])?.source_url;
     const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
     const detailUrl = publicExhibitionDetailUrl(manualUrl) || publicExhibitionDetailUrl(institutionalDetail) ||
       publicExhibitionDetailUrl(approvedUrl) || publicExhibitionDetailUrl(out.fields.eventUrl?.value);
@@ -120,7 +126,7 @@ function createEvents(db, accessibility) {
     }
     if (out.fields.description)
       out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
-    out.descriptionText = cleanExhibitionDescription(out.verifiedSource?.original) || out.fields.description?.value || "";
+    out.descriptionText = out.verifiedSource?.original || out.fields.description?.value || "";
     out.accessibility = accessibility.forFields(out.fields, id);
     out.history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",

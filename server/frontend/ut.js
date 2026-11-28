@@ -141,6 +141,13 @@ async function api(path, opts = {}) {
   }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
+    if (r.status === 403 && path.startsWith("/api/ut/catalog/events")) {
+      S.canBrowseExhibitions = false;
+      S.events = [];
+      S.total = 0;
+      S.current = null;
+      location.replace("/play");
+    }
     if (r.status === 401 && !/\/api\/mobile\/(login|register)/.test(path)) {
       S.token = "";
       S.user = null;
@@ -188,7 +195,9 @@ function nav() {
         return `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${inner}</button>`;
       })
       .join("")}</nav>`;
-  return `<nav class="nav">${tabs.map(([k, t]) => `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${t}</button>`).join("")}</nav>`;
+  const active = { detail: S.returnToChoose ? "choose" : S.detailFromResults ? "sessions" : "search",
+    inviteReady: "choose", resultDetail: "sessions" }[S.page] || S.page;
+  return `<nav class="nav gw-worker-nav" aria-label="지원자 메뉴">${tabs.map(([k, t]) => `<button data-action="page" data-value="${k}" ${active === k ? 'class="active" aria-current="page"' : ""}>${t}</button>`).join("")}</nav>`;
 }
 function header() {
   const groupLine =
@@ -204,6 +213,7 @@ async function loadGroups() {
   try {
     const d = await api("/api/ut/groups");
     S.groups = d.items || [];
+    S.canBrowseExhibitions = Boolean(d.canBrowseExhibitions);
     S.groupsLoaded = true;
     if (S.user.role === "worker" && !S.groups.some((g) => g.id === S.groupId)) S.groupId = S.groups[0]?.id || "";
   } catch (e) {
@@ -279,57 +289,39 @@ function groupQrView(group) {
       </form>
     </details>`;
 }
-async function loadOrganization() {
-  S.organization = await api("/api/organizations/overview").catch(() => null);
-  if (S.user?.role === "participant" && S.organization?.institutions.length) {
-    const [consents, audit] = await Promise.all([api("/api/organizations/consents"), api("/api/organizations/audit")]);
-    S.consents = consents.items;
-    S.recordAudit = audit.items;
-  }
-}
-function organizationView() {
-  const data = S.organization;
-  if (!data?.institutions.length) return '<section class="panel"><p>등록된 이용 기관이 없어요.</p></section>';
-  const worker = S.user.role === "worker";
-  return title("이용 기관") + data.institutions.map((org) => `<section class="panel"><h3>${h(org.name)}</h3>
-    ${org.role === "admin" ? `<form data-org="settings"><input type="hidden" name="organizationId" value="${h(org.id)}"><label><input type="checkbox" name="enabled" ${org.enabled ? "checked" : ""}> 전시 제안 사용</label><button class="btn outline">설정 저장</button></form>
-      <form data-org="manage-list"><input type="hidden" name="organizationId" value="${h(org.id)}"><button class="btn outline">소속 지원자와 그룹 보기</button></form><div id="org-manage-${h(org.id)}" aria-live="polite"></div>` : ""}
-    ${!worker ? `<details><summary>내 활동 기록 열람 동의</summary><p>동의하면 이 기관에서 내 그룹을 맡은 지원자가 내 전시 선택과 활동 기록을 볼 수 있어요. 언제든 동의를 거둘 수 있어요.</p>
-      <form data-org="consents"><input type="hidden" name="organizationId" value="${h(org.id)}">${(S.consents || []).find((c) => c.organization_id === org.id && !c.revoked_at)
-      ? `<input type="hidden" name="revoke" value="${(S.consents || []).find((c) => c.organization_id === org.id && !c.revoked_at).id}"><button class="btn outline">동의 거두기</button>`
-      : '<label><input type="checkbox" name="assisted"> 안내를 이해하는 데 도움을 받았어요</label><button class="btn outline">동의하기</button>'}</form></details>` : ""}
-    ${data.groups.filter((group) => group.organization_id === org.id).map((group) => `<section><h4>${h(group.name)}</h4>
-      ${worker || group.enabled ? `<form data-org="list-proposals"><input type="hidden" name="groupId" value="${h(group.id)}"><button class="btn outline">전시 제안 보기</button></form>` : ""}
-      ${group.enabled ? `<form data-org="find-proposal"><input type="hidden" name="groupId" value="${h(group.id)}"><label class="field">가고 싶은 곳 찾기<input name="q"></label><button class="btn">전시 찾기</button></form>` : ""}
-      ${worker ? `<form data-org="records"><input type="hidden" name="groupId" value="${h(group.id)}"><label class="field">참여자<select name="participantId" required><option value="">선택해 주세요</option>${(S.groups.find((g) => g.id === group.id)?.members || []).filter((m) => m.userId).map((m) => `<option value="${h(m.userId)}">${h(m.nickname)}</option>`).join("")}</select></label><button class="btn outline">활동 기록 보기</button></form>` : ""}
-      <div id="org-${h(group.id)}" aria-live="polite"></div></section>`).join("")}</section>`).join("") +
-    (!worker && S.recordAudit?.length ? `<details class="panel"><summary>내 기록 열람 이력</summary>${S.recordAudit.map((item) =>
-      `<p>${h(item.name)} · ${item.operation === "revoke" ? "동의 철회" : "기록 열람"} · ${h(new Date(item.at).toLocaleString("ko-KR"))}</p>`).join("")}</details>` : "");
+function catalogSettings(group) {
+  const members = (group.members || []).filter((member) => member.userId);
+  if (!members.length) return "";
+  return `<section><h4>참여자별 전체 전시 보기</h4>${members.map((member) =>
+    `<p><button type="button" class="btn outline" data-action="toggle-catalog" data-group="${h(group.id)}"
+    data-id="${h(member.userId)}" data-value="${!member.canBrowseExhibitions}" aria-pressed="${member.canBrowseExhibitions}">
+    ${h(member.nickname)} · ${member.canBrowseExhibitions ? "켜짐" : "꺼짐"}</button></p>`).join("")}</section>`;
 }
 function groupsView() {
   if (S.user.role !== "worker") return home();
   const list = S.groups
     .map(
       (g) =>
-        `<article class="panel gw-group-card"><div class="gw-code-line"><h3>👥 ${h(g.name)}</h3><span class="pill">참여자 ${g.memberCount}명</span></div><p class="sub">참여 코드 <b class="gw-group-code">${h(g.code)}</b> · ${h(String(g.createdAt || "").slice(0, 10))} 만듦</p>${g.members?.length ? `<p class="sub">${g.members.map((m) => h(m.nickname)).join(", ")}</p>` : '<p class="sub">아직 들어온 참여자가 없어요.</p>'}${groupQrView(g)}<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(g.code)}">🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-code" data-code="${h(g.code)}">참여 코드 복사</button></div><button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">🗑️ 그룹 삭제</button></article>`,
+        `<article class="panel gw-group-card"><div class="gw-code-line"><h3>👥 ${h(g.name)}</h3><span class="pill">참여자 ${g.memberCount}명</span></div><p class="sub">참여 코드 <b class="gw-group-code">${h(g.code)}</b> · ${h(String(g.createdAt || "").slice(0, 10))} 만듦</p>${g.members?.length ? `<p class="sub">${g.members.map((m) => h(m.nickname)).join(", ")}</p>` : '<p class="sub">아직 들어온 참여자가 없어요.</p>'}${catalogSettings(g)}${groupQrView(g)}<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(g.code)}">🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-code" data-code="${h(g.code)}">참여 코드 복사</button></div><button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">🗑️ 그룹 삭제</button></article>`,
     )
     .join("");
-  return `<button class="btn outline" data-action="page" data-value="organization">이용 기관</button>${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list || '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
+  return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchView() {
   const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
   const filters = `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
     `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
   ).join("")}</div>`;
+  const participantBack = S.user?.role === "participant" ? `<a class="back" href="/play">← 참여자 홈</a>` : "";
   const roundBack = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? btn("← 다시 고르기로 돌아가기", "gwp-round-return", "outline") : "";
-  return `${roundBack}${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
+  return `${participantBack}${roundBack}${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
 }
 
 function searchResults() {
   const pages = Math.max(1, Math.ceil(S.total / 24));
   const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
   const to = Math.min(S.pageNum * 24, S.total);
-  return `<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.map(card).join("") || '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
+  return `<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.length ? `<div class="gw-exhibition-grid">${S.events.map(card).join("")}</div>` : '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
 }
 
 const ACCESS_ITEMS = [
@@ -361,6 +353,9 @@ function accessibilityView(data) {
   return `<section class="access-section"><h3>♿ 이곳의 편의시설</h3>
  <div class="access-notice"><strong>${unmatched ? "아직 확인되지 않은 정보예요" : "등록된 편의시설 정보예요"}</strong><p>${unmatched ? "이 장소와 일치하는 편의시설 자료를 찾지 못했어요. 시설이 없다는 뜻은 아니에요." : "시설 정보는 변경될 수 있어요. 방문 전에 확인해 주세요."}</p></div>
  <div class="access-grid">${items}</div>
+ ${Object.entries(a.extra || {}).map(([name, value]) => `<p class="access-footnote">${h(name)} · ${h(value)}</p>`).join("")}
+ ${a.details ? `<p class="access-footnote">${h(a.details)}</p>` : ""}
+ ${(a.sourceUrls || []).map((url, index) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">편의시설 정보 출처${a.sourceUrls.length > 1 ? ` ${index + 1}` : ""}</a>`).join(" ")}
  <p class="access-footnote">🔈 소음, 💡 조명, 👥 혼잡도는 별도 확인이 필요해요.</p></section>`;
 }
 
@@ -624,8 +619,8 @@ function detailView() {
     ]
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
       .join("") +
-      `<section class="line"><b>설명</b>${exhibitionDescription(e.descriptionText ?? val(e, "description"))}</section>`;
-  else if (S.tab === "access") content = accessibilityView(e.accessibility) + accessCommunityView();
+      `<section class="line"><b>설명</b>${exhibitionDescription(e.descriptionText ?? val(e, "description")) || '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}</section>`;
+  else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? accessCommunityView() : "");
   else
     content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 기본정보의 전시 설명을 쉬운 말로 바꿔요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 만들려면 전시 소개가 필요해요. 소개가 없으면 지원자가 쉬운 설명을 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
   return `<button class="back" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : "search"}">← ${S.returnToChoose ? "후보 목록으로" : S.detailFromResults ? "투표 결과" : "전시 목록"}</button>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2><p class="sub">${h(val(e, "venue"))}</p><div class="tabs">${[
@@ -837,23 +832,25 @@ function render() {
           resultDetail: resultsDetailView,
           join: joinView,
           groups: groupsView,
-          organization: organizationView,
         }[S.page] || home
       )()
     : authView();
-  const fixedDetailActions = !!S.user && S.page === "detail" && S.tab !== "edit" && !!S.current;
-  const showNav = S.user && S.page !== "home" && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit");
+  const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
+  const worker = S.user?.role === "worker";
+  const showNav = worker || (S.user && S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
     typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
-  )}${nav()}</div>` : "";
+  )}</div>` : "";
+  app.classList.toggle("gw-worker", worker);
+  app.classList.toggle("gw-worker-detail", worker && S.page === "detail");
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   wireIntroObserver.disconnect();
   app.innerHTML =
     (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     view +
-    (fixedDetailActions ? detailActions : showNav ? nav() : "") +
+    detailActions + (showNav ? nav() : "") +
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">AI로 쉬운 설명을 다시 만들까요?</h3><p>새 설명이 만들어지면 입력창에 표시돼요. 확인을 누르면 저장돼요.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">다시 생성</button></div></section></div>`
       : "");
@@ -1038,7 +1035,7 @@ async function run(action, el) {
         }
         break;
       case "page":
-        if (v === "organization") await loadOrganization();
+        if (S.page !== v && el.closest(".gw-worker-nav")) window.scrollTo(0, 0);
         S.page = v;
         if (v === "groups" || v === "home") {
           if (v === "groups") S.newGroup = null;
@@ -1074,9 +1071,19 @@ async function run(action, el) {
         S.page = "login";
         render();
         break;
+      case "toggle-catalog":
+        el.disabled = true;
+        try {
+          await post("/api/ut/groups/" + encodeURIComponent(el.dataset.group) + "/catalog-access", { participantId: id, enabled: v === "true" });
+          await loadGroups();
+          render();
+        } finally {
+          el.disabled = false;
+        }
+        break;
       case "result-event-detail":
       case "detail":
-        S.current = await api("/api/events/" + encodeURIComponent(id));
+        S.current = await api((action === "detail" ? catalogPath() : "/api/events") + "/" + encodeURIComponent(id));
         S.detailFromResults = action === "result-event-detail";
         S.returnToChoose = false;
         S.details[id] = S.current;
@@ -1105,7 +1112,7 @@ async function run(action, el) {
         }
         break;
       case "tab":
-        if (v === "access") {
+        if (v === "access" && S.user?.role === "worker") {
           await openAccessibility();
           break;
         }
@@ -1289,12 +1296,15 @@ function queueSearch() {
     search();
   }, 350);
 }
+function catalogPath() {
+  return S.user?.role === "participant" ? "/api/ut/catalog/events" : "/api/events";
+}
 async function search() {
   const request = ++searchRequest;
   const status = S.exhibitionStatus;
   S.page = "search";
   try {
-    const d = await api("/api/events?" + new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" }));
+    const d = await api(catalogPath() + "?" + new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" }));
     if (request !== searchRequest || S.page !== "search") return;
     if ((d.items || []).some((event) => event.schedule?.status !== status)) {
       S.events = [];
@@ -1398,43 +1408,7 @@ app.addEventListener("submit", async (e) => {
   const d = Object.fromEntries(new FormData(f));
   S.error = "";
   try {
-    if (f.dataset.org) {
-      const action = f.dataset.org;
-      const root = d.groupId && document.getElementById("org-" + d.groupId);
-      if (action === "settings" || action === "consents") {
-        await post("/api/organizations/" + action, { ...d, enabled: !!d.enabled, assisted: !!d.assisted, scope: "activity", version: "activity-v1", revoke: d.revoke ? Number(d.revoke) : undefined });
-        await loadOrganization();
-        render();
-      } else if (action === "manage-list" || action === "manage-save") {
-        if (action === "manage-save") await post("/api/organizations/manage", { ...d, active: d.active === "true" });
-        const details = await api("/api/organizations/manage?organization=" + encodeURIComponent(d.organizationId));
-        document.getElementById("org-manage-" + d.organizationId).innerHTML =
-          `<h4>지원자</h4>${details.workers.map((account) => `<form data-org="manage-save"><input type="hidden" name="organizationId" value="${h(d.organizationId)}">
-          <input type="hidden" name="userId" value="${h(account.id)}"><input type="hidden" name="active" value="${!account.active}">
-          <p>${h(account.nickname)} · ${account.active ? "활성" : "비활성"}</p><button class="btn outline">${account.active ? "비활성화" : "활성화"}</button></form>`).join("") || "<p>소속 지원자가 없어요.</p>"}
-          <h4>그룹</h4>${details.groups.map((group) => `<p>${h(group.name)}</p>`).join("") || "<p>등록된 그룹이 없어요.</p>"}`;
-      } else if (action === "records") {
-        const { items, stats } = await api("/api/organizations/records?" + new URLSearchParams({group:d.groupId,participant:d.participantId}));
-        const summary = stats.visits ? `<p>최근 선택 기록 최대 ${stats.limit}건과 연결된 실제 방문 ${stats.visits}건 중 ‘좋아요’ 전시 ${stats.likedVisits}건</p>` : "";
-        root.innerHTML = summary + (items.map((item) => `<article class="panel"><h4>${h(item.title)}</h4>
-          ${item.image ? poster({fields:{image:{value:item.image}}}) : ""}
-          <p>${h(({like:"좋아요",unsure:"모르겠어요",dislike:"싫어요"})[item.value])} · ${h(item.confirmed_at.slice(0,10))}</p>
-          ${item.selected ? "<p>방문 결정</p>" : ""}
-          ${item.scheduledDate ? `<p>예정일 ${h(item.scheduledDate)}</p>` : ""}
-          ${item.attended !== null ? `<p>${item.attended ? "실제 참석" : "미참석"} · ${h(item.actualDate)}</p>` : ""}
-          ${item.mood ? `<p>참여자 소감 · ${h(({good:"좋았어요",okay:"괜찮았어요",bad:"아쉬웠어요"})[item.mood] || item.mood)}</p>` : ""}
-          ${item.activityNote ? `<p>지원자 메모 · ${h(item.activityNote)}</p>` : ""}</article>`).join("") || "<p>기록이 없어요.</p>");
-      } else if (action === "find-proposal") {
-        const { items } = await api("/api/events?" + new URLSearchParams({q:d.q,status:"ongoing",includeAccessibility:"0"}));
-        root.innerHTML = (items || []).map((item) => `<form data-org="proposals">${poster(item)}<p>${h(val(item,"title"))}</p><input type="hidden" name="eventId" value="${h(item.id)}"><input type="hidden" name="groupId" value="${h(d.groupId)}">
-          ${S.user.role === "worker" ? `<label class="field">참여자<select name="participantId" required><option value="">선택해 주세요</option>${(S.groups.find((g) => g.id === d.groupId)?.members || []).filter((m) => m.userId).map((m) => `<option value="${h(m.userId)}">${h(m.nickname)}</option>`).join("")}</select></label>` : ""}<button class="btn outline">가고 싶어요</button></form>`).join("") || "<p>찾은 전시가 없어요.</p>";
-      } else {
-        if (action !== "list-proposals") await post("/api/organizations/" + action, { ...d, id: d.id ? Number(d.id) : undefined });
-        const { items } = await api("/api/organizations/proposals?group=" + encodeURIComponent(d.groupId));
-        const labels = { submitted:"제안했어요", seen:"지원자가 확인했어요", candidate:"전시 후보에 들어갔어요", declined:"이번에는 가지 않아요" };
-        root.innerHTML = items.map((item) => `<p>${h(item.title)} · ${h(labels[item.status])}</p>${S.user.role === "worker" ? `<button class="btn outline" data-action="detail" data-id="${h(item.event_id)}">전시 보기</button><form data-org="proposal-status"><input type="hidden" name="id" value="${item.id}"><input type="hidden" name="groupId" value="${h(d.groupId)}"><label class="field">제안 상태<select name="status">${Object.entries(labels).filter(([key]) => key !== "submitted").map(([key,label]) => `<option value="${key}" ${item.status === key ? "selected" : ""}>${label}</option>`).join("")}</select></label><button class="btn outline">상태 저장</button></form>` : ""}`).join("") || "<p>전시 제안이 없어요.</p>";
-      }
-    } else if (f.dataset.accessPost && S.current) {
+    if (f.dataset.accessPost && S.current) {
       const id = S.current.id;
       const action = f.dataset.accessPost;
       const submit = f.querySelector('button[type="submit"]');
@@ -1607,9 +1581,11 @@ async function joinPendingInvite() {
     S.page = "join";
     history.replaceState(null, "", location.pathname + location.search);
   }
-  if (S.user && location.hash === "#organization") { S.page = "organization"; await loadOrganization(); }
   if (S.user?.role === "worker" && location.hash === "#groups") S.page = "groups";
   if (S.user) await loadGroups();
+  if (S.user?.role === "participant" && S.canBrowseExhibitions && location.hash === "#exhibitions") {
+    await search();
+  }
   render();
   if (S.user && (S.pendingInvite || S.pendingQr) && S.user.role === "participant") await joinPendingInvite();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
