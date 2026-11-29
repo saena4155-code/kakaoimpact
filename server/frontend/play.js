@@ -432,8 +432,9 @@ function roundView() {
     <div class="pl-grid">${cards}</div>
   </div>
   <div class="pl-bar" role="region" aria-label="스티커와 선택 완료">
+    ${P.error ? `<p class="pl-error pl-vote-error" role="alert">${h(P.error)}</p>` : ""}
     <div class="pl-tray" role="group" aria-label="${h(COPY.trayLabel)}">${tray}</div>
-    <button class="pl-done-btn" data-act="finish" ${ready ? "" : "disabled"} aria-describedby="pl-finish-hint"><span aria-hidden="true">✓</span>${h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
+    <button class="pl-done-btn" data-act="finish" ${ready ? "" : 'disabled aria-describedby="pl-finish-hint"'}><span aria-hidden="true">✓</span>${P.sending ? "저장 중…" : h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
     ${ready ? "" : `<span id="pl-finish-hint" class="pl-sr">${h(COPY.finishHint)}</span>`}
   </div>
   ${P.detail ? detailView() : ""}`;
@@ -512,7 +513,7 @@ function render() {
   window.GWTextSize?.apply(true);
   const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
   app.innerHTML =
-    (P.error ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
+    (P.error && P.view !== "round" ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
     (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
 }
 
@@ -688,6 +689,7 @@ async function submit(answersMap) {
   P.round.confirmed = { at: res.confirmedAt, edits: res.edits, answers: { ...answersMap } };
   store.clear(P.round.roundId);
   P.home = null; // 홈 목록은 다음에 다시 받는다
+  return res;
 }
 
 function showError(e) {
@@ -881,7 +883,11 @@ async function act(name, el, event) {
         P.sending = true;
         render();
         try {
-          await submit(P.draft);
+          const result = await submit(P.draft);
+          if (sharedDevice) {
+            location.replace(result.returnTo || "/main#result=" + encodeURIComponent(P.round.sessionId));
+            return;
+          }
         } catch (e) {
           if (e.status === 409 || e.status === 410) await openRound(P.round.roundId).catch(() => {});
           throw e;

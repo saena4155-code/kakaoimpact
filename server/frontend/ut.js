@@ -1059,6 +1059,11 @@ async function loadSessions() {
     if (target) target.textContent = e.message;
   }
 }
+async function openResult(id) {
+  S.results = await api("/api/ut/results/" + encodeURIComponent(id));
+  S.resultMode = "exhibition";
+  S.page = "resultDetail";
+}
 async function run(action, el) {
   S.error = "";
   const v = el.dataset.value,
@@ -1461,9 +1466,7 @@ async function run(action, el) {
         render();
         break;
       case "result": {
-        S.results = await api("/api/ut/results/" + id);
-        S.resultMode = "exhibition";
-        S.page = "resultDetail";
+        await openResult(id);
         render();
         break;
       }
@@ -1821,6 +1824,16 @@ async function joinPendingInvite() {
     history.replaceState(null, "", location.pathname + location.search);
   }
   if (S.user?.role === "worker" && location.hash === "#groups") S.page = "groups";
+  const sharedResult = /^#result=([0-9a-f-]{36})$/.exec(location.hash);
+  if (S.user?.role === "worker" && sharedResult) {
+    try {
+      await openResult(sharedResult[1]);
+    } catch (error) {
+      S.page = "sessions";
+      S.error = error.message;
+    }
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   if (S.user) await loadGroups();
   if (S.user?.role === "worker") void refreshProposalBadge();
   if (S.user?.role === "participant" && S.canBrowseExhibitions && location.hash === "#exhibitions") {

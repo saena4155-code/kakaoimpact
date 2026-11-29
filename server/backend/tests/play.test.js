@@ -798,8 +798,14 @@ test("공유 기기는 지정한 라운드만 열고 선택 방식을 제출과 
     assert.equal(result.json.url, "/play?shared=1#round=" + round);
     const answers = t.ids.slice(0,2).map(eventId=>({eventId,value:"like"}));
     const submitPath = "/api/play/rounds/"+round+"/confirm";
-    assert.equal((await t.call("POST",submitPath,{token:account.token,body:{answers}})).status,200);
-    assert.equal((await t.call("POST",submitPath,{cookie:initialCookie,body:{answers}})).status,200);
+    const personalSubmit = await t.call("POST",submitPath,{token:account.token,body:{answers}});
+    assert.equal(personalSubmit.status,200);
+    assert.equal(personalSubmit.json.returnTo,undefined);
+    const sharedSubmit = await t.call("POST",submitPath,{cookie:initialCookie,body:{answers}});
+    assert.equal(sharedSubmit.status,200);
+    assert.equal(sharedSubmit.json.returnTo,"/main#result="+session.id);
+    assert.match(sharedSubmit.headers["set-cookie"][0],/Max-Age=0/i);
+    assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie:initialCookie})).status,401);
     assert.equal((await t.call("POST",url,{cookie:initialCookie,body:payload})).status,401);
     const replacement = await t.call("POST",url,{token,cookie:initialCookie,body:{...payload,clientId:lateGuest.client.id}});
     assert.equal(replacement.status,200);
@@ -816,6 +822,7 @@ test("공유 기기는 지정한 라운드만 열고 선택 방식을 제출과 
     const unrelatedRound = (await t.call("GET","/api/play/sessions/"+unrelated.id,{token})).json.currentRoundId;
     assert.equal((await t.call("GET","/api/play/rounds/"+unrelatedRound,{cookie})).status,404);
     assert.equal((await t.call("POST",submitPath,{cookie,body:{answers}})).status,200);
+    assert.equal((await t.call("POST",submitPath,{cookie,body:{answers}})).status,401);
     assert.equal(t.db.get("SELECT choice_mode FROM play_submission_context WHERE round_id=? AND client_id=?",[round,lateGuest.client.id]).choice_mode,"assisted");
     const summary = (await t.call("GET","/api/play/sessions/"+session.id,{token})).json;
     assert.deepEqual(new Set(summary.participants.filter((person)=>person.current).map((person)=>person.alias)),

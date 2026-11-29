@@ -242,7 +242,7 @@ function createPlay(db, { events, cards, mobile }) {
     return { events: round.eventIds.map((id) => ({ ...cards.thumb(session.id, id), counts: totals.get(id) })) };
   }
 
-  function confirm(v, roundId, input) {
+  function confirm(v, roundId, input, sharedToken) {
     const { round, session, client } = roundAccess(v, roundId);
     if (latestRound(session).id !== round.id)
       throw httpError(409, "새로 고를 내용이 있어요. 처음 화면에서 다시 열어 주세요.");
@@ -261,6 +261,8 @@ function createPlay(db, { events, cards, mobile }) {
     let submission;
     try {
       db.tx(() => {
+        if (sharedToken && !db.get("SELECT 1 FROM client_sessions WHERE token_hash=? AND expires_at>?",
+          [sha256(sharedToken), at])) throw httpError(401, "함께 고르기가 끝났어요.");
         submission = lastSubmission(round.id, client.id) + 1;
         db.run("INSERT INTO play_submission_context(round_id,client_id,submission,device,choice_mode) VALUES(?,?,?,?,?)",[round.id,client.id,submission,v.shared ? "shared" : "personal",v.shared?.choice_mode || "direct"]);
         for (const a of list)
@@ -268,12 +270,14 @@ function createPlay(db, { events, cards, mobile }) {
             "INSERT INTO play_responses(round_id,client_id,event_id,value,confirmed_at,submission) VALUES(?,?,?,?,?,?)",
             [round.id, client.id, a.eventId, a.value, at, submission],
           );
+        if (sharedToken) db.run("DELETE FROM client_sessions WHERE token_hash=?", [sha256(sharedToken)]);
       });
     } catch (e) {
       if (/UNIQUE/i.test(e.message)) throw httpError(409, "다른 기기에서 방금 보냈어요. 다시 열어 주세요.");
       throw e;
     }
-    return { ok: true, confirmedAt: at, edits: submission - 1 };
+    return { ok: true, confirmedAt: at, edits: submission - 1,
+      ...(sharedToken ? { returnTo: "/main#result=" + session.id } : {}) };
   }
 
   // ── 당사자 홈 ─────────────────────────────────────────────────────────────
@@ -736,7 +740,10 @@ function createPlay(db, { events, cards, mobile }) {
     if (parts[0] === "rounds" && parts[2] === "confirm" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
       const v = requireViewer(req);
-      return (send(confirm(v, parts[1], await body(8192))), true);
+      const sharedToken = v.shared ? cookies(req)[PLAY_COOKIE] : "";
+      const result = confirm(v, parts[1], await body(8192), sharedToken);
+      send(result, 200, undefined, sharedToken ? { "Set-Cookie": playCookie("", 0) } : undefined);
+      return true;
     }
 
     // 지원자 쪽 (Bearer)
