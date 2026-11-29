@@ -444,15 +444,27 @@ function searchView() {
         <button type="button" class="back" data-action="search-reset-dates">날짜 초기화</button>
         <p class="error" data-search-error role="alert" hidden></p>
       </fieldset>`}
-      <div class="gw-filter-actions"><button type="button" class="btn outline" data-action="search-reset">초기화</button><button type="submit" class="btn">필터 적용</button></div>
+      <div class="gw-filter-actions"><button type="button" class="btn outline" data-action="search-reset">초기화</button><button type="submit" class="btn" data-apply-search>필터 적용</button></div>
     </form><div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
 }
 
 function searchResults() {
+  if (S.searchLoading) return '<p class="sub" role="status">조건에 맞는 전시를 찾고 있어요.</p>';
   const pages = Math.max(1, Math.ceil(S.total / 24));
   const from = S.total ? (S.pageNum - 1) * 24 + 1 : 0;
   const to = Math.min(S.pageNum * 24, S.total);
-  return `<p class="sub">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)</p>${S.events.length ? `<div class="gw-exhibition-grid">${S.events.map(card).join("")}</div>` : '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
+  const participating = S.user?.role === "participant";
+  const status = searchStatus();
+  const period = S.visitStart && S.visitEnd ? `${S.visitStart} ~ ${S.visitEnd}` :
+    S.visitStart ? `${S.visitStart}부터` : S.visitEnd ? `${S.visitEnd}까지` : "";
+  const filters = [
+    S.q.trim(),
+    S.region,
+    status === "ongoing" ? (participating ? "지금 하고 있어요" : "현재 전시") :
+      status === "upcoming" ? (participating ? "나중에 열릴 거예요" : "예정 전시") : "",
+    participating ? "" : period,
+  ].filter(Boolean);
+  return `<p id="gw-search-summary" class="sub" tabindex="-1">검색 결과 ${S.total.toLocaleString()}건 · ${from}~${to}건 표시 (${S.pageNum}/${pages}페이지)${filters.length ? `<br>적용한 조건 · ${h(filters.join(" · "))}` : ""}</p>${S.events.length ? `<div class="gw-exhibition-grid">${S.events.map(card).join("")}</div>` : '<div class="panel">조건에 맞는 전시가 없습니다.</div>'}<div class="pagination"><button data-action="prev-page" ${S.pageNum <= 1 ? "disabled" : ""}>← 이전</button><span>${S.pageNum} / ${pages}</span><button data-action="next-page" ${S.pageNum >= pages ? "disabled" : ""}>다음 →</button></div>`;
 }
 
 const ACCESS_ITEMS = [
@@ -1492,20 +1504,7 @@ async function run(action, el) {
     alertError(e);
   }
 }
-let searchTimer = null,
-  searchRequest = 0;
-function queueSearch() {
-  clearTimeout(searchTimer);
-  searchRequest++;
-  searchTimer = setTimeout(() => {
-    if (S.page !== "search") return;
-    const keyword = document.querySelector('#search-form input[name="q"]');
-    if (!keyword) return;
-    S.q = keyword.value;
-    S.pageNum = 1;
-    search();
-  }, 350);
-}
+let searchRequest = 0;
 function catalogPath() {
   return S.user?.role === "participant" ? "/api/ut/catalog/events" : "/api/events";
 }
@@ -1513,8 +1512,6 @@ function searchStatus() {
   return S.user?.role === "participant" && S.exhibitionStatus === "active" ? "ongoing" : S.exhibitionStatus;
 }
 function applySearchFilters(form) {
-  clearTimeout(searchTimer);
-  searchRequest++;
   const { q, region, status, visitStart = "", visitEnd = "" } = Object.fromEntries(new FormData(form));
   const error = form.querySelector("[data-search-error]");
   const reversed = visitStart && visitEnd && visitStart > visitEnd;
@@ -1523,13 +1520,22 @@ function applySearchFilters(form) {
     error.textContent = reversed ? "마지막 날짜는 시작 날짜와 같거나 이후여야 해요." : "";
     form.elements.visitEnd.setAttribute("aria-invalid", String(Boolean(reversed)));
   }
-  if (reversed) return;
+  if (reversed) {
+    form.elements.visitEnd.focus();
+    return;
+  }
   Object.assign(S, { q, region, exhibitionStatus: status, visitStart, visitEnd, pageNum: 1 });
   return search();
 }
 async function search() {
   const request = ++searchRequest;
   S.page = "search";
+  S.searchLoading = true;
+  S.events = [];
+  S.total = 0;
+  const target = document.getElementById("gw-search-results");
+  if (target) target.innerHTML = searchResults();
+  else render();
   try {
     const query = new URLSearchParams({ q: S.q, region: S.region, status: searchStatus(), page: String(S.pageNum), includeAccessibility: "0" });
     if (S.user?.role === "participant") query.set("groupId", S.catalogGroupId);
@@ -1538,15 +1544,20 @@ async function search() {
       if (S.visitEnd) query.set("visitEnd", S.visitEnd);
     }
     const d = await api(catalogPath() + "?" + query);
-    if (request !== searchRequest || S.page !== "search") return;
+    if (request !== searchRequest) return;
+    S.searchLoading = false;
+    if (S.page !== "search") return;
     S.events = d.items || [];
     S.total = d.total || 0;
     const results = document.getElementById("gw-search-results");
     if (results) {
       results.innerHTML = searchResults();
     } else render();
+    return true;
   } catch (e) {
-    if (request !== searchRequest || S.page !== "search") return;
+    if (request !== searchRequest) return;
+    S.searchLoading = false;
+    if (S.page !== "search") return;
     const results = document.getElementById("gw-search-results");
     if (results) {
       results.innerHTML = `<p class="error" role="alert">${h(e.message)}</p>`;
@@ -1555,18 +1566,6 @@ async function search() {
 }
 app.addEventListener("input", (e) => {
   if (e.target.id === "worker-intro") { S.workerText = e.target.value; S.easyText = ""; }
-  if (e.target.matches('#search-form input[name="q"]')) {
-    if (!e.isComposing) queueSearch();
-  }
-});
-app.addEventListener("compositionstart", (e) => {
-  if (!e.target.matches('#search-form input[name="q"]')) return;
-  clearTimeout(searchTimer);
-  searchRequest++;
-});
-app.addEventListener("compositionend", (e) => {
-  if (!e.target.matches('#search-form input[name="q"]')) return;
-  queueSearch();
 });
 app.addEventListener(
   "error",
@@ -1704,7 +1703,19 @@ app.addEventListener("submit", async (e) => {
         render();
       }
     } else if (f.id === "search-form") {
-      await applySearchFilters(f);
+      const applyButton = e.submitter?.hasAttribute("data-apply-search") ? e.submitter : null;
+      if (applyButton) {
+        applyButton.disabled = true;
+        applyButton.textContent = "적용 중…";
+      }
+      try {
+        if (await applySearchFilters(f) && applyButton) document.getElementById("gw-search-summary")?.focus();
+      } finally {
+        if (applyButton) {
+          applyButton.disabled = false;
+          applyButton.textContent = "필터 적용";
+        }
+      }
     } else if (f.id.startsWith("gwp-") && typeof GWPlay !== "undefined") {
       await GWPlay.submit(f);
     } else if (f.id === "join-form") {
