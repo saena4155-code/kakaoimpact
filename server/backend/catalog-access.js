@@ -1,8 +1,13 @@
 "use strict";
 
+function catalogGroups(db, userId) {
+  return db.all(`SELECT g.id,g.worker_id FROM ut_group_members m JOIN ut_groups g ON g.id=m.group_id
+    WHERE m.user_id=? AND COALESCE(m.catalog_access_override,g.can_browse_exhibitions)=1
+      AND g.deleted_at IS NULL ORDER BY m.joined_at,g.id`, [userId]);
+}
+
 function canBrowseExhibitions(db, userId) {
-  return Boolean(userId && db.get(`SELECT 1 FROM ut_group_members m JOIN ut_groups g ON g.id=m.group_id
-    WHERE m.user_id=? AND m.can_browse_exhibitions=1 AND g.deleted_at IS NULL`, [userId]));
+  return Boolean(userId && catalogGroups(db, userId).length);
 }
 
 // Preserve consent restrictions for historical organization-linked votes.
@@ -17,4 +22,4 @@ function canReadGroupActivity(db, groupId, participantId) {
     AND c.scope='activity' AND c.revoked_at IS NULL`, [org.organization_id,participantId]);
 }
 
-module.exports = { canBrowseExhibitions, canReadGroupActivity };
+module.exports = { catalogGroups, canBrowseExhibitions, canReadGroupActivity };

@@ -11,7 +11,7 @@ const { openDatabase } = require("../database");
 const { followsEasyDescriptionRules } = require("../easy-description");
 const { cleanExhibitionDescription } = require("../exhibition-description");
 
-const GOOD = ["당신은 그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"].map((line) => line + ".");
+const GOOD = ["그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"].map((line) => line + ".");
 
 test("페이지 전체가 한 줄에 저장된 경우 메뉴·일정·후원 정보를 제거한다", () => {
   const intro = "이 전시는 서로 다른 도시에서 살아온 작가들의 작품과 이야기를 소개합니다.";
@@ -99,7 +99,7 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
   const db = openDatabase(path.join(dir, "t.sqlite3"));
   const saved = { request: network.request, aiKey: config.aiKey, model: config.model, provider: config.aiProvider };
   const prompts = [];
-  let reply = { sentences: ["당신은 바다 그림을 볼 수 있어요.", "그림은 파란색이에요!", "그림은 크고 넓어요"] };
+  let reply = { sentences: ["당신은 바다 그림을 볼 수 있어요.", "그림은 파란색이에요!", "당신은 큰 그림도 볼 수 있어요"] };
   network.request = async (url, opts) => {
     if (!url.includes("generativelanguage")) throw Error("unexpected " + url);
     prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
@@ -128,7 +128,8 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     });
   try {
     db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-sea','s1',?,?)", [
-      JSON.stringify({ title: { value: "바다 전시" }, genre: { value: "전시" } }),
+      JSON.stringify({ title: { value: "바다 전시" }, genre: { value: "전시" },
+        start: { value: "2020-01-01" }, end: { value: "2099-12-31" } }),
       new Date().toISOString(),
     ]);
     db.run(
@@ -143,11 +144,29 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(first.status, 200);
     assert.equal(first.json.cached, false);
     // 문장 끝에 마침표를 하나씩 붙여 저장한다
-    assert.equal(first.json.text, "당신은 바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n그림은 크고 넓어요.");
+    assert.equal(first.json.text, "바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n큰 그림도 볼 수 있어요.");
     assert.match(prompts[0], /한자어, 약어, 속어, 은어, 외국어는 쓰지 않는다/);
     assert.match(prompts[0], /특수문자와 문장부호/);
-    assert.match(prompts[0], /주어는 나 또는 당신/);
+    assert.match(prompts[0], /관람객을 직접 부르지 않는다/);
+    assert.match(prompts[0], /모든 문장을 ‘봐요’나 ‘볼 수 있어요’로 끝내지 않는다/);
     assert.match(prompts[0], /서술어 하나와 정보 하나만/);
+
+    const group = (await call("POST", "/api/ut/groups", { token, body: { name: "쉬운 소개" } })).json;
+    const participant = (await call("POST", "/api/mobile/register", {
+      body: { username: "easyreader", password: "River123!Stone", nickname: "읽는 사람", role: "participant" },
+    })).json;
+    assert.equal((await call("POST", "/api/ut/join", { token: participant.token, body: { code: group.code } })).status, 200);
+    assert.equal((await call("POST", "/api/ut/groups/" + group.id + "/catalog-access", { token, body: { enabled: true } })).status, 200);
+    const participantPath = "/api/ut/catalog/events/ev-sea";
+    assert.equal((await call("GET", "/api/easy-description/ev-sea", { token: participant.token })).status, 403);
+    const cachedCard = await call("GET", participantPath, { token: participant.token });
+    assert.equal(cachedCard.json.easyExplanation, first.json.text);
+    assert.equal(cachedCard.json.fields.description, undefined);
+    assert.equal((await call("POST", "/api/worker/explanations/ev-sea", {
+      token, body: { text: "당신은 큰 그림을 봐요." },
+    })).status, 200);
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation, "큰 그림을 봐요.");
+    assert.equal(prompts.length, 1);
 
     // 같은 원문: 모델을 바꿔도 캐시를 다시 쓰고 Gemini는 부르지 않는다
     config.model = "other-model";
@@ -166,6 +185,9 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
 
     // 원문이 바뀌면 새로 만들고, 가이드를 지키지 못한 글은 저장하지 않는다
     db.run("UPDATE gw_verified_sources SET original='산을 그린 그림을 전시합니다.' WHERE event_id='ev-sea'");
+    db.run("DELETE FROM gw_worker_explanations WHERE event_id='ev-sea'");
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation, "");
+    assert.equal(prompts.length, 1);
     reply = { sentences: ["산, 나무가 있어요", "그림이에요", "크고 넓어요"] };
     const bad = await call("GET", "/api/easy-description/ev-sea", { token });
     assert.equal(bad.status, 502);

@@ -125,10 +125,11 @@ const h = (s) =>
   );
 const safeImg = (v) => (/^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(String(v || "")) ? v : "");
 const lines = (text) => h(text).replace(/\n/g, "<br>");
+const sharedDevice = new URLSearchParams(location.search).get("shared") === "1";
 const store = {
   key: (roundId) => "gw_play_draft:" + roundId,
   load(roundId) {
-    if (sessionStorage.getItem("gw_shared_device") === "1") return {};
+    if (sharedDevice) return {};
     try {
       const v = JSON.parse(localStorage.getItem(this.key(roundId)) || "{}");
       return v && typeof v === "object" ? v : {};
@@ -137,13 +138,13 @@ const store = {
     }
   },
   save(roundId, draft) {
-    if (sessionStorage.getItem("gw_shared_device") === "1") return;
+    if (sharedDevice) return;
     try {
       localStorage.setItem(this.key(roundId), JSON.stringify(draft));
     } catch {}
   },
   clear(roundId) {
-    if (sessionStorage.getItem("gw_shared_device") === "1") return;
+    if (sharedDevice) return;
     try {
       localStorage.removeItem(this.key(roundId));
     } catch {}
@@ -151,7 +152,7 @@ const store = {
 };
 function bearer() {
   try {
-    if (sessionStorage.getItem("gw_shared_device") === "1") return {};
+    if (sharedDevice) return {};
     const t = sessionStorage.getItem("gw_token");
     return t ? { Authorization: "Bearer " + t } : {};
   } catch {
@@ -170,7 +171,8 @@ async function api(path, opts = {}) {
     throw Object.assign(Error("인터넷 연결을 확인해 주세요."), { status: 0 });
   }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(Error(d.error || `잠시 후 다시 해 주세요. (${r.status})`), { status: r.status });
+  if (!r.ok) throw Object.assign(Error(d.error || `잠시 후 다시 해 주세요. (${r.status})`),
+    { status: r.status, sharedRoundId: d.sharedRoundId });
   return d;
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
@@ -185,7 +187,7 @@ const stickerChip = (key, cls = "") => {
 function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
-  const shared = sessionStorage.getItem("gw_shared_device") === "1";
+  const shared = sharedDevice;
   const out =
     P.home?.mode === "account"
       ? `<button class="pl-logout" data-act="logout">${h(COPY.logout)}</button>`
@@ -397,9 +399,9 @@ function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab }[P.tab]();
   const visit = P.tab === "home" && P.home?.visits.find((item) => item.schedule?.status === "planned");
   const schedule = visit ? `<section class="pl-section"><h2>방문 일정</h2><strong>${h(visit.event.title)}</strong>${scheduleText(visit)}<button class="pl-secondary" data-act="visit-notice">일정 보기</button></section>` : "";
-  const catalog = P.tab === "home" && P.home?.canBrowseExhibitions ? `<a class="pl-secondary" href="/main#exhibitions">전체 전시 보기</a>` : "";
+  const catalog = P.tab === "home" && P.home?.canBrowseExhibitions ? `<a class="pl-secondary" href="/main#exhibitions">🔎 전시 찾아보기</a>` : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav">${headerView()}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  return `<div class="pl-page with-nav">${headerView()}${window.GWTextSize?.control() || ""}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -423,6 +425,7 @@ function roundView() {
   ).join("");
   return `<div class="pl-page with-bar">
     <button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button>
+    ${window.GWTextSize?.control() || ""}
     <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
     <p class="pl-howto">${h(COPY.howTo)}</p>
     ${P.notice ? `<p class="pl-note" role="status">${h(P.notice)}</p>` : ""}
@@ -494,7 +497,7 @@ function doneView() {
     <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
     <p class="pl-hint" role="status">${h(editable ? (P.picked ? COPY.movePicked : P.notice || COPY.moveHint) : COPY.closedNote)}</p>
     <div class="pl-done-actions">
-      <button class="pl-secondary pl-wide" data-act="home">${sessionStorage.getItem("gw_shared_device") === "1" ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
+      <button class="pl-secondary pl-wide" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
       ${editable ? `<button class="pl-primary pl-wide" data-act="again">${h(COPY.again)}</button>` : ""}
     </div>
   </div>`;
@@ -506,6 +509,7 @@ function messageView() {
 }
 
 function render() {
+  window.GWTextSize?.apply(true);
   const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
   app.innerHTML =
     (P.error ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
@@ -656,7 +660,7 @@ function showToast(text) {
 
 async function openRound(roundId, { edit = false } = {}) {
   const r = await api("/api/play/rounds/" + encodeURIComponent(roundId));
-  if (!P.home || r.isLatest === false) P.home = await api("/api/play/me").catch(() => null);
+  if (!sharedDevice && (!P.home || r.isLatest === false)) P.home = await api("/api/play/me").catch(() => null);
   if (r.isLatest === false) {
     const next = P.home?.todo.find((item) => item.sessionId === r.sessionId && item.roundNo > r.roundNo);
     if (next) {
@@ -665,7 +669,7 @@ async function openRound(roundId, { edit = false } = {}) {
     }
   }
   Object.assign(P, { round: r, active: null, detail: null, picked: null, notice: "" });
-  if (r.confirmed && !edit) {
+  if (r.confirmed && (!edit || !r.open)) {
     P.view = "done";
     store.clear(r.roundId);
     return;
@@ -748,7 +752,6 @@ async function act(name, el, event) {
         break;
       case "shared-device-return":
         await api("/api/play/logout", { method: "POST" });
-        sessionStorage.removeItem("gw_shared_device");
         location.replace("/main#groups");
         break;
       case "logout":
@@ -791,9 +794,8 @@ async function act(name, el, event) {
         location.hash = "round=" + id;
         break;
       case "home":
-        if (sessionStorage.getItem("gw_shared_device") === "1") {
+        if (sharedDevice) {
           await post("/api/play/logout", {});
-          sessionStorage.removeItem("gw_shared_device");
           location.replace("/main#groups");
           break;
         }
@@ -1014,7 +1016,7 @@ async function route() {
     stopSpeaking();
     P.detail = null;
     P.detailCard = null;
-    if (m) await openRound(m[1]);
+    if (m) await openRound(m[1], { edit: sharedDevice });
     else {
       await loadHome();
       const tab = location.hash.slice(1);
@@ -1037,6 +1039,10 @@ async function route() {
     render();
     window.scrollTo(0, 0);
   } catch (e) {
+    if (e.status === 403 && /^[0-9a-f-]{36}$/.test(e.sharedRoundId || "")) {
+      location.replace("/play?shared=1#round=" + e.sharedRoundId);
+      return;
+    }
     showError(e);
   }
 }

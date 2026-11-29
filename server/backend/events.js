@@ -89,16 +89,10 @@ function createEvents(db, accessibility) {
   }
 
   // GET /api/events/:id
-  function detail(id) {
+  function easySource(id) {
     const row = db.get("SELECT * FROM events WHERE id=?", [id]);
     if (!row) throw httpError(404, "전시를 찾지 못했습니다.");
     const out = publicEvent(row, true);
-    const inst = db.get("SELECT i.* FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?", [
-      id,
-    ]);
-    out.institution = inst
-      ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: normalizeExhibitionPhone(inst.api_phone) }
-      : null;
     out.verifiedSource = db.get(
       "SELECT original,source_url,verification FROM gw_verified_sources WHERE event_id=? AND verification IN ('human_verified','official_api','auto_matched_official_url')",
       [id],
@@ -107,6 +101,18 @@ function createEvents(db, accessibility) {
       out.verifiedSource.source_url = exhibitionUrl(out.verifiedSource.source_url);
       out.verifiedSource.original = cleanExhibitionDescription(out.verifiedSource.original);
     }
+    if (out.fields.description)
+      out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
+    out.descriptionText = out.verifiedSource?.original || out.fields.description?.value || "";
+    return out;
+  }
+
+  function detail(id) {
+    const out = easySource(id);
+    const inst = db.get("SELECT i.* FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?", [id]);
+    out.institution = inst
+      ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: normalizeExhibitionPhone(inst.api_phone) }
+      : null;
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
     const institutionalDetail = db.get(`SELECT source_url FROM gw_source_facts WHERE event_id=?
       AND field IN ('official_detail','official_website') ORDER BY field='official_detail' DESC LIMIT 1`, [id])?.source_url;
@@ -124,9 +130,6 @@ function createEvents(db, accessibility) {
       const url = publicExhibitionUrl(out.fields.placeUrl.value);
       out.publicPlaceUrl = unavailable.includes(url) ? "" : url;
     }
-    if (out.fields.description)
-      out.fields.description.value = cleanExhibitionDescription(out.fields.description.value);
-    out.descriptionText = out.verifiedSource?.original || out.fields.description?.value || "";
     out.accessibility = accessibility.forFields(out.fields, id);
     out.history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",
@@ -168,7 +171,7 @@ function createEvents(db, accessibility) {
     };
   }
 
-  return { list, detail, brief, exists, status, publicEvent };
+  return { list, detail, easySource, brief, exists, status, publicEvent };
 }
 
 module.exports = { createEvents, PAGE_SIZE, exhibitionSchedule };

@@ -6,7 +6,8 @@ const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
 // schema.sql의 CREATE TABLE IF NOT EXISTS는 예전 테이블에 컬럼을 더하지 못한다. 빠진 컬럼만 추가한다.
 const ADDED_COLUMNS = [
-  ["ut_group_members", "can_browse_exhibitions", "INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1))"],
+  ["ut_groups", "can_browse_exhibitions", "INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1))"],
+  ["ut_group_members", "catalog_access_override", "INTEGER CHECK(catalog_access_override IN (0,1))"],
   ["ut_sessions", "expires_at", "TEXT"],
   ["ut_sessions", "closed_at", "TEXT"],
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
@@ -30,7 +31,11 @@ function migrate(db) {
       .prepare(`PRAGMA table_info(${table})`)
       .all()
       .map((c) => c.name);
-    if (cols.length && !cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    if (cols.length && !cols.includes(column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      if (column === "catalog_access_override" && cols.includes("can_browse_exhibitions"))
+        db.exec("UPDATE ut_group_members SET catalog_access_override=1 WHERE can_browse_exhibitions=1");
+    }
   }
   // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
   db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");

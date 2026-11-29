@@ -21,6 +21,10 @@ const S = {
   region: "",
   exhibitionStatus: "ongoing",
   selected: [],
+  proposals: [],
+  proposalUnread: 0,
+  catalogGroupId: "",
+  proposalNotice: "",
   details: {},
   current: null,
   tab: "basic",
@@ -206,7 +210,73 @@ function header() {
       : "";
   // 참여자는 오른쪽 위 닉네임 옆에서 로그아웃한다(아래 바에는 로그아웃이 없다)
   const logout = S.user.role === "participant" ? '<button class="gw-logout" data-action="logout">로그아웃</button>' : "";
-  return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${logout}</span></header>${groupLine}`;
+  const proposals = S.user.role === "worker" ? `<button class="gw-alert-button" data-action="open-proposals" aria-label="전시 제안 알림">
+    <span aria-hidden="true">🔔</span><span id="gw-proposal-count" ${S.proposalUnread ? "" : "hidden"}>${S.proposalUnread}</span></button>` : "";
+  return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${logout}${proposals}</span></header>${groupLine}`;
+}
+async function refreshProposalBadge() {
+  if (S.user?.role !== "worker" || document.hidden) return;
+  const worker = S.user;
+  try {
+    const { unread } = await api("/api/ut/proposals/unread");
+    if (S.user !== worker) return;
+    S.proposalUnread = unread;
+    const badge = document.getElementById("gw-proposal-count");
+    if (badge) {
+      badge.textContent = unread;
+      badge.hidden = !unread;
+      badge.parentElement.setAttribute("aria-label", unread ? `전시 제안 알림 ${unread}개` : "전시 제안 알림");
+    }
+  } catch {}
+}
+function proposalButton(event) {
+  return `<button type="button" class="btn ${event.proposed ? "outline" : ""}" data-action="propose"
+    data-id="${h(event.id)}" ${event.proposed ? "disabled" : ""}>${event.proposed ? "✓ 제안했어요" : "♥ 가고 싶어요"}</button>
+    ${event.id === S.proposalNoticeEvent ? '<p role="status">지원자에게 이 전시를 추천했어요!</p>' : ""}`;
+}
+function proposalView() {
+  return `${title("참여자가 제안한 전시", "")}${S.proposals.map(({ event, proposals }) => {
+    const people = new Set(proposals.map((proposal) => proposal.participantId));
+    const added = proposals.every((proposal) => proposal.status === "candidate");
+    return `<article class="panel gw-proposed-card"><div class="event">${poster(event)}<div class="info">
+      <h3>${h(val(event, "title"))}</h3><p>${people.size}명이 가고 싶어 해요</p>
+      ${proposals.map((proposal) => `<p>${h(proposal.nickname)}님이 가고 싶은 전시를 제안했어요. · ${h(proposal.groupName)}
+        <br>${h(new Date(proposal.createdAt).toLocaleString("ko-KR"))} · ${proposal.status === "candidate" ? "후보 추가 완료" : "제안 완료"}</p>`).join("")}
+      </div></div><div class="gw-proposal-actions">
+      <button type="button" class="btn outline" data-action="detail" data-id="${h(event.id)}">전시 상세정보</button>
+      <button type="button" class="btn" data-action="add-proposal" data-id="${h(event.id)}" ${added && S.selected.includes(event.id) ? "disabled" : ""}>${added && S.selected.includes(event.id) ? "✓ 후보에 추가되었어요" : "후보에 추가하기"}</button>
+      </div></article>`;
+  }).join("") || '<p class="panel">아직 제안한 전시가 없어요.</p>'}`;
+}
+async function loadProposals() {
+  const { items, unread } = await api("/api/ut/proposals");
+  S.proposals = items;
+  S.proposalUnread = unread;
+}
+async function addCandidate(event) {
+  if (S.candidateAdding) return;
+  S.candidateAdding = true;
+  try {
+    const isSelected = S.selected.includes(event.id);
+    if (!isSelected && S.selected.length >= 4) throw Error("후보는 최대 4개까지 선택할 수 있어요.");
+    const proposed = S.proposals.find((entry) => entry.event.id === event.id);
+    if (proposed) await post("/api/ut/proposals/candidate", { eventId: event.id });
+    if (!isSelected) S.selected.push(event.id);
+    S.details[event.id] = S.details[event.id] || event;
+    if (proposed) {
+      for (const proposal of proposed.proposals) proposal.status = "candidate";
+      S.proposalNotice = "후보에 추가되었어요.";
+    }
+    S.page = "choose";
+    render();
+    await refreshExplanationStatus();
+  } finally {
+    S.candidateAdding = false;
+  }
+}
+function proposalCount(eventId) {
+  const proposals = S.proposals.find(({ event }) => event.id === eventId)?.proposals || [];
+  return new Set(proposals.map(({ participantId }) => participantId)).size;
 }
 async function loadGroups() {
   if (!S.user) return;
@@ -214,6 +284,8 @@ async function loadGroups() {
     const d = await api("/api/ut/groups");
     S.groups = d.items || [];
     S.canBrowseExhibitions = Boolean(d.canBrowseExhibitions);
+    if (S.user.role === "participant" && !S.groups.some((g) => g.id === S.catalogGroupId && g.canBrowseExhibitions))
+      S.catalogGroupId = S.groups.find((g) => g.canBrowseExhibitions)?.id || "";
     S.groupsLoaded = true;
     if (S.user.role === "worker" && !S.groups.some((g) => g.id === S.groupId)) S.groupId = S.groups[0]?.id || "";
   } catch (e) {
@@ -238,6 +310,11 @@ function joinForm(label = "그룹 들어가기") {
   return `<form id="join-form" class="gw-join-form"><label class="field">참여 코드<input name="code" required maxlength="6" placeholder="예: A1B2C3" value="${h(S.pendingInvite || "")}" class="gw-code-input" autocomplete="off" autocapitalize="characters"></label><button class="btn">${label} →</button></form>`;
 }
 function card(e) {
+  if (S.user?.role === "participant") return `<article class="event gw-participant-exhibit">${poster(e)}
+    <div class="info"><h3>${h(val(e, "title"))}</h3><p>${h(val(e, "venue"))}</p>
+    ${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : ""}<div class="gw-proposal-actions">
+    <button type="button" class="btn outline" data-action="detail" data-id="${h(e.id)}">전시 보기</button>
+    ${proposalButton(e)}</div></div></article>`;
   const schedule = e.schedule;
   let badge = "";
   if (schedule) {
@@ -246,7 +323,8 @@ function card(e) {
       schedule.days === 0 ? "오늘 마감" : schedule.startsToday ? "오늘 시작" : `마감 D-${schedule.days}`;
     badge = `<span class="gw-dday gw-dday-${h(schedule.status)}">${h(label)}</span>`;
   }
-  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><div class="gw-event-heading"><h3>${h(val(e, "title") || "제목 미확인")}</h3>${badge}</div><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p></div></article>`;
+  const suggested = proposalCount(e.id);
+  return `<article class="event" data-action="detail" data-id="${h(e.id)}">${poster(e)}<div class="info"><div class="gw-event-heading"><h3>${h(val(e, "title") || "제목 미확인")}</h3>${badge}</div><p>📍 ${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</p><p>🗓 ${h(val(e, "start"))} ~ ${h(val(e, "end"))}</p>${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
 }
 function authView() {
   if (S.page === "login")
@@ -278,43 +356,78 @@ function groupQrView(group) {
           <button class="btn outline" data-action="copy-qr">참여 링크 복사</button>
         </div>
         <button class="btn ghost" data-action="rotate-qr" data-id="${h(group.id)}">QR코드 재발급</button>`}
-    </section>` : ""}
-    <details><summary>지원자 기기에서 함께 이용하기</summary>
-      <form data-guest-group="${h(group.id)}"><label class="field">새 참여자 이름<input name="alias" maxlength="24" required></label><button class="btn outline">참여자 추가</button></form>
+    </section>` : ""}`;
+}
+function sharedDeviceView(group) {
+  const guests = (group.members || []).filter((member) => member.guestClientId);
+  const votes = group.openVotes || [];
+  const draft = S.sharedDeviceDraft?.groupId === group.id ? S.sharedDeviceDraft : null;
+  const voteId = votes.some((vote) => vote.id === draft?.sessionId) ? draft.sessionId : votes[0]?.id;
+  const guest = guests.find((member) => member.clientId === draft?.clientId) || (guests.length === 1 ? guests[0] : null);
+  return `<details class="gw-group-section" ${draft ? "open" : ""}><summary>이 기기에서 함께 고르기</summary>
+      <p class="sub">개인 기기 없이 지원자의 기기에서 함께 전시를 고를 수 있어요.</p>
+      <div class="gw-code-line"><h4>등록된 참여자</h4><span class="sub">${guests.length}명</span></div>
+      ${guests.length ? `<ul class="gw-group-people">${guests.map((member) => `<li>${h(member.nickname)}</li>`).join("")}</ul>` : '<p class="sub">직접 등록한 참여자가 아직 없어요.</p>'}
+      <form class="gw-register-guest" data-guest-group="${h(group.id)}"><label class="field">새 참여자 이름<input name="alias" maxlength="24" required></label><button class="btn outline">추가</button></form>
       <form data-shared-device data-group="${h(group.id)}">
-        <label class="field">진행 중인 투표<select name="sessionId" required><option value="">투표를 선택해 주세요</option>${(group.openVotes || []).map((vote) => `<option value="${h(vote.id)}">${h(new Date(vote.date).toLocaleString("ko-KR"))} · ${h(vote.code)}</option>`).join("")}</select></label>
-        <label class="field">참여자<select name="clientId" required><option value="">참여자를 선택해 주세요</option>${(group.members || []).map((member) => `<option value="${h(member.clientId)}">${h(member.nickname)}</option>`).join("")}</select></label>
-        <label class="field">선택 방식<select name="mode"><option value="direct">참여자가 직접 선택</option><option value="assisted">도움을 받아 직접 선택</option><option value="recorded">표현한 의견을 지원자가 대신 입력</option></select></label>
-        <button class="btn outline">이 기기에서 고르기</button>
+        <label class="field">진행 중인 투표<select name="sessionId" required ${votes.length ? "" : "disabled"}>${votes.length ?
+          votes.map((vote) => `<option value="${h(vote.id)}" ${vote.id === voteId ? "selected" : ""}>${h(new Date(vote.date).toLocaleString("ko-KR"))} · ${h(vote.code)}</option>`).join("") : '<option value="">진행 중인 투표가 없어요</option>'}</select></label>
+        <fieldset class="gw-shared-recipients"><legend>함께 고를 참여자</legend>
+          ${guests.map((member) => `<label><input type="radio" name="clientId" value="${h(member.clientId)}" required ${member === guest ? "checked" : ""}> ${h(member.nickname)}</label>`).join("") || '<p class="sub">먼저 참여자를 추가해 주세요.</p>'}</fieldset>
+        <label class="field">선택 방식<select name="mode">${[["direct","참여자가 직접 선택"],["assisted","도움을 받아 직접 선택"],["recorded","표현한 의견을 지원자가 대신 입력"]]
+          .map(([value,label]) => `<option value="${value}" ${draft?.mode === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <button class="btn outline" ${voteId && guest ? "" : "disabled"}>${guest ? h(guest.nickname) + "님과 함께 고르기" : "함께 고르기"}</button>
+        <p class="error" role="alert" hidden></p>
       </form>
     </details>`;
 }
 function catalogSettings(group) {
-  const members = (group.members || []).filter((member) => member.userId);
-  if (!members.length) return "";
-  return `<section><h4>참여자별 전체 전시 보기</h4>${members.map((member) =>
-    `<p><button type="button" class="btn outline" data-action="toggle-catalog" data-group="${h(group.id)}"
-    data-id="${h(member.userId)}" data-value="${!member.canBrowseExhibitions}" aria-pressed="${member.canBrowseExhibitions}">
-    ${h(member.nickname)} · ${member.canBrowseExhibitions ? "켜짐" : "꺼짐"}</button></p>`).join("")}</section>`;
+  const personal = (group.members || []).filter((member) => member.userId);
+  const switchFor = (member) => {
+    const enabled = member?.canBrowseExhibitions ?? group.canBrowseExhibitions;
+    return `
+      <button type="button" class="gw-catalog-switch" role="switch" data-action="set-catalog"
+        data-group="${h(group.id)}" data-id="${h(member?.userId || "")}"
+        aria-label="${h(member?.nickname || group.name)} 전시 탐색 허용" aria-checked="${enabled}">
+        <span class="gw-catalog-state" aria-hidden="true">${enabled ? "켜짐" : "꺼짐"}</span>
+        <span class="gw-catalog-track" aria-hidden="true"></span>
+      </button>`;
+  };
+  return `<section class="gw-group-section"><div class="gw-code-line"><h4>참여자 관리</h4><span class="sub">${personal.length}명</span></div>
+    <p class="sub">개인 기기 참여자의 전체 전시 보기와 제안하기를 설정할 수 있어요.</p>
+    ${personal.map((member) => `<div class="gw-catalog-setting gw-person-row"><strong>${h(member.nickname)}</strong>${switchFor(member)}</div>`).join("") ||
+      '<p class="sub">개인 기기로 참여한 사람이 아직 없어요.</p>'}
+    <div class="gw-catalog-setting"><span>그룹 기본값 · 모두에게 적용</span>${switchFor(null)}</div>
+    <p class="gw-catalog-feedback sub" role="status"></p>
+    </section>`;
 }
 function groupsView() {
   if (S.user.role !== "worker") return home();
   const list = S.groups
     .map(
       (g) =>
-        `<article class="panel gw-group-card"><div class="gw-code-line"><h3>👥 ${h(g.name)}</h3><span class="pill">참여자 ${g.memberCount}명</span></div><p class="sub">참여 코드 <b class="gw-group-code">${h(g.code)}</b> · ${h(String(g.createdAt || "").slice(0, 10))} 만듦</p>${g.members?.length ? `<p class="sub">${g.members.map((m) => h(m.nickname)).join(", ")}</p>` : '<p class="sub">아직 들어온 참여자가 없어요.</p>'}${catalogSettings(g)}${groupQrView(g)}<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(g.code)}">🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-code" data-code="${h(g.code)}">참여 코드 복사</button></div><button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">🗑️ 그룹 삭제</button></article>`,
+        `<article class="panel gw-group-card"><h3>👥 ${h(g.name)}</h3>
+          <section class="gw-group-section"><h4>그룹 초대</h4><p>참여 코드 <b class="gw-group-code">${h(g.code)}</b></p>
+          <div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(g.code)}">초대 링크 공유</button>
+          <button class="btn outline" data-action="copy-code" data-code="${h(g.code)}">참여 코드 복사</button></div>${groupQrView(g)}</section>
+          ${catalogSettings(g)}${sharedDeviceView(g)}
+          <button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제</button></article>`,
     )
     .join("");
   return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchView() {
   const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
-  const filters = `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
+  const filters = S.user?.role === "participant" ? "" : `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
     `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
   ).join("")}</div>`;
   const participantBack = S.user?.role === "participant" ? `<a class="back" href="/play">← 참여자 홈</a>` : "";
+  const eligible = participantBack ? S.groups.filter((group) => group.canBrowseExhibitions) : [];
+  const groupChoice = eligible.length > 1 ? `<label class="field">제안을 보낼 그룹<select id="catalog-group">
+    ${eligible.map((group) => `<option value="${h(group.id)}" ${group.id === S.catalogGroupId ? "selected" : ""}>${h(group.name)}</option>`).join("")}
+    </select></label>` : "";
   const roundBack = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? btn("← 다시 고르기로 돌아가기", "gwp-round-return", "outline") : "";
-  return `${participantBack}${roundBack}${title("전시 찾기 🔎", "원하는 전시를 찾아보세요.")}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
+  return `${participantBack}${roundBack}${title(participantBack ? "전시 찾아보기 🔎" : "전시 찾기 🔎", "원하는 전시를 찾아보세요.")}${groupChoice}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
 }
 
 function searchResults() {
@@ -607,6 +720,10 @@ function photoEditor(e) {
 function detailView() {
   const e = S.current;
   if (!e) return home();
+  if (S.user?.role === "participant") return `<button class="back" data-action="page" data-value="search">← 전시 목록</button>
+    <section class="panel gw-participant-exhibit">${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2>
+    <p>${h(val(e, "venue"))}</p>${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` :
+      '<p class="sub">쉬운 소개가 아직 없어요.</p>'}${proposalButton(e)}</section>`;
   let content = "";
   if (S.tab === "edit") return workerEditView();
   if (S.tab === "basic")
@@ -693,10 +810,11 @@ function chooseView() {
   const cards = S.selected
     .map((id) => {
       const e = S.details[id] || S.events.find((x) => x.id === id);
-      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><b>${h(val(e, "title") || id)}</b>${explanationState(id).text ? `<button class="gw-edit-inline" data-action="edit-candidate" data-id="${h(id)}">설명 수정</button>` : ""}</div><small>${h(val(e, "venue") || "장소 미확인")}</small>${explanationBadge(id)}${!explanationState(id).text ? `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ 쉬운 설명 작성</button>` : ""}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
+      const suggested = proposalCount(id);
+      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><b>${h(val(e, "title") || id)}</b>${explanationState(id).text ? `<button class="gw-edit-inline" data-action="edit-candidate" data-id="${h(id)}">설명 수정</button>` : ""}</div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id)}${!explanationState(id).text ? `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ 쉬운 설명 작성</button>` : ""}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
     })
     .join("");
-  return `<div class="wire-title wire-candidate-title"><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
+  return `<div class="wire-title wire-candidate-title"><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><button class="btn outline" data-action="open-proposals">참여자가 제안한 전시</button><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
     S.inviteOpen
       ? `<div class="sheet-backdrop"><section class="wire-sheet wire-recipient-sheet" role="dialog" aria-modal="true" aria-labelledby="wire-sheet-title"><div class="sheet-handle"></div><button class="back wire-sheet-close" data-action="close-invite" aria-label="닫기">×</button><h3 id="wire-sheet-title">보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
           .map((id) => {
@@ -816,6 +934,7 @@ const wireIntroObserver = new ResizeObserver(([entry]) => {
 });
 
 function render() {
+  window.GWTextSize?.apply(S.user?.role === "participant");
   if (S.user?.role === "participant" && S.page === "home") {
     location.replace("/play");
     return;
@@ -832,6 +951,7 @@ function render() {
           resultDetail: resultsDetailView,
           join: joinView,
           groups: groupsView,
+          proposals: proposalView,
         }[S.page] || home
       )()
     : authView();
@@ -848,7 +968,9 @@ function render() {
   wireIntroObserver.disconnect();
   app.innerHTML =
     (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
+    (S.user?.role === "participant" ? window.GWTextSize?.control() || "" : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
+    `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
     detailActions + (showNav ? nav() : "") +
     (S.easyConfirm
@@ -1037,6 +1159,7 @@ async function run(action, el) {
       case "page":
         if (S.page !== v && el.closest(".gw-worker-nav")) window.scrollTo(0, 0);
         S.page = v;
+        if (S.user?.role === "worker" && ["search", "choose"].includes(v)) await loadProposals().catch(() => {});
         if (v === "groups" || v === "home") {
           if (v === "groups") S.newGroup = null;
           await loadGroups();
@@ -1065,25 +1188,91 @@ async function run(action, el) {
         S.user = null;
         S.session = null;
         S.groups = [];
+        S.proposals = [];
+        S.proposalUnread = 0;
+        S.proposalNotice = "";
+        S.proposalNoticeEvent = null;
         S.groupsLoaded = false;
         S.groupId = "";
         sessionStorage.removeItem("gw_token");
         S.page = "login";
         render();
         break;
-      case "toggle-catalog":
+      case "set-catalog": {
+        if (el.disabled) break;
+        const section = el.closest(".gw-group-section");
+        const toggles = section.querySelectorAll('[role="switch"]');
+        const feedback = section.querySelector(".gw-catalog-feedback");
+        for (const toggle of toggles) toggle.disabled = true;
+        feedback.textContent = "설정을 저장하고 있어요.";
+        try {
+          const { enabled } = await post("/api/ut/groups/" + encodeURIComponent(el.dataset.group) + "/catalog-access",
+            { enabled: el.getAttribute("aria-checked") !== "true", ...(id ? { participantId: id } : {}) });
+          const group = S.groups.find((item) => item.id === el.dataset.group);
+          if (group && id) {
+            const member = group.members.find((item) => item.userId === id);
+            if (member) member.canBrowseExhibitions = enabled;
+          } else if (group) {
+            group.canBrowseExhibitions = enabled;
+            for (const member of group.members) if (member.userId) member.canBrowseExhibitions = enabled;
+            for (const toggle of toggles) {
+              toggle.setAttribute("aria-checked", String(enabled));
+              toggle.querySelector(".gw-catalog-state").textContent = enabled ? "켜짐" : "꺼짐";
+            }
+          }
+          el.setAttribute("aria-checked", String(enabled));
+          el.querySelector(".gw-catalog-state").textContent = enabled ? "켜짐" : "꺼짐";
+          feedback.textContent = enabled ? "전체 전시 보기 설정을 켰어요." : "전체 전시 보기 설정을 껐어요.";
+        } catch (err) {
+          feedback.textContent = err.message === "NOT_FOUND"
+            ? "연결된 서버에서 전시 탐색 설정을 찾을 수 없어요. 서버 업데이트가 필요해요."
+            : err.message;
+        } finally {
+          for (const toggle of toggles) toggle.disabled = false;
+        }
+        if (el.isConnected) el.focus();
+        break;
+      }
+      case "open-proposals": {
+        await loadProposals();
+        const throughId = S.proposals.reduce((latest, { proposals }) =>
+          proposals.reduce((max, proposal) => Math.max(max, proposal.id), latest), 0);
+        if (S.proposalUnread && throughId) await post("/api/ut/proposals/read", { throughId });
+        S.page = "proposals";
+        S.proposalUnread = 0;
+        render();
+        window.scrollTo(0, 0);
+        break;
+      }
+      case "propose": {
+        if (el.disabled) break;
+        const groupId = S.catalogGroupId;
         el.disabled = true;
         try {
-          await post("/api/ut/groups/" + encodeURIComponent(el.dataset.group) + "/catalog-access", { participantId: id, enabled: v === "true" });
-          await loadGroups();
-          render();
+          await post("/api/ut/groups/" + encodeURIComponent(groupId) + "/proposals", { eventId: id });
+          if (S.catalogGroupId === groupId) {
+            for (const item of [S.current, ...S.events]) if (item?.id === id) item.proposed = true;
+            S.proposalNoticeEvent = id;
+            render();
+          }
         } finally {
           el.disabled = false;
         }
         break;
+      }
+      case "add-proposal": {
+        const item = S.proposals.find(({ event }) => event.id === id);
+        if (item && !el.disabled) {
+          el.disabled = true;
+          try { await addCandidate(item.event); }
+          finally { el.disabled = false; }
+        }
+        break;
+      }
       case "result-event-detail":
       case "detail":
-        S.current = await api((action === "detail" ? catalogPath() : "/api/events") + "/" + encodeURIComponent(id));
+        S.current = await api((action === "detail" ? catalogPath() : "/api/events") + "/" + encodeURIComponent(id) +
+          (S.user?.role === "participant" && action === "detail" ? "?groupId=" + encodeURIComponent(S.catalogGroupId) : ""));
         S.detailFromResults = action === "result-event-detail";
         S.returnToChoose = false;
         S.details[id] = S.current;
@@ -1181,13 +1370,7 @@ async function run(action, el) {
         break;
       case "add":
         if (typeof GWPlay !== "undefined" && GWPlay.returnToRound(S.current)) break;
-        if (!S.selected.includes(S.current.id)) {
-          if (S.selected.length >= 4) throw Error("후보는 최대 4개까지 선택할 수 있어요.");
-          S.selected.push(S.current.id);
-        }
-        S.page = "choose";
-        render();
-        await refreshExplanationStatus();
+        await addCandidate(S.current);
         break;
       case "remove":
         S.selected = S.selected.filter((x) => x !== id);
@@ -1266,7 +1449,7 @@ async function run(action, el) {
       }
       case "delete-group": {
         if (!confirm(`‘${v}’ 그룹을 삭제할까요?
-그룹에 있던 참여자들에게서도 그룹이 사라지고, 진행 중인 이 그룹 투표는 끝나요.
+참여자에게서 그룹과 방문할 전시가 사라지고, 진행 중인 투표는 끝나요.
 이전 투표 결과는 ‘결과’에 그대로 남아요.`)) break;
         await api("/api/ut/groups/" + encodeURIComponent(id), { method: "DELETE" });
         if (S.newGroup?.id === id) S.newGroup = null;
@@ -1301,10 +1484,12 @@ function catalogPath() {
 }
 async function search() {
   const request = ++searchRequest;
-  const status = S.exhibitionStatus;
+  const status = S.user?.role === "participant" ? "ongoing" : S.exhibitionStatus;
   S.page = "search";
   try {
-    const d = await api(catalogPath() + "?" + new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" }));
+    const query = new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" });
+    if (S.user?.role === "participant") query.set("groupId", S.catalogGroupId);
+    const d = await api(catalogPath() + "?" + query);
     if (request !== searchRequest || S.page !== "search") return;
     if ((d.items || []).some((event) => event.schedule?.status !== status)) {
       S.events = [];
@@ -1441,6 +1626,7 @@ app.addEventListener("submit", async (e) => {
       await loadGroups();
       S.page = (S.pendingInvite || S.pendingQr) && S.user.role === "participant" ? "join" : "home";
       render();
+      void refreshProposalBadge();
       if (S.page === "join") await joinPendingInvite();
     } else if (f.id === "worker-edit-form") {
       if (S.user?.role !== "worker") throw Error("지원자만 설명을 수정할 수 있어요.");
@@ -1495,20 +1681,33 @@ app.addEventListener("submit", async (e) => {
     } else if (f.id === "join-form") {
       await joinWithCode(String(d.code || "").trim().toUpperCase());
     } else if (f.dataset.guestGroup) {
-      await post("/api/play/groups/" + encodeURIComponent(f.dataset.guestGroup) + "/participants", { alias: d.alias });
-      await loadGroups();
-      render();
-    } else if (f.hasAttribute("data-shared-device")) {
       const button = f.querySelector("button");
       if (button.disabled) return;
       button.disabled = true;
       try {
+        const settings = new FormData(f.closest("details").querySelector("[data-shared-device]"));
+        const { client } = await post("/api/play/groups/" + encodeURIComponent(f.dataset.guestGroup) + "/participants",
+          { alias: d.alias, sharedOnly: true });
+        S.sharedDeviceDraft = { groupId: f.dataset.guestGroup, sessionId: settings.get("sessionId"), mode: settings.get("mode"), clientId: client.id };
+        await loadGroups();
+        render();
+      } finally {
+        button.disabled = false;
+      }
+    } else if (f.hasAttribute("data-shared-device")) {
+      const button = f.querySelector("button");
+      if (button.disabled) return;
+      const error = f.querySelector('[role="alert"]');
+      button.disabled = true;
+      error.hidden = true;
+      try {
         const result = await post("/api/play/groups/" + encodeURIComponent(f.dataset.group) + "/shared-device", {
           clientId: d.clientId, sessionId: d.sessionId, mode: d.mode,
         });
-        sessionStorage.setItem("gw_shared_device", "1");
         location.assign(result.url);
-      } finally {
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
         button.disabled = false;
       }
     } else if (f.id === "group-form") {
@@ -1583,6 +1782,7 @@ async function joinPendingInvite() {
   }
   if (S.user?.role === "worker" && location.hash === "#groups") S.page = "groups";
   if (S.user) await loadGroups();
+  if (S.user?.role === "worker") void refreshProposalBadge();
   if (S.user?.role === "participant" && S.canBrowseExhibitions && location.hash === "#exhibitions") {
     await search();
   }
@@ -1593,7 +1793,24 @@ async function joinPendingInvite() {
 })();
 
 app.addEventListener("change", (e) => {
+  if (e.target?.id === "catalog-group") {
+    S.catalogGroupId = e.target.value;
+    S.proposalNoticeEvent = null;
+    S.events = [];
+    void search();
+  }
   if (e.target?.id === "gw-duration") S.durationMinutes = Number(e.target.value) || 1440;
+  const shared = e.target.form?.closest("[data-shared-device]");
+  if (shared) {
+    const { sessionId, clientId, mode } = Object.fromEntries(new FormData(shared));
+    const group = S.groups.find((item) => item.id === shared.dataset.group);
+    const member = group?.members.find((item) => item.guestClientId === clientId);
+    const button = shared.querySelector("button");
+    button.disabled = !sessionId || !member;
+    button.textContent = member ? member.nickname + "님과 함께 고르기" : "함께 고르기";
+    S.sharedDeviceDraft = { groupId: shared.dataset.group, sessionId, clientId, mode };
+    shared.querySelector('[role="alert"]').hidden = true;
+  }
   if (e.target?.id === "gw-group") {
     S.groupId = e.target.value;
     S.recipientIds = [];
@@ -1609,6 +1826,8 @@ app.addEventListener("change", (e) => {
     document.querySelector(".wire-send").disabled = S.creating || S.statusLoading || !S.recipientIds.length || S.selected.some((id) => !explanationState(id).text);
   }
 });
+document.addEventListener("visibilitychange", refreshProposalBadge);
+setInterval(refreshProposalBadge, 15000);
 
 async function resizePhoto(file, maxCharacters = 1250000) {
   if (!file || !file.size) throw Error("빈 파일이에요. 다른 사진을 선택해 주세요.");

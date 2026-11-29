@@ -62,6 +62,7 @@ const STATIC = {
   "/main": "ut.html",
   "/ut.css": "ut.css",
   "/ut.js": "ut.js",
+  "/text-size.js": "text-size.js",
   "/ut-play.js": "ut-play.js", // [B] 지원자 화면의 참여자 링크·방문 결정 패널
   "/ut-manifest.webmanifest": "ut-manifest.webmanifest",
   "/ut-sw.js": "ut-sw.js",
@@ -131,8 +132,8 @@ function handler(
   const social = createSocial(db, auth, mobile);
   const mobileGrants = new Map();
   const play = createPlay(db, { events, cards, mobile });
-  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI });
   const easy = createEasyDescription(core, events, mobile);
+  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy });
 
   const sessionToken = (req) => {
     const t = cookies(req)[SESSION_COOKIE];

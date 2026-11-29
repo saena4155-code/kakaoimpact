@@ -1,5 +1,6 @@
 /* [B 라인] 당사자 화면 /play — 와이어프레임 배치, 색·모양은 지금의 고루다 스타일(디자인 시안 전까지) */
 :root {
+  --gw-large-root-size: 22px;
   --pl-green: #356b3b;
   --button-green: #617c25;
   --pl-green-2: #47794b;
@@ -19,6 +20,13 @@
   background: var(--pl-bg);
   font-size: 18px;
   line-height: 1.5;
+}
+.gw-large-text .pl-top-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gw-large-text .pl-page.with-nav {
+  padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px));
 }
 * {
   box-sizing: border-box;
@@ -594,6 +602,9 @@ body:has(.pl-sheet-backdrop.is-center) {
   font-size: 19px;
   line-height: 1.9;
   margin: 14px 0;
+}
+.gw-large-text .pl-story {
+  font-size: 1.05rem;
 }
 .pl-info {
   border-top: 1px solid var(--pl-line);

@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const { config } = require("./config");
 const { createAI, EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES } = require("./ai");
 const { httpError, nowIso } = require("./http");
+const participantEasyText = (text) => String(text || "").replace(/(^|[.\n])([ \t]*)당신은[ \t]+/gu, "$1$2");
 
 // 쉬운 글 작성 가이드 검사: 1~3문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
 // 문장부호는 각 문장 끝에 마침표 한 개만 허용한다.
@@ -32,10 +33,24 @@ function createEasyDescription(core, events, mobile) {
   const inflight = new Map(); // 같은 요청이 동시에 오면 Gemini는 한 번만 부른다
   const cacheKey = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
+  function source(eventId) {
+    const event = events.easySource(eventId);
+    const { descriptionText: description, verifiedSource: verified } = event;
+    const facts = { title: event.fields.title?.value || "", genre: event.fields.genre?.value || "", description };
+    const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES, eventId, facts]));
+    return { facts, key, verified };
+  }
+  const cachedAt = (key) => {
+    const record = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
+    return record && followsEasyDescriptionRules(record.text) ? record : null;
+  };
+  function cachedText(eventId) {
+    return cachedAt(source(eventId).key)?.text || "";
+  }
+
   async function generate(eventId) {
-    const event = events.detail(eventId);
-    const verified = event.verifiedSource;
-    const description = event.descriptionText;
+    const { facts, key, verified } = source(eventId);
+    const description = facts.description;
     if (!description)
       return [
         422,
@@ -45,15 +60,8 @@ function createEasyDescription(core, events, mobile) {
           code: "SOURCE_DESCRIPTION_MISSING",
         },
       ];
-    const facts = {
-      title: event.fields.title?.value || "",
-      genre: event.fields.genre?.value || "",
-      description,
-    };
-    // 버전 번호를 그대로 둔 채 문구만 바뀌어도 이전 결과와 캐시를 공유하지 않는다.
-    const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES, eventId, facts]));
-    const cached = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
-    if (cached && followsEasyDescriptionRules(cached.text))
+    const cached = cachedAt(key);
+    if (cached)
       return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
     if (!config.aiKey)
       return [
@@ -92,14 +100,13 @@ function createEasyDescription(core, events, mobile) {
     if (!u.pathname.startsWith(prefix)) return false;
     const refresh = req.method === "POST";
     if (!refresh && req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
-    if (refresh) mobile.requireUser(req, "worker", "지원자만 AI 쉬운 설명을 다시 생성할 수 있어요.");
-    else mobile.requireUser(req);
+    mobile.requireUser(req, "worker", "지원자만 AI 쉬운 설명을 생성할 수 있어요.");
     const [status, body] = await generate(decodeURIComponent(u.pathname.slice(prefix.length)));
     send(body, status);
     return true;
   }
 
-  return { route };
+  return { route, generate, cachedText };
 }
 
-module.exports = { createEasyDescription, followsEasyDescriptionRules };
+module.exports = { createEasyDescription, followsEasyDescriptionRules, participantEasyText };

@@ -24,6 +24,7 @@ async function main() {
     "sync-seoul",
     "sync-official-venues",
     "fill-exhibitions",
+    "generate-easy-exhibitions",
   ];
   if (!commands.includes(command)) {
     console.log("사용법: node admin.js " + commands.join(" | "));
@@ -38,6 +39,43 @@ async function main() {
     return Number(args[0]);
   };
   try {
+    if (command === "generate-easy-exhibitions") {
+      const { createEvents } = require("./events");
+      const { createEasyDescription } = require("./easy-description");
+      const events = createEvents(db);
+      const easy = createEasyDescription(core, events);
+      const ids = new Set();
+      const query = new URLSearchParams({ status: "ongoing", includeAccessibility: "0" });
+      for (let page = 1; ; page++) {
+        query.set("page", String(page));
+        const result = events.list(query);
+        for (const event of result.items) ids.add(event.id);
+        if (!result.items.length) break;
+      }
+      const queue = [...ids].filter((id) => events.easySource(id).descriptionText && !easy.cachedText(id));
+      const report = { exhibitions: ids.size, pending: queue.length, generated: 0, failed: 0 };
+      print(report);
+      if (!args.includes("--dry-run")) {
+        if (!config.aiKey) throw Error("AI 키가 설정되지 않았어요.");
+        let next = 0;
+        let consecutiveFailures = 0;
+        await Promise.all(Array.from({ length: 4 }, async () => {
+          while (next < queue.length && consecutiveFailures < 4) {
+            const [status, result] = await easy.generate(queue[next++]);
+            if (status === 200) {
+              if (!result.cached) report.generated++;
+              consecutiveFailures = 0;
+            } else {
+              report.failed++;
+              consecutiveFailures++;
+            }
+            if ((report.generated + report.failed) % 20 === 0) print(report);
+          }
+        }));
+        print({ ...report, remaining: queue.length - next });
+        if (report.failed) process.exitCode = 1;
+      }
+    }
     if (command === "fill-exhibitions") {
       const runner = require("../../admin/backend/naver-auto").createRunner(db);
       try {

@@ -257,6 +257,7 @@ const GWPlay = (() => {
     return lines;
   }
   function decisionSection(s) {
+    if (s.session.groupDeleted) return "";
     const current = s.rounds.at(-1);
     const d = s.decision;
     const label = d ? COPY.decisions[d.decision] + (d.event_id ? ` · ${titleOf(s, d.event_id)}` : "") : "";

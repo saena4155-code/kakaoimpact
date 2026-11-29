@@ -136,7 +136,7 @@ function createCards(db, events) {
     return { id: eventId, title: e.fields.title?.value || eventId, image: single || imageOf(e.fields) };
   }
 
-  return { requireExplanations, snapshot, card, legacyCard, thumb };
+  return { workerExplanation, requireExplanations, snapshot, card, legacyCard, thumb };
 }
 
 module.exports = { createCards };

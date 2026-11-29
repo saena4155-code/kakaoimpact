@@ -60,10 +60,17 @@ CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id 
 -- 그 뒤 지원자가 그 그룹으로 연 투표(ut_sessions.group_id)에는 코드 없이 자동으로 초대된다.
 -- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).
 -- 투표를 끝내도 그룹은 그대로다.
-CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT,can_browse_exhibitions INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1)));
 CREATE TABLE IF NOT EXISTS ut_group_qr(group_id TEXT PRIMARY KEY REFERENCES ut_groups(id),token TEXT NOT NULL UNIQUE);
 CREATE INDEX IF NOT EXISTS ut_groups_worker ON ut_groups(worker_id);
-CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,can_browse_exhibitions INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1)),PRIMARY KEY(group_id,user_id));
+CREATE TABLE IF NOT EXISTS ut_exhibition_proposals(
+  id INTEGER PRIMARY KEY, group_id TEXT NOT NULL REFERENCES ut_groups(id),
+  participant_id TEXT NOT NULL REFERENCES mobile_users(id), event_id TEXT NOT NULL,
+  created_at TEXT NOT NULL, read_at TEXT,
+  status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','candidate')),
+  UNIQUE(group_id,participant_id,event_id)
+);
+CREATE TABLE IF NOT EXISTS ut_group_members(group_id TEXT NOT NULL REFERENCES ut_groups(id),user_id TEXT NOT NULL,client_id TEXT NOT NULL,joined_at TEXT NOT NULL,catalog_access_override INTEGER CHECK(catalog_access_override IN (0,1)),PRIMARY KEY(group_id,user_id));
 CREATE INDEX IF NOT EXISTS ut_group_members_user ON ut_group_members(user_id);
 CREATE INDEX IF NOT EXISTS mobile_sessions_expires ON mobile_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS ut_sessions_worker ON ut_sessions(worker_id);

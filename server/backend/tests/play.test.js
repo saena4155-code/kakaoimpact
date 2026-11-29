@@ -23,6 +23,9 @@ async function setup() {
       JSON.stringify({
         title: { value: "전시 " + id },
         genre: { value: "전시" },
+        region: { value: "서울" },
+        start: { value: "2020-01-01" },
+        end: { value: "2099-12-31" },
         venue: { value: "미술관" },
         image: { value: "https://example.com/" + id + ".jpg" },
       }),
@@ -549,6 +552,12 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
 
     // 3) 지원자 그룹 삭제: 모든 참여자에게서 사라지고, 진행 중 투표는 끝나고, 결과는 남는다
     assert.equal((await answer(b)).status, 200);
+    const visitSession = "/api/play/sessions/" + s2.id;
+    const decideVisit = () => t.call("POST", visitSession + "/decisions", { token, body: { decision: "visit", eventId: "ev-c" } });
+    const workerVisits = async () => (await t.call("GET", "/api/ut/access-community/visits", { token })).json.visits;
+    assert.equal((await decideVisit()).status, 200);
+    assert.equal((await t.call("GET", "/api/play/me", { token: b })).json.visits[0].event.id, "ev-c");
+    assert.ok((await workerVisits()).some(({ id }) => id === "ev-c"));
     assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token: a })).status, 403);
     assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token })).status, 200);
     assert.deepEqual((await t.call("GET", "/api/ut/groups", { token })).json.items, []);
@@ -556,6 +565,10 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
     assert.deepEqual((await t.call("GET", "/api/ut/groups", { token: a })).json.items, []);
     me = (await t.call("GET", "/api/play/me", { token: b })).json;
     assert.deepEqual(me.groups, []);
+    assert.deepEqual(me.visits, []);
+    assert.ok(!(await workerVisits()).some(({ id }) => id === "ev-c"));
+    assert.equal((await t.call("GET", visitSession, { token })).json.decision, null);
+    assert.equal((await decideVisit()).status, 409);
     assert.equal(me.done[0].sessionId, s2.id); // b가 고른 기록은 남는다
     const res = (await t.call("GET", "/api/ut/results/" + s2.id, { token })).json;
     assert.equal(res.status, "closed");
@@ -659,7 +672,7 @@ test("통합 방문 준비와 보호자 공유는 일정만 연동하고 내부 
   }
 });
 
-test("담당 지원자만 참여자의 전체 전시 보기 권한을 켜고 끌 수 있다", async () => {
+test("그룹과 개인 전시 권한, 제안 중복, 알림, 후보 처리와 소유권을 확인한다", async () => {
   const t = await setup();
   try {
     const register = async (username, role) => (await t.call("POST", "/api/mobile/register", {
@@ -674,25 +687,71 @@ test("담당 지원자만 참여자의 전체 전시 보기 권한을 켜고 끌
     assert.equal((await t.call("POST","/api/ut/join",{token:other.token,body:{code:g.code}})).status,200);
     const catalog = "/api/ut/catalog/events";
     const get = (path, user = participant) => t.call("GET", path, {token:user.token});
-    const set = (actor, enabled) => t.call("POST", "/api/ut/groups/"+g.id+"/catalog-access", {
-      token:actor.token, body:{participantId:participant.user.id,enabled},
+    const groupPath = "/api/ut/groups/"+g.id;
+    const set = (actor, enabled, participantId) => t.call("POST", groupPath+"/catalog-access", {
+      token:actor.token, body:{enabled,participantId},
     });
+    const propose = (actor, eventId = "ev-d") => t.call("POST", groupPath+"/proposals", {token:actor.token,body:{eventId}});
+    const workerAction = (actor,path,body) => t.call("POST","/api/ut/proposals/"+path,{token:actor.token,body});
     assert.equal((await get(catalog)).status,403);
     assert.equal((await get(catalog+"/ev-d")).status,403);
+    assert.equal((await propose(participant)).status,403);
     assert.equal((await set(outsider,true)).status,404);
     assert.equal((await set(participant,true)).status,403);
     assert.equal((await set(worker,true)).status,200);
+    assert.equal((await get("/api/ut/groups",worker)).json.items[0].canBrowseExhibitions,true);
     const query = "?q=" + encodeURIComponent("전시");
-    assert.deepEqual((await get(catalog+query)).json,(await get("/api/events"+query,worker)).json);
-    assert.equal((await get(catalog+"/ev-d")).json.id,"ev-d");
-    assert.equal((await get(catalog,other)).status,403);
+    assert.deepEqual((await get(catalog+query)).json.items.map(({id})=>id),(await get("/api/events"+query,worker)).json.items.map(({id})=>id));
+    const later = JSON.parse(t.db.get("SELECT fields FROM events WHERE id='ev-d'").fields);
+    later.start.value = "2099-01-01";
+    t.db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-later','later',?,?)", [JSON.stringify(later), new Date().toISOString()]);
+    assert.equal((await get(catalog+"?status=upcoming")).json.items.some(({id})=>id==="ev-later"),false);
+    assert.equal((await get(catalog+"/ev-later")).status,404);
+    assert.equal((await propose(participant,"ev-later")).status,404);
+    assert.equal((await t.call("POST","/api/worker/explanations/ev-d",{token:worker.token,body:{text:"쉽게 읽는 작품 이야기입니다."}})).status,200);
+    const exhibition = (await get(catalog+"/ev-d")).json;
+    assert.equal(exhibition.id,"ev-d");
+    assert.equal(exhibition.easyExplanation,"쉽게 읽는 작품 이야기입니다.");
+    assert.equal(exhibition.accessibility,undefined);
+    assert.equal((await propose(participant)).status,201);
+    assert.equal((await propose(participant)).status,200);
+    assert.equal((await propose(other)).status,201);
+    assert.equal((await get("/api/ut/sessions",worker)).json.items.length,0);
+    assert.equal((await get(catalog+"/ev-d")).json.proposed,true);
+    const inbox = (await get("/api/ut/proposals",worker)).json;
+    assert.equal(inbox.unread,2);
+    assert.equal(inbox.items.length,1);
+    assert.equal(inbox.items[0].proposals.length,2);
+    assert.deepEqual((await get("/api/ut/proposals",outsider)).json,{items:[],unread:0});
+    assert.equal((await get("/api/ut/proposals",participant)).status,403);
+    assert.equal((await workerAction(outsider,"candidate",{eventId:"ev-d"})).status,404);
+    assert.equal((await workerAction(worker,"read",{throughId:inbox.items[0].proposals[0].id})).status,200);
+    assert.equal((await get("/api/ut/proposals/unread",worker)).json.unread,0);
+    assert.equal((await workerAction(worker,"candidate",{eventId:"ev-d"})).status,200);
+    assert.ok((await get("/api/ut/proposals",worker)).json.items[0].proposals.every((item)=>item.status==="candidate"));
     assert.equal((await get("/api/play/me")).json.canBrowseExhibitions,true);
+    assert.equal((await set(worker,false,participant.user.id)).status,200);
+    assert.equal((await get(catalog)).status,403);
+    assert.equal((await get(catalog,other)).status,200);
     assert.equal((await set(worker,false)).status,200);
     assert.equal((await get(catalog+"/ev-d")).status,403);
+    assert.equal((await propose(other,"ev-a")).status,403);
+    assert.equal((await get("/api/ut/proposals",worker)).json.items[0].proposals.length,2);
     assert.equal((await get("/api/play/me")).json.canBrowseExhibitions,false);
     assert.equal((await set(worker,true)).status,200);
+    assert.equal((await get(catalog+"/ev-d")).json.proposed,true);
     assert.equal((await t.call("POST","/api/ut/groups/"+g.id+"/leave",{token:participant.token})).status,200);
     assert.equal((await get(catalog)).status,403);
+    const otherGroup = (await t.call("POST","/api/ut/groups",{token:outsider.token,body:{name:"별도 그룹"}})).json;
+    assert.equal((await t.call("POST","/api/ut/join",{token:other.token,body:{code:otherGroup.code}})).status,200);
+    assert.equal((await t.call("POST","/api/ut/groups/"+otherGroup.id+"/catalog-access",
+      {token:outsider.token,body:{enabled:true}})).status,200);
+    assert.equal((await t.call("POST","/api/ut/groups/"+otherGroup.id+"/proposals",
+      {token:participant.token,body:{eventId:"ev-a"}})).status,403);
+    assert.equal((await t.call("POST","/api/ut/groups/"+otherGroup.id+"/proposals",
+      {token:other.token,body:{eventId:"ev-a"}})).status,201);
+    assert.deepEqual((await get("/api/ut/proposals",worker)).json.items.map((item)=>item.event.id),["ev-d"]);
+    assert.deepEqual((await get("/api/ut/proposals",outsider)).json.items.map((item)=>item.event.id),["ev-a"]);
     assert.equal((await get("/api/organizations/overview")).status,404);
   } finally { await t.done(); }
 });
@@ -703,19 +762,53 @@ test("공유 기기는 지정한 라운드만 열고 선택 방식을 제출과 
     const {token,session: unrelated} = await workerWithSession(t);
     const group = (await t.call("POST", "/api/ut/groups", {token,body:{name:"공유 기기"}})).json;
     const guest = (await t.call("POST", "/api/play/groups/"+group.id+"/participants", {token,body:{alias:"가람"}})).json;
-    const session = (await t.call("POST", "/api/ut/sessions", {token,body:{eventIds:t.ids.slice(0,2),groupId:group.id,durationMinutes:1440}})).json;
+    const account = (await t.call("POST", "/api/mobile/register", {
+      body: { username:"sharedaccount", password:"River123!Stone", nickname:"참여 계정", role:"participant" },
+    })).json;
+    assert.equal((await t.call("POST", "/api/ut/join", {token:account.token,body:{code:group.code}})).status,200);
+    const personal = (await t.call("GET","/api/ut/groups",{token})).json.items[0].members.find((member) => member.userId === account.user.id);
+    const session = (await t.call("POST", "/api/ut/sessions", {token,body:{eventIds:t.ids.slice(0,2),groupId:group.id,durationMinutes:1440,recipientIds:[guest.client.id,personal.clientId]}})).json;
+    const lateGuest = (await t.call("POST", "/api/play/groups/"+group.id+"/participants", {token,body:{alias:"나래",sharedOnly:true}})).json;
+    assert.equal(lateGuest.link,undefined);
     const url = "/api/play/groups/"+group.id+"/shared-device";
     const payload = {sessionId:session.id,clientId:guest.client.id,mode:"assisted"};
+    const groups = (await t.call("GET", "/api/ut/groups", {token})).json.items;
+    assert.equal(groups[0].openVotes[0].id, session.id);
+    assert.deepEqual(groups[0].members.filter((member) => member.guestClientId).map((member) => member.nickname), ["가람","나래"]);
+    assert.equal(groups[0].members.filter((member) => member.userId).length,1);
+    assert.ok(groups[0].members.filter((member) => member.guestClientId).every((member) => member.canBrowseExhibitions === undefined));
+    assert.equal((await t.call("POST", "/api/ut/groups/"+group.id+"/catalog-access", {token,body:{enabled:true,participantId:lateGuest.client.id}})).status,404);
+    const accountClient = groups[0].members.find((member) => member.userId === account.user.id);
+    assert.equal((await t.call("POST",url,{token,body:{...payload,clientId:accountClient.clientId}})).status,404);
     const result = await t.call("POST",url,{token,body:payload});
     assert.equal(result.status,200);
-    const cookie = result.headers["set-cookie"][0].split(";")[0];
+    const initialCookie = result.headers["set-cookie"][0].split(";")[0];
     const round = result.json.url.split("#round=")[1];
-    assert.equal((await t.call("GET","/api/play/me",{cookie})).status,403);
+    assert.equal(result.json.url, "/play?shared=1#round=" + round);
+    const answers = t.ids.slice(0,2).map(eventId=>({eventId,value:"like"}));
+    const submitPath = "/api/play/rounds/"+round+"/confirm";
+    assert.equal((await t.call("POST",submitPath,{token:account.token,body:{answers}})).status,200);
+    assert.equal((await t.call("POST",submitPath,{cookie:initialCookie,body:{answers}})).status,200);
+    assert.equal((await t.call("POST",url,{cookie:initialCookie,body:payload})).status,401);
+    const replacement = await t.call("POST",url,{token,cookie:initialCookie,body:{...payload,clientId:lateGuest.client.id}});
+    assert.equal(replacement.status,200);
+    const cookie = replacement.headers["set-cookie"][0].split(";")[0];
+    assert.notEqual(cookie, initialCookie);
+    assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie:initialCookie})).status,401);
+    const sharedHome = await t.call("GET","/api/play/me",{cookie});
+    assert.equal(sharedHome.status,403);
+    assert.equal(sharedHome.json.sharedRoundId,round);
+    assert.equal((await t.call("GET","/api/play/me",{cookie,token:account.token})).json.mode,"account");
+    assert.equal((await t.call("GET","/api/play/sessions/"+session.id,{cookie,token})).status,200);
+    assert.equal((await t.call("POST","/api/ut/groups/"+group.id+"/proposals",{cookie,body:{eventId:"ev-a"}})).status,401);
     assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie})).status,200);
     const unrelatedRound = (await t.call("GET","/api/play/sessions/"+unrelated.id,{token})).json.currentRoundId;
     assert.equal((await t.call("GET","/api/play/rounds/"+unrelatedRound,{cookie})).status,404);
-    assert.equal((await t.call("POST","/api/play/rounds/"+round+"/confirm",{cookie,body:{answers:t.ids.slice(0,2).map(eventId=>({eventId,value:"like"}))}})).status,200);
-    assert.equal(t.db.get("SELECT choice_mode FROM play_submission_context WHERE round_id=?",[round]).choice_mode,"assisted");
+    assert.equal((await t.call("POST",submitPath,{cookie,body:{answers}})).status,200);
+    assert.equal(t.db.get("SELECT choice_mode FROM play_submission_context WHERE round_id=? AND client_id=?",[round,lateGuest.client.id]).choice_mode,"assisted");
+    const summary = (await t.call("GET","/api/play/sessions/"+session.id,{token})).json;
+    assert.deepEqual(new Set(summary.participants.filter((person)=>person.current).map((person)=>person.alias)),
+      new Set(["가람","나래","참여 계정"]));
     assert.equal((await t.call("POST","/api/play/logout",{cookie,body:{}})).status,200);
     assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie})).status,401);
   } finally { await t.done(); }

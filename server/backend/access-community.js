@@ -22,8 +22,10 @@ function createAccessCommunity(db, mobile) {
     const rows = db.all(
       `SELECT e.id,e.fields,d.created_at AS decided_at,p.details
        FROM play_decisions d JOIN events e ON e.id=d.event_id
+       JOIN ut_sessions s ON s.id=d.session_id
+       LEFT JOIN ut_groups g ON g.id=s.group_id
        LEFT JOIN play_visit_prep p ON p.session_id=d.session_id
-       WHERE d.created_by=? AND d.decision='visit'
+       WHERE d.created_by=? AND d.decision='visit' AND g.deleted_at IS NULL
        AND d.id=(SELECT max(later.id) FROM play_decisions later WHERE later.session_id=d.session_id)
        ORDER BY decided_at DESC, d.id DESC`,
       [workerId],
