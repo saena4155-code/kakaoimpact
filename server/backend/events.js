@@ -11,7 +11,7 @@ const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailab
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
-const STATUSES = new Set(["ongoing", "upcoming", "ended"]);
+const STATUSES = new Set(["active", "ongoing", "upcoming", "ended"]);
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 
 function exhibitionSchedule(start, end, today) {
@@ -47,9 +47,13 @@ function createEvents(db, accessibility) {
     const region = q.get("region") || "";
     const visit = q.get("date") || "";
     const sort = q.get("sort") || "";
-    const status = q.get("status") || "";
-    if (status && !STATUSES.has(status)) throw httpError(400, "전시 상태를 확인하세요.");
     const ids = q.has("ids") ? new Set(q.get("ids").split(",")) : null;
+    const status = q.get("status") || (ids ? "" : "active");
+    if (status && !STATUSES.has(status)) throw httpError(400, "전시 상태를 확인하세요.");
+    const visitStart = q.get("visitStart") || "", visitEnd = q.get("visitEnd") || "";
+    if ((visitStart && !validDate(visitStart)) || (visitEnd && !validDate(visitEnd)) ||
+        (visitStart && visitEnd && visitStart > visitEnd))
+      throw httpError(400, "시작 날짜와 마지막 날짜를 확인해 주세요.");
     const page = Math.max(1, parseInt(q.get("page") || "1") || 1);
     if (keyword.length > 100 || (visit && !validDate(visit))) throw httpError(400, "검색어 또는 날짜를 확인하세요.");
     const today = todayKST();
@@ -68,9 +72,11 @@ function createEvents(db, accessibility) {
         continue;
       if (region && regionKey(region) !== eventRegion) continue;
       if (date && !(v("start") && v("end") && v("start") <= date && date <= v("end"))) continue;
-      if (status) {
+      if (status || date || visitStart || visitEnd) {
         e.schedule = exhibitionSchedule(v("start"), v("end"), today);
-        if (e.schedule?.status !== status) continue;
+        if (!e.schedule || (status === "active" && e.schedule.status === "ended") ||
+            (status && status !== "active" && e.schedule.status !== status) ||
+            (visitStart && v("end") < visitStart) || (visitEnd && v("start") > visitEnd)) continue;
       }
       if (tags.has(e.id)) e.features = tags.get(e.id);
       items.push(e);

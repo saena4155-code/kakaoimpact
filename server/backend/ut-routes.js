@@ -13,7 +13,10 @@ const { createAccessCommunity } = require("./access-community");
 const { catalogGroups, canReadGroupActivity } = require("./catalog-access");
 const { participantEasyText } = require("./easy-description");
 const { exhibitionSchedule } = require("./events");
-const isOngoing = ({ fields }) => exhibitionSchedule(fields.start?.value, fields.end?.value, todayKST())?.status === "ongoing";
+const isDiscoverable = ({ fields }) => {
+  const schedule = exhibitionSchedule(fields.start?.value, fields.end?.value, todayKST());
+  return schedule && schedule.status !== "ended";
+};
 
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
@@ -432,11 +435,13 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       });
       if (catalog[1]) {
         const event = events.easySource(decodeURIComponent(catalog[1]));
-        if (!isOngoing(event)) throw httpError(404, "지금 진행 중인 전시만 볼 수 있어요.");
+        if (!isDiscoverable(event)) throw httpError(404, "현재 또는 예정인 전시만 찾아볼 수 있어요.");
         return [200, participantEvent(event)];
       }
       const query = new URLSearchParams(url.searchParams);
-      query.set("status", "ongoing");
+      const status = query.get("status") || "ongoing";
+      if (!["ongoing", "upcoming"].includes(status)) throw httpError(400, "현재 또는 예정인 전시를 선택해 주세요.");
+      query.set("status", status);
       query.set("includeAccessibility", "0");
       const page = events.list(query);
       return [200, { ...page, items: page.items.map((event) => ({ ...participantEvent(event), schedule: event.schedule })) }];
@@ -450,7 +455,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         if (!catalogGroups(db, user.id).some((group) => group.id === groupId))
           throw httpError(403, "이 그룹의 전시 찾아보기가 꺼져 있어요.");
         if (typeof eventId !== "string" || !events.exists(eventId)) throw httpError(404, "전시를 찾을 수 없어요.");
-        if (!isOngoing(events.easySource(eventId))) throw httpError(404, "지금 진행 중인 전시만 제안할 수 있어요.");
+        if (!isDiscoverable(events.easySource(eventId))) throw httpError(404, "현재 또는 예정인 전시만 제안할 수 있어요.");
         const result = db.run(`INSERT INTO ut_exhibition_proposals(group_id,participant_id,event_id,created_at)
           VALUES(?,?,?,?) ON CONFLICT(group_id,participant_id,event_id) DO NOTHING`, [groupId, user.id, eventId, nowIso()]);
         return [result.changes ? 201 : 200, { proposed: true }];

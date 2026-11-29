@@ -19,7 +19,9 @@ const S = {
   pageNum: 1,
   q: "",
   region: "",
-  exhibitionStatus: "ongoing",
+  exhibitionStatus: "active",
+  visitStart: "",
+  visitEnd: "",
   selected: [],
   proposals: [],
   proposalUnread: 0,
@@ -417,17 +419,33 @@ function groupsView() {
   return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<section class="panel"><form id="group-form"><label class="field">그룹명<input name="name" required maxlength="30" placeholder="예: 햇살반, 토요 미술 모임" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "참여 코드 만들기"}</button></form></section>${S.newGroup ? groupInvitePanel(S.newGroup) : ""}<h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchView() {
-  const statuses = [["ongoing", "진행 중"], ["upcoming", "예정"], ["ended", "종료"]];
-  const filters = S.user?.role === "participant" ? "" : `<div class="gw-status-filters" role="group" aria-label="전시 상태">${statuses.map(([key, label]) =>
-    `<button type="button" data-action="exhibition-status" data-value="${key}" aria-pressed="${S.exhibitionStatus === key}">${label}</button>`
-  ).join("")}</div>`;
-  const participantBack = S.user?.role === "participant" ? `<a class="back" href="/play">← 참여자 홈</a>` : "";
+  const participating = S.user?.role === "participant";
+  const statuses = participating ? [["ongoing", "지금 하고 있어요"], ["upcoming", "나중에 열릴 거예요"]] :
+    [["active", "전체 전시"], ["ongoing", "현재 전시"], ["upcoming", "예정 전시"]];
+  const participantBack = participating ? `<a class="back" href="/play">← 참여자 홈</a>` : "";
   const eligible = participantBack ? S.groups.filter((group) => group.canBrowseExhibitions) : [];
   const groupChoice = eligible.length > 1 ? `<label class="field">제안을 보낼 그룹<select id="catalog-group">
     ${eligible.map((group) => `<option value="${h(group.id)}" ${group.id === S.catalogGroupId ? "selected" : ""}>${h(group.name)}</option>`).join("")}
     </select></label>` : "";
   const roundBack = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? btn("← 다시 고르기로 돌아가기", "gwp-round-return", "outline") : "";
-  return `${participantBack}${roundBack}${title(participantBack ? "전시 찾아보기 🔎" : "전시 찾기 🔎", "원하는 전시를 찾아보세요.")}${groupChoice}<form id="search-form"><div class="search"><input name="q" value="${h(S.q)}" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div><label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((x) => `<option value="${x}" ${S.region === x ? "selected" : ""}>${x}</option>`).join("")}</select></label></form>${filters}<div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
+  return `${participantBack}${roundBack}${title(participantBack ? "전시 찾아보기 🔎" : "전시 찾기 🔎")}${groupChoice}
+    <form id="search-form">
+      <div class="search"><input type="search" name="q" value="${h(S.q)}" aria-label="전시명, 장소, 키워드" placeholder="전시명, 장소, 키워드" autocomplete="off"><button class="btn">검색</button></div>
+      <div class="gw-search-fields">
+        <label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
+        <label class="field">전시 상태<select name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      </div>
+      ${participating ? "" : `<fieldset class="gw-visit-filter">
+        <legend>관람 희망 기간</legend>
+        <div class="gw-search-fields">
+          <label class="field">시작 날짜<input type="date" name="visitStart" value="${h(S.visitStart)}"></label>
+          <label class="field">마지막 날짜<input type="date" name="visitEnd" value="${h(S.visitEnd)}"></label>
+        </div>
+        <button type="button" class="back" data-action="search-reset-dates">날짜 초기화</button>
+        <p class="error" data-search-error role="alert" hidden></p>
+      </fieldset>`}
+      <div class="gw-filter-actions"><button type="button" class="btn outline" data-action="search-reset">초기화</button><button type="submit" class="btn">필터 적용</button></div>
+    </form><div id="gw-search-results" aria-live="polite">${searchResults()}</div>`;
 }
 
 function searchResults() {
@@ -1137,13 +1155,19 @@ async function run(action, el) {
         }
         break;
       }
-      case "exhibition-status":
-        clearTimeout(searchTimer);
-        S.exhibitionStatus = v;
-        S.pageNum = 1;
-        await search();
-        app.querySelector('[data-action="exhibition-status"][aria-pressed="true"]')?.focus();
+      case "search-reset":
+      case "search-reset-dates": {
+        const form = el.form;
+        if (form.elements.visitStart) form.elements.visitStart.value = "";
+        if (form.elements.visitEnd) form.elements.visitEnd.value = "";
+        if (action === "search-reset") {
+          form.elements.q.value = "";
+          form.elements.region.value = "";
+          form.elements.status.value = S.user?.role === "participant" ? "ongoing" : "active";
+        }
+        await applySearchFilters(form);
         break;
+      }
       case "prev-page":
         if (S.pageNum > 1) {
           S.pageNum--;
@@ -1475,6 +1499,9 @@ function queueSearch() {
   searchRequest++;
   searchTimer = setTimeout(() => {
     if (S.page !== "search") return;
+    const keyword = document.querySelector('#search-form input[name="q"]');
+    if (!keyword) return;
+    S.q = keyword.value;
     S.pageNum = 1;
     search();
   }, 350);
@@ -1482,30 +1509,46 @@ function queueSearch() {
 function catalogPath() {
   return S.user?.role === "participant" ? "/api/ut/catalog/events" : "/api/events";
 }
+function searchStatus() {
+  return S.user?.role === "participant" && S.exhibitionStatus === "active" ? "ongoing" : S.exhibitionStatus;
+}
+function applySearchFilters(form) {
+  clearTimeout(searchTimer);
+  searchRequest++;
+  const { q, region, status, visitStart = "", visitEnd = "" } = Object.fromEntries(new FormData(form));
+  const error = form.querySelector("[data-search-error]");
+  const reversed = visitStart && visitEnd && visitStart > visitEnd;
+  if (error) {
+    error.hidden = !reversed;
+    error.textContent = reversed ? "마지막 날짜는 시작 날짜와 같거나 이후여야 해요." : "";
+    form.elements.visitEnd.setAttribute("aria-invalid", String(Boolean(reversed)));
+  }
+  if (reversed) return;
+  Object.assign(S, { q, region, exhibitionStatus: status, visitStart, visitEnd, pageNum: 1 });
+  return search();
+}
 async function search() {
   const request = ++searchRequest;
-  const status = S.user?.role === "participant" ? "ongoing" : S.exhibitionStatus;
   S.page = "search";
   try {
-    const query = new URLSearchParams({ q: S.q, region: S.region, status, page: String(S.pageNum), includeAccessibility: "0" });
+    const query = new URLSearchParams({ q: S.q, region: S.region, status: searchStatus(), page: String(S.pageNum), includeAccessibility: "0" });
     if (S.user?.role === "participant") query.set("groupId", S.catalogGroupId);
+    else {
+      if (S.visitStart) query.set("visitStart", S.visitStart);
+      if (S.visitEnd) query.set("visitEnd", S.visitEnd);
+    }
     const d = await api(catalogPath() + "?" + query);
     if (request !== searchRequest || S.page !== "search") return;
-    if ((d.items || []).some((event) => event.schedule?.status !== status)) {
-      S.events = [];
-      S.total = 0;
-      throw Error("서버가 전시 상태 필터를 적용하지 않았어요. 서버를 재시작한 뒤 다시 확인해 주세요.");
-    }
     S.events = d.items || [];
     S.total = d.total || 0;
     const results = document.getElementById("gw-search-results");
-    if (results && document.activeElement?.matches('#search-form input[name="q"]')) {
+    if (results) {
       results.innerHTML = searchResults();
     } else render();
   } catch (e) {
     if (request !== searchRequest || S.page !== "search") return;
     const results = document.getElementById("gw-search-results");
-    if (results && document.activeElement?.matches('#search-form input[name="q"]')) {
+    if (results) {
       results.innerHTML = `<p class="error" role="alert">${h(e.message)}</p>`;
     } else alertError(e);
   }
@@ -1513,7 +1556,6 @@ async function search() {
 app.addEventListener("input", (e) => {
   if (e.target.id === "worker-intro") { S.workerText = e.target.value; S.easyText = ""; }
   if (e.target.matches('#search-form input[name="q"]')) {
-    S.q = e.target.value;
     if (!e.isComposing) queueSearch();
   }
 });
@@ -1524,16 +1566,7 @@ app.addEventListener("compositionstart", (e) => {
 });
 app.addEventListener("compositionend", (e) => {
   if (!e.target.matches('#search-form input[name="q"]')) return;
-  S.q = e.target.value;
   queueSearch();
-});
-app.addEventListener("change", (e) => {
-  if (e.target.matches('#search-form select[name="region"]')) {
-    S.region = e.target.value;
-    clearTimeout(searchTimer);
-    S.pageNum = 1;
-    search();
-  }
 });
 app.addEventListener(
   "error",
@@ -1671,11 +1704,7 @@ app.addEventListener("submit", async (e) => {
         render();
       }
     } else if (f.id === "search-form") {
-      S.q = d.q || "";
-      S.region = d.region || "";
-      clearTimeout(searchTimer);
-      S.pageNum = 1;
-      await search();
+      await applySearchFilters(f);
     } else if (f.id.startsWith("gwp-") && typeof GWPlay !== "undefined") {
       await GWPlay.submit(f);
     } else if (f.id === "join-form") {

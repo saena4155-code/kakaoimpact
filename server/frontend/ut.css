@@ -481,16 +481,6 @@ button {
   .gw-worker .gw-group-grid .gw-group-card {
     margin: 0;
   }
-  .gw-worker #search-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
-    gap: 16px;
-    align-items: end;
-  }
-  .gw-worker #search-form .search,
-  .gw-worker #search-form .field {
-    margin-block: 0;
-  }
 }
 .code {
   font-size: 38px;
@@ -1931,10 +1921,68 @@ a {
 .result-event > button {
   margin-top: 10px;
 }
-.gw-status-filters {
+#search-form {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 12px;
+  margin-block: 16px;
+}
+#search-form .search,
+#search-form .field,
+#search-form .btn {
+  margin-block: 0;
+}
+.gw-search-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#search-form input,
+#search-form select {
+  min-inline-size: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 18px;
+}
+.gw-visit-filter {
+  min-inline-size: 0;
+  margin: 0;
+  border: 1px solid #dce4d5;
+  border-radius: 16px;
+  background: #fff;
+  padding: 10px 14px;
+}
+.gw-visit-filter legend {
+  font-weight: 750;
+  padding-inline: 5px;
+}
+.gw-visit-filter .back {
+  display: block;
+  margin: 6px 0 0 auto;
+  min-height: 44px;
+}
+.gw-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gw-filter-actions .btn {
+  width: auto;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+@media (max-width: 355px) {
+  .gw-visit-filter .gw-search-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.gw-large-text .gw-visit-filter .gw-search-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+}
+#search-form [data-search-error] {
+  margin: 0;
+}
+#search-form + #gw-search-results {
   margin-block: 14px;
 }
 .gw-catalog-setting {
@@ -2097,19 +2145,6 @@ a {
   .gw-catalog-track::after {
     transition: none;
   }
-}
-.gw-status-filters button {
-  min-height: 42px;
-  color: #365940;
-  background: #fff;
-  border: 1px solid #dce4d5;
-  border-radius: 24px;
-}
-.gw-status-filters button[aria-pressed="true"] {
-  color: #fff;
-  background: var(--button-green);
-  border-color: #547652;
-  font-weight: 700;
 }
 .gw-event-heading {
   display: grid;

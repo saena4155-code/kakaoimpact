@@ -536,6 +536,9 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
     assert.equal((await answer(a)).status, 200);
     await t.call("POST", `/api/ut/sessions/${s1.id}/close`, { token });
     assert.equal((await t.call("GET", "/api/ut/groups", { token })).json.items[0].memberCount, 2);
+    t.db.run("UPDATE events SET fields=json_set(fields,'$.end.value','2020-01-01') WHERE id='ev-a'");
+    assert.ok(!(await t.call("GET", "/api/events?includeAccessibility=0", { token })).json.items.some(({ id }) => id === "ev-a"));
+    assert.equal((await t.call("GET", "/api/ut/results/" + s1.id, { token })).json.votes.length, 2);
 
     // 2) 참여자 그룹 해제: 기록은 남고, 그 그룹의 새 투표는 안 보이고 고를 수도 없다
     const s2 = (await open(t.ids.slice(2, 4))).json;
@@ -705,7 +708,12 @@ test("그룹과 개인 전시 권한, 제안 중복, 알림, 후보 처리와 �
     const later = JSON.parse(t.db.get("SELECT fields FROM events WHERE id='ev-d'").fields);
     later.start.value = "2099-01-01";
     t.db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-later','later',?,?)", [JSON.stringify(later), new Date().toISOString()]);
-    assert.equal((await get(catalog+"?status=upcoming")).json.items.some(({id})=>id==="ev-later"),false);
+    assert.deepEqual((await get(catalog+"?status=upcoming")).json.items.map(({id})=>id),["ev-later"]);
+    assert.equal((await get(catalog+"/ev-later")).status,200);
+    later.start.value = "1999-01-01";
+    later.end.value = "1999-12-31";
+    t.db.run("UPDATE events SET fields=? WHERE id='ev-later'", [JSON.stringify(later)]);
+    assert.equal((await get(catalog+"?status=ended")).status,400);
     assert.equal((await get(catalog+"/ev-later")).status,404);
     assert.equal((await propose(participant,"ev-later")).status,404);
     assert.equal((await t.call("POST","/api/worker/explanations/ev-d",{token:worker.token,body:{text:"쉽게 읽는 작품 이야기입니다."}})).status,200);
@@ -752,6 +760,9 @@ test("그룹과 개인 전시 권한, 제안 중복, 알림, 후보 처리와 �
       {token:other.token,body:{eventId:"ev-a"}})).status,201);
     assert.deepEqual((await get("/api/ut/proposals",worker)).json.items.map((item)=>item.event.id),["ev-d"]);
     assert.deepEqual((await get("/api/ut/proposals",outsider)).json.items.map((item)=>item.event.id),["ev-a"]);
+    t.db.run("UPDATE events SET fields=json_set(fields,'$.end.value','2020-01-01') WHERE id='ev-d'");
+    assert.ok(!(await get("/api/events",worker)).json.items.some(({id})=>id==="ev-d"));
+    assert.equal((await get("/api/ut/proposals",worker)).json.items[0].proposals.length,2);
     assert.equal((await get("/api/organizations/overview")).status,404);
   } finally { await t.done(); }
 });
