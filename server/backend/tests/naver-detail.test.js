@@ -10,6 +10,47 @@ const { cleanExhibitionDescription } = require("../exhibition-description");
 const { extractExhibitionPhone } = require("../exhibition-phone");
 const { portalCards, portalDetail, recordExternal, existingExternalId } = require("../seoul-portal");
 
+test("전시 원문에서 댓글·SNS 공유 영역은 빠진다", () => {
+  const cheerio = require("cheerio");
+  const intro = "이번 전시는 근대 서울의 골목 풍경을 사진과 회화로 다시 읽어 봅니다.";
+  const html = `<body><h1>골목의 시간</h1>
+    <div class="sns_share"><a href="#">페이스북</a><a href="#">트위터</a><a href="#">카카오톡</a></div>
+    <div class="view_cont"><p>${intro}</p>
+      <ul class="util"><li><a href="https://facebook.com/x">facebook</a> <a href="https://x.com/x">X</a></li></ul>
+      <p><a href="#">URL 복사</a></p></div>
+    <div id="comment-area"><h3>댓글 (3)</h3><p>너무 좋았어요! 꼭 다시 가고 싶네요.</p></div>
+    <div class="related-list"><p>다른 전시도 둘러보세요.</p></div></body>`;
+  assert.deepEqual(network.contentParagraphs(cheerio.load(html)), ["골목의 시간", intro]);
+
+  assert.equal(cleanExhibitionDescription(intro + "\n페이스북 트위터 카카오톡\n공유하기"), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n댓글 3\n너무 좋았어요!"), intro);
+  assert.equal(cleanExhibitionDescription(intro + "\n댓글쓰기\n로그인 후 댓글을 남길 수 있습니다."), intro);
+  assert.equal(cleanExhibitionDescription("페이스북 공유\n" + intro), intro);
+  const mention = "작가는 페이스북과 트위터에 남긴 댓글을 작품으로 옮겼습니다.";
+  assert.equal(cleanExhibitionDescription(mention), mention);
+});
+
+test("국립중앙박물관 원문은 주요전시품을 작품별 한 줄로 줄이고 전시품 목록은 뺀다", () => {
+  const intro = "능호관 이인상은 조선시대 손꼽히는 문인화가입니다. 이번 전시로 그를 아는 사람들이 더 늘어났으면 합니다.";
+  const body = [
+    intro,
+    "- 주요전시품- 도1. 작가모름, <이인상 초상李麟祥肖像>, 조선 18세기, 종이에 먹과 엷은 색, 동원2719, 1981년 이홍근 기증",
+    "이인상의 상반신을 그린 초상화이다. 본관은 전주全州이다.",
+    "도3. 이인상, <형이자 수재인 공목의 군입대를 맞이해 시를 지어 드리다兄秀才公穆入軍贈詩>, 《원령첩元靈帖》, 조선 18세기 중반, 종이에 먹, 덕수4017, 보물 중국 삼국시대 혜강이 지은 시를 소전체로 썼다. 붓놀림이 빠르다." +
+      " 도4. 이인상, <눈 쌓인 소나무雪松圖>, 조선 18세기 중반, 종이에 먹, 덕수5539 ★이 계절의 명작(2026.11.27.-12.28.) 눈이 내려 어둑한 겨울, 소나무가 가로지른다. 바른 나무와 휘어진 나무가 교차한다. - 전시품 목록록-",
+    "소장품 번호 명칭 수량 덕수5539 이인상 설송도 1",
+  ].join("\n");
+  assert.equal(network.museumExhibitionBody(body), [
+    intro,
+    "",
+    "주요 전시품",
+    "- 이인상 초상(작가 미상): 이인상의 상반신을 그린 초상화이다.",
+    "- 형이자 수재인 공목의 군입대를 맞이해 시를 지어 드리다(이인상): 중국 삼국시대 혜강이 지은 시를 소전체로 썼다.",
+    "- 눈 쌓인 소나무(이인상): 눈이 내려 어둑한 겨울, 소나무가 가로지른다.",
+  ].join("\n"));
+  assert.equal(network.museumExhibitionBody(intro), intro);
+});
+
 test("전시 소개 끝의 위치·교통·관광지 안내는 줄바꿈이 없어도 제거된다", () => {
   const intro = "일제강점기에 남겨진 기록과 작품을 함께 살펴보는 전시입니다.";
   const sections = ["위치 및 교통 안내", "주변관광지", "관광 명소", "카카오맵", "교통편 안내", "지하철", "독립문역 3번 출구", "버스", "7024, 7737"];

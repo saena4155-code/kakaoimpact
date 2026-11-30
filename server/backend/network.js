@@ -140,6 +140,8 @@ function plain(html, { preserveLines = false } = {}) {
   }
   return normalize($.root().text());
 }
+const noiseSelector = "nav,header,footer,aside,form,iframe,button,select,textarea,[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[aria-hidden='true']";
+const noiseName = /(?:^|[\s_-])(?:comments?|cmt|reply|replies|reviews?|share|sharing|sns|social|related|recommend(?:ed|s)?|breadcrumbs?|pagination|paging|gnb|lnb|snb|quick-?menu|banner|ads?|advert\w*|popup|modal|login|tags?)(?=$|[\s_-])/i;
 async function document(url, hosts, { includeDetails = false } = {}) {
   const r = await request(url, { hosts });
   if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
@@ -206,22 +208,66 @@ async function document(url, hosts, { includeDetails = false } = {}) {
     }
     if (/^(?:www\.)?museum\.go\.kr$/iu.test(new URL(r.url).hostname)) {
       const intro = $(".board-view-content .outview-txt-box .view-info-cont").first();
-      result.exhibitionBody = intro.children().toArray().map((node) => normalize($(node).text())).filter(Boolean).join("\n") || normalize(intro.text());
+      intro.find("table").remove();
+      result.exhibitionBody = museumExhibitionBody(
+        intro.children().toArray().map((node) => normalize($(node).text())).filter(Boolean).join("\n") || normalize(intro.text()),
+      );
       result.museumAddress = text.match(/(?:서울시|서울특별시)\s+용산구\s+서빙고로\s+137\b/u)?.[0] || "";
     }
-    const body = $("body").clone();
-    body.find("nav,header,footer,aside,[role='navigation'],[role='banner'],[role='contentinfo']").remove();
-    const blockSelector = "h1,h2,h3,h4,h5,h6,p,div";
-    const blocks = body.find("main,article").find(blockSelector);
-    result.paragraphs = (blocks.length ? blocks : body.find(blockSelector)).toArray()
-      .filter((node) => node.name !== "div" || !$(node).find(blockSelector).length)
-      .map((node) => {
-        const block = $(node).clone();
-        block.find("br").replaceWith("\n");
-        return block.text().trim();
-      }).filter(Boolean);
+    result.paragraphs = contentParagraphs($);
   }
   return result;
+}
+// 국립중앙박물관 본문은 전시 소개 → "주요전시품" 작품 해설 → "전시품 목록" 표 순서다.
+// 소개는 그대로 두고, 작품 해설은 작품마다 이름과 첫 문장으로 줄이고, 목록은 버린다.
+const museumCollectionNo = String.raw`(?:덕수|본관|동원|건희|구입|증|신수|수집)\s*\d+(?:-\d+)?`;
+const museumCaptionTail = new RegExp(
+  String.raw`${museumCollectionNo}(?:\s*,\s*(?:\d{4}년\s+[^,\s]+\s+기증|보물|국보)(?:\s*제?\s*\d+\s*호)?)*(?:\s*★[^(]*\([^)]*\))?\s*`,
+  "u",
+);
+function museumWorkSummary(item) {
+  const caption = item.match(/^도\d{1,2}\.\s*([^,<]*?)\s*,\s*<([^>]+)>/u);
+  if (!caption) return "";
+  const artist = caption[1].replace(/작가\s*(?:모름|미상)/u, "작가 미상");
+  const title = normalize(caption[2].replace(/[㐀-鿿]+/gu, " "));
+  const rest = item.slice(caption[0].length);
+  const tail = museumCaptionTail.exec(rest);
+  const sentence = tail ? rest.slice(tail.index + tail[0].length).match(/^.+?[.!?。](?=\s|$)/u)?.[0] : "";
+  return `- ${title}${artist ? `(${artist})` : ""}${sentence ? `: ${sentence}` : ""}`;
+}
+function museumExhibitionBody(text) {
+  const body = String(text || "").split(/-?[ \t]*전시품[ \t]*목록/u)[0];
+  const [intro, works = ""] = body.split(/-?[ \t]*주요[ \t]*전시품[ \t]*-?/u);
+  const featured = normalize(works).split(/\s(?=도\d{1,2}\.\s)/u).map((item) => museumWorkSummary(item.trim())).filter(Boolean);
+  return [intro.trim(), featured.length ? "주요 전시품\n" + featured.join("\n") : ""].filter(Boolean).join("\n\n");
+}
+// Body text blocks of a page, without menus, comment threads, share bars or related-item lists.
+function contentParagraphs($) {
+  const body = $("body").clone();
+  body.find(noiseSelector).remove();
+  // Comment threads, share bars and related-item lists are marked by class/id, not by tag.
+  const bodyLength = normalize(body.text()).length;
+  body.find("[class],[id]").toArray().reverse().forEach((node) => {
+    const element = $(node);
+    if (!noiseName.test([element.attr("class"), element.attr("id")].filter(Boolean).join(" "))) return;
+    if (element.is("main,article,body") || element.find("main,article,h1").length) return;
+    if (normalize(element.text()).length < bodyLength * 0.5) element.remove();
+  });
+  const blockSelector = "h1,h2,h3,h4,h5,h6,p,div";
+  const blocks = body.find("main,article").find(blockSelector);
+  return (blocks.length ? blocks : body.find(blockSelector)).toArray()
+    .filter((node) => node.name !== "div" || !$(node).find(blockSelector).length)
+    .filter((node) => {
+      // Drop link-dense blocks such as SNS share lists ("페이스북 트위터 카카오톡").
+      const all = normalize($(node).text()).length;
+      const linked = normalize($(node).find("a").text()).length;
+      return !all || linked / all < 0.6;
+    })
+    .map((node) => {
+      const block = $(node).clone();
+      block.find("br").replaceWith("\n");
+      return block.text().trim();
+    }).filter(Boolean);
 }
 module.exports = {
   request,
@@ -229,4 +275,6 @@ module.exports = {
   document,
   plain,
   normalize,
+  contentParagraphs,
+  museumExhibitionBody,
 };

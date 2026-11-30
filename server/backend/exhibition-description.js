@@ -7,7 +7,9 @@ const metadata = new RegExp(String.raw`(?:^|\s)(?:${labels})\s*[:：]\s*`, "iu")
 const contact = /(?:^|\s)(?:(?:문의(?:처)?|전화(?:번호)?|연락처|대표\s*전화|TEL)\s*)?[（(]?(?:0\d{1,2}[-. )]\s*\d{3,4}[-. ]\d{4}|1[568]\d{2}-\d{4}|https?:\/\/\S+)(?=\s|$|[,.)])/iu;
 const metadataLine = /^(?:출처|자료\s*제공|이미지\s*출처)(?=\s|[:：]|$)|^(?:관람\s*안내|전시\s*정보|오시는\s*길|목록|공유하기)\s*$/u;
 const trailingCredit = /(?<=[.!?。])\s+(?:출처|자료\s*제공|이미지\s*출처)\s+/u;
-const siteTail = /^(?:전체\s*댓글\s*(?:\(\s*\d+\s*\)|\d+)?\s*$|별점\s*평가\s*및\s*댓글\s*달기|©\s*(?:Ministry of Culture|문화체육관광부)|All rights reserved\.?\s*$)/iu;
+const siteTail = /^(?:전체\s*댓글\s*(?:\(\s*\d+\s*\)|\d+)?\s*$|(?:댓글|comments?)\s*(?:\(\s*\d+\s*\)|\d+|쓰기|달기|작성(?:하기)?|목록|보기|남기기)?\s*$|댓글을\s*(?:입력|남겨|작성)|로그인\s*후\s*댓글|별점\s*평가\s*및\s*댓글\s*달기|©\s*(?:Ministry of Culture|문화체육관광부)|All rights reserved\.?\s*$)/iu;
+const shareToken = String.raw`(?:페이스북|facebook|트위터|twitter|엑스|카카오\s*톡|카카오\s*스토리|kakao(?:talk|story)?|네이버\s*(?:블로그|밴드)?|밴드|band|인스타그램|instagram|유튜브|youtube|라인|line|핀터레스트|pinterest|(?:링크|URL|주소)\s*복사|공유(?:\s*하기)?|SNS\s*공유|스크랩|인쇄(?:\s*하기)?|프린트|좋아요|싫어요|추천|신고(?:\s*하기)?|닫기)`;
+const shareLine = new RegExp(String.raw`^(?:${shareToken}[\s,|/·ㆍ]*)+$`, "iu");
 const siteCopy = /^(?:(?:프로그램|공간)\s*소개\s*$|해당\s*공연\s*[·ㆍ/]\s*전시\s*프로그램은\s*주최자.*변경될\s*수\s*있습니다[.!]?\s*$|더\s*보기\s*$)/u;
 const visitorNotice = /^(?:[※*•]\s*)?(?:(?:관람료|입장료|주차|예약)(?:는|은|를|을|\s*안내|\s*[:：])|(?:이동이나|이동\s*또는)\s*관람에\s*도움이\s*필요하시면)/u;
 const navigation = /기관\s*소개\s+관람\s*안내\s+단체\s*관람\s+오시는\s*길|검색\s+회원\s*가입\s+로그인\s+(?:KR|EN)/iu;
@@ -72,7 +74,7 @@ function cleanExhibitionDescription(value) {
       break;
     }
     if (siteTail.test(line) || logisticsHeading.test(line) || footer.test(line)) break;
-    if (metadataLine.test(line) || siteCopy.test(line) || visitorNotice.test(line)) continue;
+    if (metadataLine.test(line) || siteCopy.test(line) || visitorNotice.test(line) || shareLine.test(line)) continue;
     const cuts = [line.search(metadata), line.search(contact), line.search(trailingCredit)].filter((index) => index >= 0);
     description.push((cuts.length ? line.slice(0, Math.min(...cuts)) : line).trim());
   }
