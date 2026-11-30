@@ -131,6 +131,36 @@ button:disabled {
 .pl-top-text strong {
   font-size: 1.25rem;
 }
+.pl-top-text {
+  min-width: 0;
+}
+.pl-top-text small,
+.pl-top-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 작은 폰(360px 미만): 닉네임·로그아웃을 아래 줄로 내려 '고루다와 함께 / 나만의 공간'이 꺾이거나 잘리지 않게 한다 */
+@media (max-width: 359px) {
+  .pl-top {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .pl-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 1.15rem;
+  }
+  .pl-top .pl-top-user {
+    flex: 1 0 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pl-top .pl-nick {
+    max-width: none;
+  }
+}
 .pl-icon-btn {
   width: 48px;
   height: 48px;
