@@ -210,11 +210,9 @@ function header() {
     S.user.role === "participant" && S.groups.length
       ? `<div class="gw-group-banner" aria-label="내 그룹">👥 ${S.groups.map((g) => h(g.name)).join(" · ")}</div>`
       : "";
-  // 참여자는 오른쪽 위 닉네임 옆에서 로그아웃한다(아래 바에는 로그아웃이 없다)
-  const logout = S.user.role === "participant" ? '<button class="gw-logout" data-action="logout">로그아웃</button>' : "";
   const proposals = S.user.role === "worker" ? `<button class="gw-alert-button" data-action="open-proposals" aria-label="전시 제안 알림">
     <span aria-hidden="true">🔔</span><span id="gw-proposal-count" ${S.proposalUnread ? "" : "hidden"}>${S.proposalUnread}</span></button>` : "";
-  return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${logout}${proposals}</span></header>${groupLine}`;
+  return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${proposals}</span></header>${groupLine}`;
 }
 async function refreshProposalBadge() {
   if (S.user?.role !== "worker" || document.hidden) return;
@@ -998,7 +996,6 @@ function render() {
   wireIntroObserver.disconnect();
   app.innerHTML =
     (S.user && S.page !== "choose" && !(S.page === "detail" && S.tab === "edit") ? header() : "") +
-    (S.user?.role === "participant" ? window.GWTextSize?.control() || "" : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +

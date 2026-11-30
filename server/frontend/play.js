@@ -22,6 +22,7 @@ const COPY = {
   space: "나만의 공간",
   tabs: { home: "홈", records: "내 기록", messages: "받은 메시지", visits: "갈 곳" },
   joinGroup: "👥 그룹 가입하기",
+  addGroup: "👥 그룹 추가하기",
   logout: "로그아웃",
   logoutConfirm: "로그아웃할까요?",
   leaveShort: "나가기",
@@ -198,8 +199,11 @@ function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
   const shared = sharedDevice;
+  // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
-    P.home?.mode === "account"
+    P.tab !== "home"
+      ? ""
+      : P.home?.mode === "account"
       ? `<button class="pl-logout" data-act="logout">${h(COPY.logout)}</button>`
       : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
   return `<header class="pl-top">
@@ -216,9 +220,9 @@ const waveCharacter = (label) => `<picture class="pl-wave-character">
 </picture>`;
 function homeTab() {
   const d = P.home;
-  // 고를 전시가 없을 때 캐릭터·안내 아래에 그룹 가입 버튼(계정으로 들어온 참여자만)
+  // 그룹 가입 버튼(계정으로 들어온 참여자만). 그룹이 하나라도 생기면 '그룹 추가하기'로 바뀐다
   const joinPrompt =
-    d.mode === "account" && !d.groups?.length ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(COPY.joinGroup)}</a>` : "";
+    d.mode === "account" ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(d.groups?.length ? COPY.addGroup : COPY.joinGroup)}</a>` : "";
   const groupId = new URLSearchParams(location.search).get("group");
   const activities = groupId ? d.todo.filter((item) => item.groupId === groupId) : d.todo;
   if (!activities.length)
@@ -236,7 +240,7 @@ function homeTab() {
           .join("")}</span>
         <span class="pl-todo-text"><strong>전시 고르러 가기</strong><br><small>${h(COPY.todoItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
     )
-    .join("")}</section>`;
+    .join("")}${joinPrompt}</section>`;
 }
 
 function recordsTab() {
@@ -411,7 +415,7 @@ function tabsView() {
   const schedule = visit ? `<section class="pl-section"><h2>방문 일정</h2><strong>${h(visit.event.title)}</strong>${scheduleText(visit)}<button class="pl-secondary" data-act="visit-notice">일정 보기</button></section>` : "";
   const catalog = P.tab === "home" && P.home?.canBrowseExhibitions ? `<a class="pl-secondary" href="/main#exhibitions">🔎 전시 찾아보기</a>` : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav">${headerView()}${window.GWTextSize?.control() || ""}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  return `<div class="pl-page with-nav">${headerView()}${P.tab === "home" ? window.GWTextSize?.control() || "" : ""}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -435,7 +439,6 @@ function roundView() {
   ).join("");
   return `<div class="pl-page with-bar">
     <button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button>
-    ${window.GWTextSize?.control() || ""}
     <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
     <p class="pl-howto">${h(COPY.howTo)}</p>
     ${P.notice ? `<p class="pl-note" role="status">${h(P.notice)}</p>` : ""}
