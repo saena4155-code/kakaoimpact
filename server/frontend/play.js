@@ -56,6 +56,12 @@ const COPY = {
   progress: (done, total) => `${done}/${total}`,
   finishHint: "모든 카드에 스티커를 붙이면 누를 수 있어요.",
   detailRows: { period: "기간", hours: "시간", venue: "장소" },
+  detailModes: { all: "한 페이지에 다 보기", pages: "페이지 나눠서 보기" },
+  detailModeLabel: "설명 보는 방식",
+  sectionPhoto: "전시 그림",
+  sectionStory: "전시 소개글",
+  pagePrev: "‹ 이전",
+  pageNext: "다음 ›",
   noInfo: "정보 없음",
   listen: "🔈 읽어 주기",
   stopListen: "■ 그만 읽기",
@@ -108,6 +114,10 @@ const P = {
   active: null, // 트레이에서 고른 스티커
   detail: null, // 설명 카드가 열린 eventId
   photoIdx: {},
+  detailMode: (() => {
+    try { return localStorage.getItem("goruda-detail-mode") === "pages" ? "pages" : "all"; } catch { return "all"; }
+  })(), // all: 한 페이지에 다 보기 | pages: 페이지 나눠서 보기(이 기기에 기억)
+  detailPage: { id: null, index: 0 }, // 페이지 나눠서 보기에서 지금 보는 쪽
   picked: null, // 완료 화면에서 옮기려고 누른 eventId
   sending: false,
   error: "",
@@ -440,6 +450,12 @@ function roundView() {
   ${P.detail ? detailView() : ""}`;
 }
 
+// 쉬운 설명은 한 줄에 한 문장이다. 줄바꿈이 없으면 문장 끝에서 나눈다.
+function storySentences(text) {
+  const rows = String(text || "").split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+  return (rows.length > 1 ? rows : rows.flatMap((row) => row.split(/(?<=[.!?。])\s+/u))).filter(Boolean);
+}
+
 // 카드를 누르면 열리는 설명 카드(뒤집히는 연출)
 const cardOf = (id) => (P.detailCard?.id === id ? P.detailCard : P.round?.cards.find((x) => x.id === id));
 function detailView() {
@@ -451,11 +467,29 @@ function detailView() {
     .map(([k, label]) => `<div class="pl-info-row"><span>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
     .join("");
   const speaking = P.speaking === c.id;
+  const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
+    ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
+  const section = (title, body) => `<section class="pl-detail-section"><h3 class="pl-section-title">${h(title)}</h3>${body}</section>`;
+  const modes = Object.entries(COPY.detailModes)
+    .map(([key, label]) => `<button class="pl-mode-btn ${P.detailMode === key ? "is-on" : ""}" data-act="detail-mode" data-id="${key}" aria-pressed="${P.detailMode === key}">${h(label)}</button>`)
+    .join("");
+  let content;
+  if (P.detailMode === "pages") {
+    // 1쪽은 전시 그림, 그다음부터 전시 소개글을 한 줄(한 문장)씩 보여 준다.
+    const sentences = storySentences(c.easyExplanation || COPY.noStory);
+    const total = 1 + sentences.length;
+    const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, total - 1) : 0;
+    const body = page === 0
+      ? section(COPY.sectionPhoto, photo)
+      : section(COPY.sectionStory, `<p class="pl-story pl-story-page">${h(sentences[page - 1])}</p>`);
+    content = `${body}<div class="pl-pager"><button class="pl-secondary" data-act="detail-page" data-id="-1" ${page === 0 ? "disabled" : ""}>${h(COPY.pagePrev)}</button><span aria-live="polite">${page + 1} / ${total}</span><button class="pl-secondary" data-act="detail-page" data-id="1" ${page === total - 1 ? "disabled" : ""}>${h(COPY.pageNext)}</button></div>`;
+  } else {
+    content = section(COPY.sectionPhoto, photo) + section(COPY.sectionStory, `<p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>`);
+  }
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><section class="pl-detail" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <h2 id="pl-detail-title">${h(c.title)}</h2>
-    <div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
-    ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}
-    <p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>
+    <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
+    ${content}
     ${pickable ? `<div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
       <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
       <div class="pl-tray">${STICKERS.map(
@@ -515,7 +549,12 @@ function render() {
   app.innerHTML =
     (P.error && P.view !== "round" ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
     (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
+  // 같은 설명 카드 안에서 페이지·보기 방식·사진을 바꿀 때는 뒤집히는 연출을 다시 하지 않는다.
+  const detail = app.querySelector(".pl-detail");
+  if (detail && flippedDetail === P.detail) detail.classList.add("is-still");
+  flippedDetail = detail ? P.detail : null;
 }
+let flippedDetail = null;
 
 // ── 연출 ────────────────────────────────────────────────────────────────────
 const stickerEl = (eventId) => app.querySelector(`[data-card="${CSS.escape(eventId)}"] .pl-sticker`);
@@ -852,6 +891,22 @@ async function act(name, el, event) {
         P.detailCard = null;
         render();
         break;
+      case "detail-mode":
+        if (!COPY.detailModes[id]) break;
+        P.detailMode = id;
+        P.detailPage = { id: P.detail, index: 0 };
+        try { localStorage.setItem("goruda-detail-mode", id); } catch {}
+        render();
+        app.querySelector(`.pl-mode-btn[data-id="${id}"]`)?.focus();
+        break;
+      case "detail-page": {
+        const index = (P.detailPage.id === P.detail ? P.detailPage.index : 0) + Number(id);
+        P.detailPage = { id: P.detail, index: Math.max(0, index) };
+        render();
+        const target = app.querySelector(`.pl-pager [data-id="${id}"]`);
+        (target && !target.disabled ? target : app.querySelector(".pl-pager .pl-secondary:not([disabled])"))?.focus();
+        break;
+      }
       case "photo-prev":
       case "photo-next": {
         const c = cardOf(id);
