@@ -68,7 +68,7 @@ test("기존 전시 전체에서 소개와 문의를 정리하고 출처 정보�
   const intro = "이 전시는 오래된 부엌 가구와 현대 작가의 작품을 소개합니다.";
   const phone = "031-324-9114~5";
   const expanded = "031-324-9114, 031-324-9115";
-  const fields = JSON.stringify({ description: { value: intro + "\n운영 시간: 10:00" }, phone: { value: phone } });
+  const fields = JSON.stringify({ description: { value: intro + "\n위치 및 교통 안내\n카카오맵\n지하철" }, phone: { value: phone } });
   const source = "https://museum.example/exhibition";
   for (const id of ["exhibit-a", "exhibit-b"]) {
     db.run("INSERT INTO events(id,seq,fields) VALUES(?,?,?)", [id, id, fields]);
@@ -78,7 +78,7 @@ test("기존 전시 전체에서 소개와 문의를 정리하고 출처 정보�
   db.run("INSERT INTO gw_source_facts VALUES('exhibit-a','intro_draft',?,?,'2026-11-28')",
     [intro + "\n전시 제목: 찬탁", source]);
   db.run("INSERT INTO institutions(id,api_phone) VALUES('museum',?)", [phone]);
-  db.run("DELETE FROM gw_auto_migrations WHERE name='normalize-exhibition-descriptions-and-phones'");
+  db.run("DELETE FROM gw_auto_migrations WHERE name='normalize-exhibition-descriptions-and-phones-v2'");
   db.close();
   db = openDatabase(file);
   for (const { fields } of db.all("SELECT fields FROM events")) {

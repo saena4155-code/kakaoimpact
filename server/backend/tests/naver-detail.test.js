@@ -10,6 +10,15 @@ const { cleanExhibitionDescription } = require("../exhibition-description");
 const { extractExhibitionPhone } = require("../exhibition-phone");
 const { portalCards, portalDetail, recordExternal, existingExternalId } = require("../seoul-portal");
 
+test("전시 소개 끝의 위치·교통·관광지 안내는 줄바꿈이 없어도 제거된다", () => {
+  const intro = "일제강점기에 남겨진 기록과 작품을 함께 살펴보는 전시입니다.";
+  const sections = ["위치 및 교통 안내", "주변관광지", "관광 명소", "카카오맵", "교통편 안내", "지하철", "독립문역 3번 출구", "버스", "7024, 7737"];
+  for (const separator of ["\n", " "]) {
+    assert.equal(cleanExhibitionDescription([intro, ...sections].join(separator)), intro);
+  }
+  assert.equal(cleanExhibitionDescription("주변 관광지와 지하철을 소재로 만든 그림을 전시합니다."), "주변 관광지와 지하철을 소재로 만든 그림을 전시합니다.");
+});
+
 test("공식 목록, 공공 상세, 네이버 검색을 순서대로 쓰고 URL 중복 요청을 막는다", async (t) => {
   const db = openDatabase(":memory:");
   const runner = createRunner(db);
@@ -234,10 +243,11 @@ test("서울문화포털 홈페이지 바로가기는 같은 전시의 소개를
   db.run("INSERT INTO events(id,seq,fields,created) VALUES('seoul:42','seoul:42',?,'2026-11-01')", [JSON.stringify(fields)]);
   t.mock.method(network, "document", async (url) => ({
     url,
-    text: `${title} 한빛 미술관 전시 기간 2026-11-01 ~ ${url === wrong ? "2026-11-29" : "2026-11-30"}`,
+    text: url === official ? `${title} 2026. 11. 1.(일) ~ 11. 30.(월)` :
+      `${title} 한빛 미술관 전시 기간 2026-11-01 ~ ${url === wrong ? "2026-11-29" : "2026-11-30"}`,
     headings: [title],
     paragraphs: ["전시 소개", url === official ? description : "이 페이지에는 걷기와 기억 사이 전시를 소개하는 별도의 안내 문장이 있습니다."],
-    labeledLinks: url === portal ? [wrong, official].map((url) => ({url,label:"홈페이지 바로가기"})) : [],
+    labeledLinks: url === portal ? [wrong, official].map((url) => ({url,label:"홈페이지 바로가기 홈페이지 바로가기 새창열림"})) : [],
   }));
   assert.equal(await enrich(db, "seoul:42", fields, [], { stage: "seoul_culture_portal" }), "seoul_culture_portal");
   const source = db.get("SELECT original,source_url FROM gw_verified_sources WHERE event_id='seoul:42'");

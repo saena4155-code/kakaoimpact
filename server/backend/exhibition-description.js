@@ -23,6 +23,7 @@ const calendarRows = new RegExp(String.raw`(?:${calendarDate}\s*(?:\d{1,2}:\d{2}
 const logisticsHeading = /^(?:[▪■◆●•※-]\s*)?(?:행사\s*개요|전시\s*개요|안내\s*사항|유의\s*사항|문의\s*처|문의|하단\s*메뉴|관람\s*안내|전시\s*정보|오시는\s*길|목록)(?=\s*[:：]|\s*$)/u;
 const footer = /^(?:kakao|facebook|youtube|instagram|naver\s*blog|당근마켓|개인정보\s*처리\s*방침)\s*$|^(?:사업자\s*등록\s*번호|대표\s*전화\s*번호)\s*[:：]|^COPYRIGHT\b/iu;
 const inlineLogistics = /([.!?。])\s+(?:안내\s*사항\s+문의\s*처|하단\s*메뉴\s|COPYRIGHT\s)/iu;
+const transportTail = /(?:^|\r?\n)[ \t]*(?:[▪■◆●•▶※-][ \t]*)?(?:위치\s*및\s*교통\s*안내|주변\s*관광지|교통편\s*안내|위치\s*안내)(?=[ \t]*(?:[:：]|\r?\n|$))|\s+(?:위치\s*및\s*교통\s*안내|주변\s*관광지|교통편\s*안내|위치\s*안내)(?=\s+(?:주변\s*관광지|위치\s*안내|관광\s*(?:명소|음식|쇼핑)|카카오\s*맵|스마트\s*서울\s*맵|지하철|버스(?:\s*정거장)?)(?:\s|$))/u;
 const homepageNotice = /(^|\n[ \t]*|[.!?。！？][ \t]*)(?:[※*•]\s*)?(?:해당\s*)?(?:행사|공연|전시)\s*(?:상세\s*(?:정보|내용)|자세한\s*(?:정보|내용))\s*(?:는|은)\s*상단\s*(?:의)?\s*['"‘’“”「」]?\s*홈페이지\s*바로\s*가기\s*['"‘’“”「」]?\s*(?:에서|를|을)?\s*(?:참고|확인)(?:해\s*주시기\s*바랍니다|해\s*주세요|\s*부탁\s*드립니다|\s*바랍니다)[.!。！？]*/gu;
 const websiteDirection = /(^|\n[ \t]*|[.!?。！？][ \t]*)(?:[※*•]\s*)?(?:(?:해당\s*)?(?:행사|공연|전시|관람)\s*)?(?:자세한|상세한?|세부)\s*(?:정보|내용|사항)\s*(?:는|은)\s*(?:(?:상단|하단|아래|위)\s*(?:의)?\s*)?(?:(?:전시장|주최\s*기관|공식)\s*)?['"‘’“”「」]?\s*(?:홈페이지(?:\s*바로\s*가기)?|바로\s*가기)\s*['"‘’“”「」]?\s*(?:링크\s*)?(?:에서|를\s*통해|을\s*통해|를|을)?\s*(?:확인|참고|참조)\s*(?:해\s*주세요|하시기\s*바랍니다|하실\s*수\s*있습니다|하여\s*주시기\s*바랍니다|해\s*주시기\s*바랍니다|부탁\s*드립니다|바랍니다)[.!。！？]*/gu;
 const programLinksNotice = /(^|\n[ \t]*|[.!?。！？][ \t]+)(?:※\s*)?프로그램\s*설명\s*및\s*오시는\s*길\s*등\s*세부\s*사항[은는]\s*(?:아래|상단)의?\s*홈페이지\s*및\s*인스타그램[을를]\s*참고(?:하여|해)\s*주시기\s*바랍니다[.!。！？]*/gu;
@@ -55,7 +56,7 @@ function cleanExhibitionDescription(value) {
     if (!start) return "";
     text = body.slice(start.index);
   }
-  const tails = [text.search(inlineTail), text.search(visitorSection), text.search(calendarRows)].filter((index) => index >= 0);
+  const tails = [text.search(inlineTail), text.search(visitorSection), text.search(calendarRows), text.search(transportTail)].filter((index) => index >= 0);
   if (tails.length) {
     const end = Math.min(...tails);
     const prefix = text.slice(0, end);

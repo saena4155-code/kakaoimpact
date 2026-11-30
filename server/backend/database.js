@@ -54,7 +54,7 @@ function migrate(db) {
 }
 
 function normalizeStoredExhibitions(db) {
-  const migration = "normalize-exhibition-descriptions-and-phones";
+  const migration = "normalize-exhibition-descriptions-and-phones-v2";
   if (db.get("SELECT 1 FROM gw_auto_migrations WHERE name=?", [migration])) return;
   db.tx(() => {
     if (!db.run("INSERT OR IGNORE INTO gw_auto_migrations(name) VALUES(?)", [migration]).changes) return;

@@ -154,6 +154,33 @@ function pageIntroduction(page, title, isHeading) {
     cleanExhibitionDescription(page.exhibitionSummary) || labeledIntroduction(blocks) || extractIntroduction(blocks, title);
 }
 
+function linkedPeriodMatches(page, fields) {
+  const start = val(fields, "start"), end = val(fields, "end");
+  const period = extractPeriod(page.text) || extractPeriod(page.socialCaption || "");
+  if (period) return period.start === start && period.end === end;
+  if (!validDate(start) || !validDate(end)) return false;
+  const date = (value, short = false) => {
+    const [year, month, day] = value.split("-");
+    const prefix = short ? "" : year + String.raw`\s*[./-]\s*`;
+    return prefix + Number(month).toString().padStart(2, "0").replace(/^0/, "0?") +
+      String.raw`\s*[./-]\s*` + Number(day).toString().padStart(2, "0").replace(/^0/, "0?");
+  };
+  const endDate = start.slice(0, 4) === end.slice(0, 4) ? `(?:${date(end)}|${date(end, true)})` : date(end);
+  return new RegExp(String.raw`${date(start)}\s*\.?(?:\s*\([월화수목금토일]\))?\s*[~～–—-]\s*${endDate}(?!\d)`, "u").test(page.text);
+}
+
+function linkedIntroduction(page, isHeading) {
+  const lines = (page.paragraphs || []).map(norm);
+  const heading = lines.findIndex(isHeading);
+  if (heading < 0) return "";
+  const prose = [];
+  for (const line of lines.slice(heading + 1)) {
+    if (/^(?:목록|이전으로|다음으로|첨부파일|COPYRIGHT)(?:\s|$)/iu.test(line) || logisticsHeading.test(line)) break;
+    if (/[.!?。]$/u.test(line) && /[가-힣]/u.test(line)) prose.push(line);
+  }
+  return cleanExhibitionDescription(prose.join("\n"));
+}
+
 function extractFacts(text, f, page) {
   const facts = {};
   const period = extractPeriod(text);
@@ -225,8 +252,9 @@ function venueSources(db, id, fields) {
 }
 
 function collectionFingerprint(db, id, fields) {
-  return JSON.stringify(["official-priority-v2", naver.fingerprint(fields), venueSources(db, id, fields),
-    val(fields, "eventUrl") || val(fields, "url")]);
+  return JSON.stringify(["official-priority-v3", naver.fingerprint(fields), venueSources(db, id, fields),
+    val(fields, "eventUrl") || val(fields, "url"),
+    db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='seoul_culture_portal'", [id])?.source_url || ""]);
 }
 
 async function enrich(db, id, f, candidates, {
@@ -257,7 +285,7 @@ async function enrich(db, id, f, candidates, {
     try { return [new URL(network.urlcheck(url)).hostname.replace(/^www\./i, "")]; } catch { return []; }
   }));
   const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
-  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》])$/u)?.slice(1).find(Boolean);
+  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》]|\[([^\]]+)\])$/u)?.slice(1).find(Boolean);
   const names = [...new Set([title, name, shortTitle].map(compact).filter((value) => value.length >= 4))];
   const namesExhibition = (text) => names.some((candidate) => candidate && compact(text).includes(candidate));
   const isHeading = (text) => [text, ...String(text).split(/\s+[|｜–—-]\s+/u)].some((part) =>
@@ -293,7 +321,8 @@ async function enrich(db, id, f, candidates, {
       const period = extractPeriod(page.text);
       if (period?.start !== val(f, "start") || period?.end !== val(f, "end")) continue;
       for (const link of page.labeledLinks || []) {
-        if (/^(?:(?:공식\s*)?홈페이지\s*(?:바로\s*가기|이동)?\s*)+$/u.test(norm(link.label)) &&
+        const label = norm(link.label).replace(/\s*\(?새\s*창\s*(?:열림|에서\s*열기)\)?$/u, "");
+        if (/^(?:(?:공식\s*)?홈페이지\s*(?:바로\s*가기|이동)?\s*)+$/u.test(label) &&
             new URL(link.url).hostname !== "culture.seoul.go.kr") {
           homepages.set(link.url, { url: link.url, portalHomepage: true });
         }
@@ -324,6 +353,10 @@ async function enrich(db, id, f, candidates, {
   const details = await Promise.all([...detailLinks.values()].slice(0, 3).map(read));
   const matched = [...pages, ...details.filter(Boolean)].filter((page) => {
     if (stage === "naver_search" && !page.official) return false;
+    if (page.candidate.portalHomepage) {
+      const exactTitle = [...(page.headings || []), ...(page.exhibitionNames || []), ...(page.paragraphs || [])].some(isHeading);
+      return (exactTitle || (page.socialCaption && namesExhibition(page.socialCaption))) && linkedPeriodMatches(page, f);
+    }
     if (page.candidate.listing || ![...(page.headings || []), ...(page.exhibitionNames || [])].some(isHeading)) return false;
     if (stage) {
       const period = extractPeriod(page.text);
@@ -338,7 +371,8 @@ async function enrich(db, id, f, candidates, {
     Number(b.official) - Number(a.official));
   let introduction = null;
   for (const page of orderedPages) {
-    const original = pageIntroduction(page, title, isHeading);
+    const original = pageIntroduction(page, title, isHeading) ||
+      (page.candidate.portalHomepage ? linkedIntroduction(page, isHeading) : "");
     if (original.length >= 30) {
       introduction = { original, url: page.url, official: page.official };
       break;

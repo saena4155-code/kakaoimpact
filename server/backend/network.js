@@ -194,6 +194,16 @@ async function document(url, hosts, { includeDetails = false } = {}) {
     const contact = labeled(String.raw`${contactLabels}|담당\s*부서`);
     result.exhibitionPhone = extractExhibitionPhone(contact);
     result.exhibitionPrice = labeled(admissionLabels) || "";
+    if (/^(?:www\.)?instagram\.com$/iu.test(new URL(r.url).hostname) && /^\/p\//u.test(new URL(r.url).pathname)) {
+      const caption = $("meta[property='og:title']").attr("content")?.match(/ on Instagram: "([\s\S]*)"$/u)?.[1];
+      if (caption) {
+        result.socialCaption = caption;
+        result.exhibitionBody = caption.split(/\n\s*\n/u)
+          .filter((paragraph) => /전시|작품|작가/u.test(paragraph) && /[가-힣]{2,}/u.test(paragraph) &&
+            !/참여\s*작가\s*[:：]|전시\s*(?:장소|기간)\s*[:：]|소식을\s*전해/u.test(paragraph))
+          .join("\n");
+      }
+    }
     if (/^(?:www\.)?museum\.go\.kr$/iu.test(new URL(r.url).hostname)) {
       const intro = $(".board-view-content .outview-txt-box .view-info-cont").first();
       result.exhibitionBody = intro.children().toArray().map((node) => normalize($(node).text())).filter(Boolean).join("\n") || normalize(intro.text());
