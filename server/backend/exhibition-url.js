@@ -1,7 +1,8 @@
 "use strict";
 const unavailableLinks = require("./unavailable-exhibition-links.json");
 const confirmedPublisherDetails = {
-  "409792": "https://cosocoso.kr/exhibition/?bmode=view&idx=175985066",
+  // Exact href of the MCST related-website button for this exhibition.
+  "409792": "https://www.sfac.or.kr/participation/artsnet/qenre.do?pageIndex=10&mode=VIEW&priceGubun=&eduMstSeq=38107&searchKey=&searchVal=&seoulCmpgnYn=&eduGubunSel=B&searchGubun=&returnUrl=%2Fparticipation%2Fartsnet%2Fqenre.do",
 };
 
 function confirmedPublisherDetail(eventId, eventUrl) {

@@ -96,28 +96,11 @@ function eventLinks(e) {
   const venue = val(e, "venue"),
     address = val(e, "address");
   const query = address || venue;
-  const eventUrl = safeHttpUrl(e.officialEventUrl);
-  const official = e.institution?.status === "approved" ? safeHttpUrl(e.publicInstitutionUrl) : "";
-  const placeUrl = safeHttpUrl(e.publicPlaceUrl);
-  const exhibitionQuery = [val(e, "title"), venue].filter(Boolean).join(" ");
-  const searchUrl = exhibitionQuery ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(exhibitionQuery) : "";
   const publisherUrl = safeHttpUrl(e.publisherEventUrl);
-  const guideUrl = publisherUrl || searchUrl;
-  const portalGuide = eventUrl && new URL(eventUrl).hostname === "culture.seoul.go.kr";
-  const ministryGuide = eventUrl && /^(?:www\.)?mcst\.go\.kr$/u.test(new URL(eventUrl).hostname);
-  const portalHomepage = portalGuide || ministryGuide ? safeHttpUrl(e.portalHomepageUrl) : "";
-  const homepageUrl = official || safeHttpUrl(e.publicCatalogHomepageUrl) || (!eventUrl ? placeUrl : "");
-  const homepage = homepageUrl !== eventUrl && homepageUrl !== portalHomepage ? homepageUrl : "";
   const links = [];
-  if (homepage)
-    links.push(`<a class="event-link" href="${h(homepage)}" target="_blank" rel="noopener noreferrer">🔗 공식 홈페이지 보기 ↗</a>`);
-  if (portalHomepage && portalHomepage !== eventUrl)
-    links.push(`<a class="event-link" href="${h(portalHomepage)}" target="_blank" rel="noopener noreferrer">🔗 주최기관 홈페이지 바로가기 ↗</a>`);
-  if (eventUrl && !publisherUrl)
-    links.push(`<a class="event-link" href="${h(eventUrl)}" target="_blank" rel="noopener noreferrer">🔗 공공포털 전시 정보 ↗</a>`);
-  if (guideUrl)
+  if (publisherUrl)
     links.push(
-      `<a class="event-link" href="${h(guideUrl)}" target="_blank" rel="noopener noreferrer">🔗 ${publisherUrl ? "전시 안내 보기" : "전시 검색하기"} ↗</a>`,
+      `<a class="event-link" href="${h(publisherUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 보기 ↗</a>`,
     );
   if (query)
     links.push(
