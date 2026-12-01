@@ -294,6 +294,12 @@ test("서울문화포털 홈페이지 바로가기는 같은 전시의 소개를
   const source = db.get("SELECT original,source_url FROM gw_verified_sources WHERE event_id='seoul:42'");
   assert.equal(source.original, description);
   assert.equal(source.source_url, official);
+  assert.equal(db.get("SELECT source_url FROM gw_source_facts WHERE event_id='seoul:42' AND field='linked_exhibition_detail'").source_url, official);
+  const accessibility = { forFields: () => ({}) };
+  assert.equal(createEvents(db, accessibility).detail("seoul:42").officialEventUrl, official);
+  db.run("DELETE FROM gw_verified_sources WHERE event_id='seoul:42'");
+  db.run("DELETE FROM gw_source_facts WHERE event_id='seoul:42' AND field='linked_exhibition_detail'");
+  assert.equal(createEvents(db, accessibility).detail("seoul:42").officialEventUrl, portal);
 });
 
 test("기존 전시 다시 확인에서 관리자 편집과 승인 기록을 제외하고 검색 캐시를 재사용한다", async (t) => {

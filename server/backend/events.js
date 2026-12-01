@@ -7,7 +7,8 @@ const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
-const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls } = require("./exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls,
+  confirmedPublisherDetail, isPublicExhibitionPortal } = require("./exhibition-url");
 
 const APP_VERSION = require("../package.json").version;
 const PAGE_SIZE = 24;
@@ -120,17 +121,26 @@ function createEvents(db, accessibility) {
       ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: normalizeExhibitionPhone(inst.api_phone) }
       : null;
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
-    const institutionalDetail = db.get(`SELECT source_url FROM gw_source_facts WHERE event_id=?
-      AND field IN ('official_detail','official_website') ORDER BY field='official_detail' DESC LIMIT 1`, [id])?.source_url;
+    const detailSources = db.all(`SELECT field,source_url,value FROM gw_source_facts WHERE event_id=?
+      AND field IN ('linked_exhibition_detail','official_detail','browser_verified_detail','seoul_culture_portal')`, [id]);
+    const sourceDetail = (field) => detailSources.find(row => row.field === field);
     const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
-    const detailUrl = publicExhibitionDetailUrl(manualUrl) || publicExhibitionDetailUrl(institutionalDetail) ||
-      publicExhibitionDetailUrl(approvedUrl) || publicExhibitionDetailUrl(out.fields.eventUrl?.value);
-    // The audited URL is suppressed only while it is still the selected link for this exhibition.
     const unavailable = unavailableExhibitionUrls(id);
-    out.officialEventUrl = unavailable.includes(detailUrl) ? "" : detailUrl;
+    const nondetail = [inst?.catalog_url, inst?.catalog_list_url, inst?.official_url, out.fields.placeUrl?.value].map(publicExhibitionUrl);
+    const detailUrls = [
+      manualUrl, confirmedPublisherDetail(id, out.fields.eventUrl?.value), sourceDetail("browser_verified_detail")?.value,
+      sourceDetail("linked_exhibition_detail")?.source_url, sourceDetail("official_detail")?.source_url,
+      approvedUrl, sourceDetail("seoul_culture_portal")?.source_url, out.fields.eventUrl?.value,
+    ].map(publicExhibitionDetailUrl).filter(url => url && !unavailable.includes(url) && !nondetail.includes(url));
+    out.publisherEventUrl = detailUrls.find(url => !isPublicExhibitionPortal(url)) || "";
+    out.officialEventUrl = out.publisherEventUrl || detailUrls[0] || "";
+    const portalHomepage = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='portal_homepage'", [id])?.value;
+    out.portalHomepageUrl = publicExhibitionUrl(portalHomepage);
     if (out.institution) {
       const url = publicExhibitionUrl(out.institution.official_url);
       out.publicInstitutionUrl = unavailable.includes(url) ? "" : url;
+      const catalogUrl = publicExhibitionUrl(inst.catalog_url);
+      out.publicCatalogHomepageUrl = unavailable.includes(catalogUrl) ? "" : catalogUrl;
     }
     if (out.fields.placeUrl) {
       const url = publicExhibitionUrl(out.fields.placeUrl.value);

@@ -7,7 +7,7 @@ const culture = require("../../server/backend/culture-api");
 const { createCore, validDate } = require("../../server/backend/core");
 const { cleanExhibitionDescription, logisticsHeading, admissionLabels, contactLabels } = require("../../server/backend/exhibition-description");
 const { normalizeExhibitionPhone, extractExhibitionPhone } = require("../../server/backend/exhibition-phone");
-const { exhibitionUrl } = require("../../server/backend/exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl } = require("../../server/backend/exhibition-url");
 const { museumWebsites } = require("./museum-websites");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
@@ -275,7 +275,7 @@ async function enrich(db, id, f, candidates, {
   const eventUrl = val(f, "eventUrl") || val(f, "url");
   const seoulDetail = db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='seoul_culture_portal'", [id])?.source_url ||
     (eventUrl.startsWith("https://culture.seoul.go.kr/") ? eventUrl : "");
-  const publicDetail = eventUrl === seoulDetail ? "" : eventUrl;
+  const publicDetail = eventUrl === seoulDetail ? "" : publicExhibitionUrl(eventUrl) || eventUrl;
   const official = registeredOnly ? [...registry] : stage === "seoul_culture_portal" ? [seoulDetail].filter(Boolean) :
     stage === "public_api_detail" ? [publicDetail].filter(Boolean) :
     stage === "naver_search" ? [...registry, approvedUrl, publicDetail].filter(Boolean) : [
@@ -313,9 +313,16 @@ async function enrich(db, id, f, candidates, {
   const inputs = stage === "naver_search" ? candidates.slice(0, naver.candidateLimit) :
     [...official.map((url) => ({ url, registry: registeredOnly, listing: registeredOnly })), ...candidates.slice(0, naver.candidateLimit)];
   const pages = (await Promise.all(inputs.map(read))).filter(Boolean);
-  if (stage === "seoul_culture_portal") {
-    const homepages = new Map();
+  const homepages = new Map();
+  const linkedTitle = title.match(/[《〈]([^》〉]+)[》〉]/u)?.[1];
+  if (stage === "seoul_culture_portal" || stage === "public_api_detail") {
     for (const page of pages) {
+      if (stage === "public_api_detail") {
+        if (!(page.headings || []).some(isHeading) || !linkedPeriodMatches(page, f)) continue;
+        for (const url of page.relatedWebsiteLinks || [])
+          if (publicExhibitionUrl(url) !== page.url) homepages.set(url, { url, portalHomepage: true });
+        continue;
+      }
       if (new URL(page.url).hostname !== "culture.seoul.go.kr" ||
           !(page.headings || []).some(isHeading)) continue;
       const period = extractPeriod(page.text);
@@ -330,6 +337,18 @@ async function enrich(db, id, f, candidates, {
     }
     const external = await Promise.all([...homepages.values()].slice(0, 3).map(read));
     pages.unshift(...external.filter(Boolean));
+    const publisherLinks = new Set();
+    for (const page of external.filter(Boolean)) {
+      const url = new URL(page.url);
+      if (!/^(?:www\.)?sfac\.or\.kr$/u.test(url.hostname) || url.pathname !== "/participation/artsnet/qenre.do" ||
+          url.searchParams.get("mode") !== "VIEW" || !(page.headings || []).some(isHeading) || !linkedPeriodMatches(page, f)) continue;
+      for (const link of page.labeledLinks || [])
+        if (/^홈페이지(?:\s*바로\s*가기)?$/u.test(norm(link.label)) && new URL(link.url).hostname !== url.hostname)
+          publisherLinks.add(link.url);
+    }
+    const publisherPages = await Promise.all([...publisherLinks].slice(0, 3)
+      .map(url => read({ url, portalHomepage:true, publisher:true })));
+    pages.unshift(...publisherPages.filter(Boolean));
   }
   if (registeredOnly) {
     const listings = pages.flatMap((page) => (page.labeledLinks || []).filter((link) =>
@@ -354,7 +373,8 @@ async function enrich(db, id, f, candidates, {
   const matched = [...pages, ...details.filter(Boolean)].filter((page) => {
     if (stage === "naver_search" && !page.official) return false;
     if (page.candidate.portalHomepage) {
-      const exactTitle = [...(page.headings || []), ...(page.exhibitionNames || []), ...(page.paragraphs || [])].some(isHeading);
+      const exactTitle = [...(page.headings || []), ...(page.exhibitionNames || []), ...(page.paragraphs || [])]
+        .some(text => isHeading(text) || (page.candidate.publisher && linkedTitle && compact(text) === compact(linkedTitle)));
       return (exactTitle || (page.socialCaption && namesExhibition(page.socialCaption))) && linkedPeriodMatches(page, f);
     }
     if (page.candidate.listing || ![...(page.headings || []), ...(page.exhibitionNames || [])].some(isHeading)) return false;
@@ -385,6 +405,22 @@ async function enrich(db, id, f, candidates, {
     if (!row) return "needs_review";
     const latest = JSON.parse(row.fields);
     if (naver.fingerprint(latest) !== naver.fingerprint(f)) return "needs_review";
+    if (homepages.size === 1) {
+      const [homepage] = homepages.keys();
+      db.run(`INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'portal_homepage',?,?,?)
+        ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at`,
+      [id, homepage, stage === "public_api_detail" ? publicDetail : seoulDetail, new Date().toISOString()]);
+    }
+    const publisherMatches = matched.filter(page => page.candidate.publisher);
+    const linkMatches = publisherMatches.length ? publisherMatches : matched.filter(page => page.candidate.portalHomepage);
+    const linkedDetails = [...new Set(linkMatches
+      .map(page => publicExhibitionDetailUrl(page.url)).filter(url => url && url !== publicDetail && url !== seoulDetail))];
+    if (linkedDetails.length === 1) {
+      const [url] = linkedDetails;
+      db.run(`INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'linked_exhibition_detail',?,?,?)
+        ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at`,
+      [id, url, url, new Date().toISOString()]);
+    }
     const offered = matched.map((page) => ({
       facts: {
         ...extractFacts(page.text, latest, page),

@@ -173,6 +173,18 @@ async function document(url, hosts, { includeDetails = false } = {}) {
   };
   if (includeDetails) {
     result.labeledLinks = labeledLinks;
+    if (/^(?:www\.)?mcst\.go\.kr$/iu.test(new URL(r.url).hostname) &&
+        new URL(r.url).pathname === "/site/s_culture/culture/cultureView.jsp") {
+      result.relatedWebsiteLinks = $("dt + dd, th + td").toArray()
+        .filter(node => /^관련\s*누리집$/u.test(normalize($(node).prev().text())))
+        .flatMap(node => $(node).find("a[href]").toArray())
+        .flatMap(anchor => {
+          try {
+            const target = urlcheck(new URL($(anchor).attr("href"), r.url).href);
+            return /^(?:www\.)?mcst\.go\.kr$/iu.test(new URL(target).hostname) ? [] : [target];
+          } catch { return []; }
+        });
+    }
     result.poster = $("meta[property='og:image']").attr("content") || "";
     result.headings = [
       $("meta[property='og:title']").attr("content"),

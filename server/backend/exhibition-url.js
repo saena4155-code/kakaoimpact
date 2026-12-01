@@ -1,5 +1,19 @@
 "use strict";
 const unavailableLinks = require("./unavailable-exhibition-links.json");
+const confirmedPublisherDetails = {
+  "409792": "https://cosocoso.kr/exhibition/?bmode=view&idx=175985066",
+};
+
+function confirmedPublisherDetail(eventId, eventUrl) {
+  const url = publicExhibitionUrl(eventUrl);
+  if (url && /^(?:www\.)?mcst\.go\.kr$/u.test(new URL(url).hostname) && new URL(url).searchParams.get("pSeq") === "79006")
+    return confirmedPublisherDetails["409792"];
+  return eventId === "culture:409792" ? confirmedPublisherDetails["409792"] : "";
+}
+
+function isPublicExhibitionPortal(value) {
+  return /^(?:www\.)?(?:culture\.seoul\.go\.kr|mcst\.go\.kr|culture\.go\.kr)$/iu.test(new URL(value).hostname);
+}
 
 function exhibitionUrl(value) {
   try {
@@ -30,6 +44,14 @@ function publicExhibitionDetailUrl(value) {
   const href = publicExhibitionUrl(value);
   if (!href) return "";
   const url = new URL(href);
+  if (/^(?:www\.)?culture\.seoul\.go\.kr$/iu.test(url.hostname))
+    return /\/cultureEvent\/view\.do$/iu.test(url.pathname) && /^\d+$/u.test(url.searchParams.get("cultcode") || "") ? href : "";
+  if (/^(?:www\.)?mcst\.go\.kr$/iu.test(url.hostname))
+    return /\/culture\/cultureView\.jsp$/iu.test(url.pathname) && /^\d+$/u.test(url.searchParams.get("pSeq") || "") ? href : "";
+  if (/\/(?:login|signin|sso|auth)(?:[./_\-]|$)/iu.test(url.pathname) ||
+      /(?:^|\.)(?:login|sso|auth)\./iu.test(url.hostname)) return "";
+  if (/\/(?:boardList|exhibitList|list|index|main|home|landing)(?:\.[^/]+)?\/?$/iu.test(url.pathname) ||
+      url.pathname === "/" || /(?:_list|BoardList)\.[^/]+$/iu.test(url.pathname)) return "";
   if (/^(?:www\.)?culture\.go\.kr$/iu.test(url.hostname) &&
       (!/^\d+$/u.test(url.searchParams.get("pblprfrSn") || "") || !/\/(?:oneCltInfoView|view)\.do$/iu.test(url.pathname))) return "";
   return href;
@@ -39,4 +61,5 @@ function unavailableExhibitionUrls(eventId) {
   return Object.hasOwn(unavailableLinks, eventId) ? unavailableLinks[eventId] : [];
 }
 
-module.exports = { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls };
+module.exports = { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls,
+  confirmedPublisherDetail, isPublicExhibitionPortal };
