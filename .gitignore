@@ -6,6 +6,7 @@ node_modules/
 server/data/*.sqlite3-shm
 server/data/*.sqlite3-wal
 server/data/*.bak
+server/data/backups/
 server/reports/
 *.log
 __pycache__/

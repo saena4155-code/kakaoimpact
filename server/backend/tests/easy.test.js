@@ -191,6 +191,9 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     reply = { sentences: ["산, 나무가 있어요", "그림이에요", "크고 넓어요"] };
     const bad = await call("GET", "/api/easy-description/ev-sea", { token });
     assert.equal(bad.status, 502);
+    assert.equal(bad.json.code, "EASY_DESCRIPTION_FORMAT");
+    assert.equal(prompts.length, 3);
+    assert.match(prompts.at(-1), /이전 답변이 형식 검사를 통과하지 못했어요/);
     assert.match(bad.json.error, /쉬운 글 작성 가이드/);
     assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
 

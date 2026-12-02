@@ -27,9 +27,14 @@ function failureHint(reason) {
   return "서버 터미널의 [EASY_AI] 오류와 네트워크를 확인해 주세요.";
 }
 
-function createEasyDescription(core, events, mobile) {
+function normalizeEasyDraft(text) {
+  return participantEasyText(text).normalize("NFKC").split(/\r?\n/u).map(line => line.trim()
+    .replace(/^[-*•]\s+/u, "").replace(/[《》〈〉「」『』‘’“”]/gu, "")
+    .replace(/\s+/gu, " ").replace(/[。.!?]+$/u,".")).filter(Boolean).join("\n");
+}
+
+function createEasyDescription(core, events, mobile, ai = createAI(core)) {
   const db = core.db;
-  const ai = createAI(core);
   const inflight = new Map(); // 같은 요청이 동시에 오면 Gemini는 한 번만 부른다
   const cacheKey = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
@@ -38,18 +43,21 @@ function createEasyDescription(core, events, mobile) {
     const { descriptionText: description, verifiedSource: verified } = event;
     const facts = { title: event.fields.title?.value || "", genre: event.fields.genre?.value || "", description };
     const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES, eventId, facts]));
-    return { facts, key, verified };
+    const posterApproval=["title","description"].some(field=>event.fields[field]?.actor==="poster-ocr");
+    return { facts, key, verified, posterApproval,posterIntroduction:event.fields.description?.actor==="poster-ocr"&&!verified?.original };
   }
   const cachedAt = (key) => {
     const record = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
     return record && followsEasyDescriptionRules(record.text) ? record : null;
   };
   function cachedText(eventId) {
-    return cachedAt(source(eventId).key)?.text || "";
+    const {key,posterApproval}=source(eventId);
+    const prior=posterApproval?db.get("SELECT text FROM gw_easy_ai_cache WHERE event_id=? ORDER BY created_at DESC LIMIT 1",[eventId]):null;
+    return cachedAt(key)?.text || (prior&&followsEasyDescriptionRules(prior.text)?prior.text:"");
   }
 
   async function generate(eventId) {
-    const { facts, key, verified } = source(eventId);
+    const { facts, key, verified,posterApproval } = source(eventId);
     const description = facts.description;
     if (!description)
       return [
@@ -63,6 +71,8 @@ function createEasyDescription(core, events, mobile) {
     const cached = cachedAt(key);
     if (cached)
       return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
+    const oldPosterText=posterApproval&&cachedText(eventId);
+    if(oldPosterText)return [200,{text:oldPosterText,cached:true}];
     if (!config.aiKey)
       return [
         503,
@@ -75,7 +85,9 @@ function createEasyDescription(core, events, mobile) {
       if (!inflight.has(key)) {
         const job = ai
           .easyDescription(facts)
-          .then((text) => {
+          .then(async (draft) => {
+            let text = normalizeEasyDraft(draft);
+            if (!followsEasyDescriptionRules(text)) text = normalizeEasyDraft(await ai.easyDescription(facts,draft));
             if (!followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
             db.run(
               "INSERT OR REPLACE INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)",
@@ -91,7 +103,7 @@ function createEasyDescription(core, events, mobile) {
     } catch (err) {
       const reason = String(err.message || err);
       console.error("[EASY_AI]", reason.slice(0, 200));
-      return [502, { error: "쉬운 설명 생성 실패: " + failureHint(reason) }];
+      return [502, { code:reason === "EASY_DESCRIPTION_FORMAT" ? reason : "EASY_GENERATION_FAILED", error: "쉬운 설명 생성 실패: " + failureHint(reason) }];
     }
   }
 
@@ -106,7 +118,13 @@ function createEasyDescription(core, events, mobile) {
     return true;
   }
 
-  return { route, generate, cachedText };
+  async function generateApprovedPoster(eventId) {
+    if(!source(eventId).posterIntroduction || db.get("SELECT 1 FROM gw_worker_explanations WHERE event_id=? LIMIT 1",[eventId]) ||
+       db.get("SELECT 1 FROM gw_easy_ai_cache WHERE event_id=? LIMIT 1",[eventId]))return "preserved";
+    const [status]=await generate(eventId);
+    return status===200?"generated":"unavailable";
+  }
+  return { route, generate, cachedText, generateApprovedPoster };
 }
 
 module.exports = { createEasyDescription, followsEasyDescriptionRules, participantEasyText };

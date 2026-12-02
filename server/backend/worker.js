@@ -4,23 +4,42 @@ const { now, loads, ident } = require("./core");
 const { SOURCE, fields } = require("./culture-api");
 const network = require("./network");
 const { TAXONOMY } = require("./recommend");
-const { linkCatalogVenue } = require("./venue-catalog");
+const venueIdentity = require("./venue-identity");
 const { exhibitionRegions, isSupportedExhibition, regionKey } = require("./regions");
+const { todayKST } = require("./http");
 
 // hooks.onEventSaved(eventId): 전시 상세가 저장된 직후 호출(서버는 여기서 배리어프리 결과를 바로 계산).
 function createWorker(core, api, ai, hooks = {}) {
   const db = core.db;
+  const refresh = (id) => {
+    if (hooks.refreshExhibition)
+      core.enqueue("refresh_exhibition", { event:id }, "refresh-exhibition:" + id, true);
+  };
   const event = (id) => db.get("SELECT * FROM events WHERE id=?", [id]);
-  function institute(id) {
+  function institute(id, isNew = true) {
+    const registration = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[id]);
+    if (registration ? !loads(registration.value,{})?.managedByWorker : !isNew) return;
     const row = event(id),
       f = loads(row.fields, {}),
       v = (k) => f[k]?.value || "";
-    if (!v("venue") || linkCatalogVenue(db, id, f)) return;
-    const iid = "venue:" + ident(v("placeSeq") || [v("venue"), v("region"), v("address")].join("|"));
     db.tx(() => {
+      const match = venueIdentity.resolveVenue(f,venueIdentity.candidates(db));
+      const existing = db.get("SELECT i.id,i.status FROM links l JOIN institutions i ON i.id=l.institution_id WHERE l.event_id=?",[id]);
+      const approved = existing?.status === "approved" || db.get(
+        "SELECT 1 FROM changes WHERE event_id=? AND field IN ('venue','address') AND actor IN ('administrator','super-admin') LIMIT 1",[id]);
+      const identity = { managedByWorker:true,kind:match.kind, rawVenue:v("venue"), facilityName:match.facilityName || "",
+        operatorName:v("venueOperatorName"), subVenue:match.room || "", reason:match.reason || "" };
       db.run(
+        `INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'venue_identity',?,'',?)
+         ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at`,
+        [id,JSON.stringify(identity),now()],
+      );
+      if (approved || (!match.facility && (match.kind!=="physical" || !v("address")))) return;
+      if (existing && !match.facility) return;
+      const iid = match.facility?.id || "venue:" + ident([v("venue"),v("region"),v("address")].join("|"));
+      if (!match.facility) db.run(
         "INSERT OR IGNORE INTO institutions(id,name,api_place_url,api_address,api_phone,updated) VALUES(?,?,?,?,?,?)",
-        [iid, v("venue"), v("placeUrl"), v("address"), v("phone"), now()],
+        [iid,v("venue"),v("placeUrl"),v("address"),v("phone"),now()],
       );
       db.run(
         "INSERT INTO links VALUES(?,?) ON CONFLICT(event_id) DO UPDATE SET institution_id=excluded.institution_id",
@@ -109,11 +128,14 @@ function createWorker(core, api, ai, hooks = {}) {
         if (r.seq && r.title && regionKey(r.area) === p.region && isSupportedExhibition(r.area, r.realmName, r.title)) {
           const incoming = fields(r);
           const existingId = require("./seoul-portal").existingExternalId(db, r.seq, incoming);
+          const isNew = !event(existingId || "culture:" + r.seq);
           const id = core.merge(r.seq, incoming, {
             ...SOURCE,
             operation: "realm2",
             seq: r.seq,
           }, "api", existingId);
+          institute(id,isNew);
+          refresh(id);
           core.enqueue("detail", existingId ? { event: id, seq: r.seq } : { event: id }, null, true);
         }
       const page = p.page || 1,
@@ -137,8 +159,9 @@ function createWorker(core, api, ai, hooks = {}) {
         ...SOURCE,
         operation: "detail2",
         seq,
-      }, "api", p.seq ? p.event : undefined);
-      institute(p.event);
+      }, "api", p.event);
+      institute(p.event,false);
+      refresh(p.event);
       try {
         hooks.onEventSaved?.(p.event);
       } catch (e) {
@@ -171,16 +194,27 @@ function createWorker(core, api, ai, hooks = {}) {
     } else if (kind === "sync_official_venues") {
       const report = await require("../../admin/backend/official-registration").syncOfficialListings(db);
       console.log("기관 공식 목록 전시:", report);
-    } else if (kind === "discover") await discover(p.institution);
+    } else if (kind === "refresh_exhibition") {
+      const deferred = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='deferred_naver_search'",[p.event]);
+      const resuming = deferred?.value && deferred.value < todayKST();
+      if (resuming) console.info("[전시 수집] 네이버 검색 이월 작업 실행 %s %s",p.event,deferred.value);
+      await hooks.refreshExhibition?.(p.event);
+      if (resuming) {
+        const row = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='automatic_refresh'",[p.event]);
+        console.info("[전시 수집] 네이버 검색 이월 작업 결과 %s %s",p.event,loads(row?.value,{}).search || "검색 없이 처리");
+      }
+    }
+    else if (kind === "discover") await discover(p.institution);
     else if (kind === "enrich" || kind === "official_refresh") return; // Earlier versions queued these jobs.
     else throw Error("UNKNOWN_JOB");
   }
   function recover() {
-    db.run("UPDATE jobs SET status='retry',next_at=0 WHERE status='running'");
+    db.run("UPDATE jobs SET status='retry',next_at=0 WHERE status='running' AND (updated IS NULL OR updated<?)",
+      [new Date(Date.now()-15*60000).toISOString()]);
   }
   async function processOne() {
     const r = db.get(
-      "SELECT * FROM jobs WHERE status IN ('queued','retry') AND next_at<=? ORDER BY CASE kind WHEN 'sync' THEN 0 WHEN 'detail' THEN 1 WHEN 'features' THEN 2 ELSE 3 END, id LIMIT 1",
+      "SELECT * FROM jobs WHERE status IN ('queued','retry') AND next_at<=? ORDER BY CASE kind WHEN 'sync' THEN 0 WHEN 'detail' THEN 1 WHEN 'refresh_exhibition' THEN 2 ELSE 3 END, id LIMIT 1",
       [Date.now() / 1000],
     );
     if (!r) return false;
@@ -207,74 +241,54 @@ function createWorker(core, api, ai, hooks = {}) {
     }
     return true;
   }
-  // Ended exhibitions remain for 30 calendar days, then are purged daily.
-  // Purge dependent rows before events; never touch auth users or sessions.
-  function purgeExpiredEvents() {
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Seoul",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-    const cutoff = new Date(Date.parse(today + "T00:00:00Z") - 30 * 86400000).toISOString().slice(0, 10);
-    const expired = db.all("SELECT id,fields FROM events").filter((row) => {
-      const end = loads(row.fields, {}).end?.value;
-      if (!(typeof end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < cutoff)) return false;
-      return !db.get(`SELECT 1 WHERE EXISTS (SELECT 1 FROM gw_worker_explanations WHERE event_id=?)
-        OR EXISTS (SELECT 1 FROM gw_worker_photos WHERE event_id=?)
-        OR EXISTS (SELECT 1 FROM gw_worker_photo_gallery WHERE event_id=?)
-        OR EXISTS (SELECT 1 FROM gw_worker_photo_settings WHERE event_id=?)
-        OR EXISTS (SELECT 1 FROM ut_sessions s,json_each(s.event_ids) e WHERE e.value=?)
-        OR EXISTS (SELECT 1 FROM play_rounds r,json_each(r.event_ids) e WHERE e.value=?)`, Array(6).fill(row.id));
-    });
-    if (!expired.length) return 0;
-    db.tx(() => {
-      for (const { id } of expired) {
-        for (const table of ["features", "links", "changes"]) db.run(`DELETE FROM ${table} WHERE event_id=?`, [id]);
-        db.run("DELETE FROM reviews WHERE target=?", [id]);
-        db.run("DELETE FROM events WHERE id=?", [id]);
-      }
-    });
-    return expired.length;
-  }
   let stopped = true,
     done = Promise.resolve();
   function start() {
+    if (!stopped) return;
     stopped = false;
     recover();
-    purgeExpiredEvents();
-    if (config.apiKey && !db.get("SELECT value FROM meta WHERE key='seoul_gyeonggi_exhibitions'")) {
-      schedule();
-      db.run("INSERT INTO meta VALUES('seoul_gyeonggi_exhibitions',?)", [now()]);
-      db.run("INSERT INTO meta VALUES('last_scheduled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [
-        String(Date.now() / 1000),
-      ]);
-    }
-
     if (config.aiKey)
       for (const row of db.all("SELECT id FROM events")) core.enqueue("features", { event: row.id }, null, true);
     done = (async () => {
+      let lastRecovery = Date.now();
       while (!stopped) {
         try {
-          const today = new Date().toISOString().slice(0, 10);
+          if (Date.now() - lastRecovery >= 60000) { recover(); lastRecovery = Date.now(); }
+          const today = todayKST();
           if (db.get("SELECT value FROM meta WHERE key='last_seoul_schedule'")?.value !== today) {
             core.enqueue("sync_seoul_portal", { today }, "seoul-portal:" + today);
             core.enqueue("sync_official_venues", { today }, "official-venues:" + today);
             db.run("INSERT INTO meta VALUES('last_seoul_schedule',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [today]);
           }
-          if (db.get("SELECT value FROM meta WHERE key='last_purge_day'")?.value !== today) {
-            purgeExpiredEvents();
-            db.run(
-              "INSERT INTO meta(key,value) VALUES('last_purge_day',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-              [today],
-            );
+          if (hooks.refreshExhibition && db.get("SELECT value FROM meta WHERE key='last_deferred_naver'")?.value !== today) {
+            db.tx(() => {
+              if (db.get("SELECT value FROM meta WHERE key='last_deferred_naver'")?.value === today) return;
+              const deferred = db.all("SELECT event_id FROM gw_source_facts WHERE field='deferred_naver_search' AND value<?",[today]);
+              for (const row of deferred) {
+                refresh(row.event_id);
+              }
+              if (deferred.length) console.info("[전시 수집] 네이버 검색 재개 작업 등록 %s %d건", today, deferred.length);
+              db.run("INSERT INTO meta(key,value) VALUES('last_deferred_naver',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[today]);
+            });
           }
           const last = Number(db.get("SELECT value FROM meta WHERE key='last_scheduled'")?.value || 0);
           if (config.apiKey && Date.now() / 1000 - last >= config.interval * 3600) {
-            schedule();
-            db.run("INSERT INTO meta VALUES('last_scheduled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [
-              String(Date.now() / 1000),
-            ]);
+            db.tx(() => {
+              const scheduled = Number(db.get("SELECT value FROM meta WHERE key='last_scheduled'")?.value || 0);
+              if (Date.now()/1000 - scheduled < config.interval*3600) return;
+              schedule();
+              if (hooks.refreshExhibition) {
+                for (const row of db.all("SELECT id,fields FROM events")) {
+                  const fields = loads(row.fields, {});
+                  if (fields.exhibitionStatus?.value !== "cancelled" && fields.end?.value >= today &&
+                      isSupportedExhibition(fields.region?.value,fields.genre?.value,fields.title?.value))
+                    refresh(row.id);
+                }
+              }
+              db.run("INSERT INTO meta VALUES('last_scheduled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [
+                String(Date.now() / 1000),
+              ]);
+            });
           }
           if (!(await processOne())) await new Promise((r) => setTimeout(r, 1000));
           // 작업 사이마다 이벤트 루프에 한 번 양보한다. 이게 없으면 네트워크 대기가 없는 작업

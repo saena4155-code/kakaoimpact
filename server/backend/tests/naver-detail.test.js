@@ -10,6 +10,40 @@ const { cleanExhibitionDescription } = require("../exhibition-description");
 const { extractExhibitionPhone } = require("../exhibition-phone");
 const { portalCards, portalDetail, recordExternal, existingExternalId } = require("../seoul-portal");
 
+test("공식 일정표의 항목과 연도 생략된 기간을 읽고 공식 값이 포털 값보다 우선한다", async t => {
+  const db = openDatabase(":memory:");
+  t.after(()=>db.close());
+  const id = "culture:fixture-venue";
+  const source = "https://www.uac.or.kr/mobile/performance_2_D.php?MAINCODE=123";
+  const desktop = "https://www.uac.or.kr/newuac/performance/performance_04D.php?EXB_CODE=123";
+  const title = "테스트 전시 소개";
+  const fields = {title:{value:title},venue:{value:"같은 전시장"},start:{value:"2026-11-24"},end:{value:"2026-12-12"},
+    hours:{value:"10:00 ~ 20:00",actor:"naver-auto",source:{priority:1}}};
+  db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,'2026-11-24')",[id,id,JSON.stringify(fields)]);
+  const html = `<h3>${title}</h3><ul><li><span class="box">전시장소</span>같은 전시장</li>
+    <li><span class="box">전시기간</span>2026년 11월 24일(화) ~ 12월 12일(토)</li>
+    <li><span class="box">전시시간</span>10:00 ~ 20:00 (월 휴무)</li>
+    <li><span class="box">티켓정보</span>무료</li><li><span class="box">문의전화</span>031-850-5173</li>
+    </ul>`;
+  t.mock.method(network,"document",async url=>{
+    assert.equal(url,source);
+    return network.parseDocument(html,url,{includeDetails:true});
+  });
+  await enrich(db,id,fields,[{url:desktop,confirmedDetail:true}],{registeredOnly:true,stage:"official_website",refresh:true});
+  assert.equal(fields.hours.value,"10:00 ~ 20:00 (월 휴무)");
+  assert.equal(fields.hours.source.url,source);
+  assert.equal(fields.price.value,"무료");
+  assert.equal(fields.phone.value,"031-850-5173");
+});
+
+test("문체부 전시 상세의 관련 누리집 칸에서만 외부 링크를 가져온다", () => {
+  const page = network.parseDocument(`<a href="https://unrelated.example/">바로가기</a>
+    <dl><dt>관련 누리집</dt><dd><a href="https://gallery.example/exhibitions/1">바로가기</a></dd></dl>
+    <footer><a href="https://footer.example/">바로가기</a></footer>`,
+  "https://www.mcst.go.kr/site/s_culture/culture/cultureView.jsp?pSeq=1", { includeDetails:true });
+  assert.deepEqual(page.relatedWebsiteLinks, ["https://gallery.example/exhibitions/1"]);
+});
+
 test("전시 원문에서 댓글·SNS 공유 영역은 빠진다", () => {
   const cheerio = require("cheerio");
   const intro = "이번 전시는 근대 서울의 골목 풍경을 사진과 회화로 다시 읽어 봅니다.";
@@ -49,6 +83,15 @@ test("국립중앙박물관 원문은 주요전시품을 작품별 한 줄로 �
     "- 눈 쌓인 소나무(이인상): 눈이 내려 어둑한 겨울, 소나무가 가로지른다.",
   ].join("\n"));
   assert.equal(network.museumExhibitionBody(intro), intro);
+});
+
+test("장소명이 붙은 관람 안내 뒤의 운영 시간과 예약 안내를 제거한다", () => {
+  const intro = "100여 년 전 사람들의 만남과 이야기를 전시에서 살펴봅니다.";
+  const lines = ["딜쿠샤 관람안내", "오전 9시부터 오후 6시까지 개관", "매주 월요일 휴관", "상설전시 해설 예약 가능"];
+  for (const separator of ["\n", " "])
+    assert.equal(cleanExhibitionDescription([intro, ...lines].join(separator)), intro);
+  const prose = "이 전시는 오래된 딜쿠샤 관람 안내 책자에 담긴 이야기를 소개합니다.";
+  assert.equal(cleanExhibitionDescription(prose), prose);
 });
 
 test("전시 소개 끝의 위치·교통·관광지 안내는 줄바꿈이 없어도 제거된다", () => {

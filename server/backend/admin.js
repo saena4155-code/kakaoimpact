@@ -25,9 +25,23 @@ async function main() {
     "sync-official-venues",
     "fill-exhibitions",
     "generate-easy-exhibitions",
+    "audit-exhibition-browser",
   ];
   if (!commands.includes(command)) {
     console.log("사용법: node admin.js " + commands.join(" | "));
+    return;
+  }
+  if (command === "audit-exhibition-browser") {
+    if (args.includes("--write")) throw Error("전시 검증은 읽기 전용입니다.");
+    const { DatabaseSync } = require("node:sqlite");
+    const connection = new DatabaseSync(config.db, { readOnly:true });
+    const db = { get: (sql, args = []) => connection.prepare(sql).get(...args), all: (sql, args = []) => connection.prepare(sql).all(...args) };
+    const ids = args.filter(arg => !arg.startsWith("--"));
+    try {
+      const { runBrowserPilot } = require("../../admin/backend/browser-pilot");
+      await runBrowserPilot(createCore(db), { ...(ids.length ? { ids } : {}),
+        ocr:args.includes("--ocr"), freshSearch:args.includes("--fresh-search"), onResult:row => console.log(JSON.stringify(row)) });
+    } finally { connection.close(); }
     return;
   }
   const db = await openDatabase(config.db),

@@ -53,14 +53,20 @@ function link(v) {
   }
 }
 function fields(row) {
+  const eventStatus = network.plain(row.status || row.eventStatus || "");
   return {
     title: network.plain(row.title),
     genre: network.plain(row.realmName),
     start: date(row.startDate),
     end: date(row.endDate),
     venue: network.plain(row.place),
+    venueOfficialName: network.plain(row.placeName),
+    venueOperatorName: network.plain(row.operatorName),
     region: network.plain(row.area),
     price: network.plain(row.price),
+    hours: network.plain(row.time || row.useTime || row.viewTime || ""),
+    exhibitionStatus: /^(?:취소|전시 취소|cancelled|canceled)$/iu.test(eventStatus) ? "cancelled" :
+      /^(?:정상|예정|진행 중|active|scheduled|ongoing)$/iu.test(eventStatus) ? "active" : "",
     description: cleanExhibitionDescription(network.plain(row.contents1, { preserveLines: true })).slice(0, 20000),
     phone: normalizeExhibitionPhone(network.plain(row.phone)),
     address: network.plain(row.placeAddr),

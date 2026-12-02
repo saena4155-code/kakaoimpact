@@ -297,7 +297,7 @@ async function detail(id) {
       signal: c.signal,
     });
     if (c.signal.aborted || detailId !== id) return;
-    const official = e.institution?.status === "approved" ? safeUrl(e.publicInstitutionUrl) : null;
+    const official = (e.institution?.status === "approved" ? safeUrl(e.publicInstitutionUrl) : null) || safeUrl(e.publicCatalogHomepageUrl);
     const exhibitionQuery = [v(e, "title"), v(e, "venue")].filter(Boolean).join(" ");
     const eventUrl = safeUrl(e.officialEventUrl) ||
       (exhibitionQuery ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(exhibitionQuery) : "");

@@ -146,8 +146,12 @@ async function document(url, hosts, { includeDetails = false } = {}) {
   const r = await request(url, { hosts });
   if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
   const charset = r.type.match(/charset=["']?([^;\s"']+)/i)?.[1] || "utf-8";
-  const html = new TextDecoder(charset).decode(r.raw),
-    $ = cheerio.load(html);
+  return parseDocument(new TextDecoder(charset).decode(r.raw), r.url, { includeDetails, redirects: r.redirects });
+}
+
+function parseDocument(html, url, { includeDetails = false, redirects = [] } = {}) {
+  const r = { url, redirects };
+  const $ = cheerio.load(html);
   $("script,style,noscript,template").remove();
   const text = normalize($.root().text());
   if ((!includeDetails && text.length < 60) || /access denied|verify you are human|checking your browser/i.test(text.slice(0, 1200)))
@@ -173,14 +177,24 @@ async function document(url, hosts, { includeDetails = false } = {}) {
   };
   if (includeDetails) {
     result.labeledLinks = labeledLinks;
-    if (/^(?:www\.)?mcst\.go\.kr$/iu.test(new URL(r.url).hostname) &&
-        new URL(r.url).pathname === "/site/s_culture/culture/cultureView.jsp") {
+    if (new URL(url).hostname === "sema.seoul.go.kr" && new URL(url).pathname === "/kr/whatson/landing") {
+      $(".viewLink[data-whatson-menu-div=EX][data-idx]").each((_,node)=>{
+        const id=$(node).attr("data-idx");
+        if(!/^\d+$/u.test(id))return;
+        const link=new URL("/kr/whatson/exhibition/detail",url);
+        link.search=new URLSearchParams({acadmyEeNo:"0",evtNo:"0",exNo:id});
+        const label=normalize($(node).text());
+        if(label)labeledLinks.push({url:link.href,label});
+      });
+    }
+    if (/^(?:www\.)?mcst\.go\.kr$/iu.test(new URL(url).hostname) &&
+        new URL(url).pathname === "/site/s_culture/culture/cultureView.jsp") {
       result.relatedWebsiteLinks = $("dt + dd, th + td").toArray()
         .filter(node => /^관련\s*누리집$/u.test(normalize($(node).prev().text())))
         .flatMap(node => $(node).find("a[href]").toArray())
         .flatMap(anchor => {
           try {
-            const target = urlcheck(new URL($(anchor).attr("href"), r.url).href);
+            const target = urlcheck(new URL($(anchor).attr("href"), url).href);
             return /^(?:www\.)?mcst\.go\.kr$/iu.test(new URL(target).hostname) ? [] : [target];
           } catch { return []; }
         });
@@ -200,14 +214,42 @@ async function document(url, hosts, { includeDetails = false } = {}) {
         label: normalize($(node).prev().text()),
         value: $(node).text().trim(),
       }));
+    for (const labelNode of $("li > span.box").toArray()) {
+      if ($(labelNode).closest("nav,header,footer,aside").length) continue;
+      const label = normalize($(labelNode).text());
+      if (!/^(?:전시\s*(?:기간|장소|시간)|관람\s*시간|티켓\s*정보|문의\s*전화)$/u.test(label)) continue;
+      const row = $(labelNode).parent().clone();
+      row.children("span.box").first().remove();
+      exhibitionFields.push({label,value:normalize(row.text())});
+    }
     result.exhibitionNames = exhibitionFields.filter(({ label }) => /^전시\s*명$/u.test(label)).map(({ value }) => value);
     result.exhibitionSummary = exhibitionFields.find(({ label }) => /^전시\s*(?:요약|소개|내용)$/u.test(label))?.value || "";
     const labeled = (labels) => exhibitionFields.find(({ label }) =>
       new RegExp(String.raw`^(?:${labels})\s*[:：]?$`, "iu").test(label),
     )?.value;
+    result.exhibitionVenue = labeled(String.raw`전시\s*장소|장소|전시장`) || "";
+    result.exhibitionPeriod = labeled(String.raw`전시\s*기간|기간|전시\s*일정`) || "";
+    result.exhibitionArtist = labeled(String.raw`참여\s*작가|전시\s*작가|작가`) || "";
     const contact = labeled(String.raw`${contactLabels}|담당\s*부서`);
     result.exhibitionPhone = extractExhibitionPhone(contact);
-    result.exhibitionPrice = labeled(admissionLabels) || "";
+    result.exhibitionPrice = labeled(String.raw`${admissionLabels}|티켓\s*정보`) || "";
+    result.exhibitionHours = labeled(String.raw`전시\s*시간|관람\s*시간|운영\s*시간|공연\s*시간|시간`) || "";
+    result.exhibitionAddress = labeled(String.raw`주소|전시\s*장소\s*주소|도로명\s*주소`) || "";
+    result.facilityAccess = Object.fromEntries(Object.entries({
+      disabledEntrance:String.raw`장애인(?:용)?\s*출입(?:문|구)`,
+      wheelchairRental:String.raw`휠체어\s*대여`,
+      accessibleRestroom:String.raw`장애인(?:용)?\s*화장실`,
+      accessibleParking:String.raw`장애인(?:\s*전용)?\s*주차(?:장|구역)`,
+    }).flatMap(([key,label])=>{
+      const value=normalize(labeled(label));
+      const states={가능:"AVAILABLE",있음:"AVAILABLE",불가능:"UNAVAILABLE",불가:"UNAVAILABLE",없음:"UNAVAILABLE"};
+      return Object.hasOwn(states,value) ? [[key,states[value]]] : [];
+    }));
+    if (/^(?:www\.)?grimson\.co\.kr$/iu.test(new URL(r.url).hostname) && new URL(r.url).pathname === "/exhibition/view.php") {
+      const statement = $("h4").filter((_, heading) => normalize($(heading).text()) === "Statement").first();
+      const contents = statement.next();
+      if (contents.length && !contents.is("h4")) result.exhibitionBody = contents.text().trim();
+    }
     if (/^(?:www\.)?instagram\.com$/iu.test(new URL(r.url).hostname) && /^\/p\//u.test(new URL(r.url).pathname)) {
       const caption = $("meta[property='og:title']").attr("content")?.match(/ on Instagram: "([\s\S]*)"$/u)?.[1];
       if (caption) {
@@ -283,8 +325,10 @@ function contentParagraphs($) {
 }
 module.exports = {
   request,
+  publicAddresses,
   urlcheck,
   document,
+  parseDocument,
   plain,
   normalize,
   contentParagraphs,

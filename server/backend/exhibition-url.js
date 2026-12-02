@@ -45,14 +45,21 @@ function publicExhibitionDetailUrl(value) {
   const href = publicExhibitionUrl(value);
   if (!href) return "";
   const url = new URL(href);
+  if (/^(?:www\.)?instagram\.com$/iu.test(url.hostname))
+    return /^\/(?:p|reel|tv)\/[\w-]+\/?$/u.test(url.pathname) ? href : "";
+  if (/^(?:www\.)?uac\.or\.kr$/iu.test(url.hostname) &&
+      url.pathname === "/newuac/performance/performance_04D.php" &&
+      /^\d+$/u.test(url.searchParams.get("EXB_CODE") || "")) {
+    return "https://www.uac.or.kr/mobile/performance_2_D.php?MAINCODE=" + url.searchParams.get("EXB_CODE");
+  }
   if (/^(?:www\.)?culture\.seoul\.go\.kr$/iu.test(url.hostname))
     return /\/cultureEvent\/view\.do$/iu.test(url.pathname) && /^\d+$/u.test(url.searchParams.get("cultcode") || "") ? href : "";
   if (/^(?:www\.)?mcst\.go\.kr$/iu.test(url.hostname))
     return /\/culture\/cultureView\.jsp$/iu.test(url.pathname) && /^\d+$/u.test(url.searchParams.get("pSeq") || "") ? href : "";
   if (/\/(?:login|signin|sso|auth)(?:[./_\-]|$)/iu.test(url.pathname) ||
       /(?:^|\.)(?:login|sso|auth)\./iu.test(url.hostname)) return "";
-  if (/\/(?:boardList|exhibitList|list|index|main|home|landing)(?:\.[^/]+)?\/?$/iu.test(url.pathname) ||
-      url.pathname === "/" || /(?:_list|BoardList)\.[^/]+$/iu.test(url.pathname)) return "";
+  if (/\/(?:boardList|exhibitList|lists?|index|main|home|landing)(?:\.[^/]+)?\/?$/iu.test(url.pathname) ||
+      url.pathname === "/" || /(?:_lists?|BoardList)\.[^/]+$/iu.test(url.pathname)) return "";
   if (/^(?:www\.)?culture\.go\.kr$/iu.test(url.hostname) &&
       (!/^\d+$/u.test(url.searchParams.get("pblprfrSn") || "") || !/\/(?:oneCltInfoView|view)\.do$/iu.test(url.pathname))) return "";
   return href;

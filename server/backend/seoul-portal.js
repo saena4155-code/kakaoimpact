@@ -8,6 +8,7 @@ const { regionKey, isSupportedExhibition } = require("./regions");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { extractExhibitionPhone } = require("./exhibition-phone");
 const { linkCatalogVenue } = require("./venue-catalog");
+const venueIdentity = require("./venue-identity");
 const HOST = "culture.seoul.go.kr";
 const BASE = `https://${HOST}/culture/culture/cultureEvent/`;
 const category = /^(?:전시|전시\s*[/·]\s*미술)$/u;
@@ -113,7 +114,14 @@ function recordExternal(db, externalId, url, values, provider) {
     db.run(`INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,?,?,?,?)
       ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at`,
     [id, provider, url, url, now]);
-    linkCatalogVenue(db, id, f);
+    const savedIdentity = db.get("SELECT 1 FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[id]);
+    if (!row) {
+      const match = venueIdentity.resolveVenue(f,venueIdentity.candidates(db));
+      if (match.facility) db.run("INSERT INTO links(event_id,institution_id) VALUES(?,?)",[id,match.facility.id]);
+      db.run("INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'venue_identity',?,?,?)",
+        [id,JSON.stringify({kind:match.kind,rawVenue:f.venue?.value || "",facilityName:match.facilityName || "",
+          operatorName:f.venueOperatorName?.value || "",subVenue:match.room || "",reason:match.reason || ""}),url,now]);
+    } else if (!savedIdentity) linkCatalogVenue(db, id, f);
     return { status:row ? "matched" : "added", changed };
   });
 }

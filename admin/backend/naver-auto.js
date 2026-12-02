@@ -7,7 +7,7 @@ const culture = require("../../server/backend/culture-api");
 const { createCore, validDate } = require("../../server/backend/core");
 const { cleanExhibitionDescription, logisticsHeading, admissionLabels, contactLabels } = require("../../server/backend/exhibition-description");
 const { normalizeExhibitionPhone, extractExhibitionPhone } = require("../../server/backend/exhibition-phone");
-const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl } = require("../../server/backend/exhibition-url");
+const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, isPublicExhibitionPortal } = require("../../server/backend/exhibition-url");
 const { museumWebsites } = require("./museum-websites");
 const { isSupportedExhibition } = require("../../server/backend/regions");
 const norm = (s) =>
@@ -104,7 +104,7 @@ function extractPeriod(text) {
   return periods.size === 1 ? periods.values().next().value : null;
 }
 function extractIntroduction(text, title) {
-  const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
+  const name = title.normalize("NFKC").replace(/^\[\s*전시\s*\]\s*/u, "").trim();
   const quotedName = name.match(/(?:《([^》]+)》|〈([^〉]+)〉|「([^」]+)」|『([^』]+)』|“([^”]+)”|‘([^’]+)’|"([^"]+)"|'([^']+)')$/u)
     ?.slice(1).find(Boolean);
   const names = [name, quotedName].filter(Boolean).map((value) =>
@@ -156,17 +156,19 @@ function pageIntroduction(page, title, isHeading) {
 
 function linkedPeriodMatches(page, fields) {
   const start = val(fields, "start"), end = val(fields, "end");
-  const period = extractPeriod(page.text) || extractPeriod(page.socialCaption || "");
+  const period = extractPeriod("전시기간 " + (page.exhibitionPeriod || "")) ||
+    extractPeriod(page.text) || extractPeriod(page.socialCaption || "");
   if (period) return period.start === start && period.end === end;
   if (!validDate(start) || !validDate(end)) return false;
   const date = (value, short = false) => {
     const [year, month, day] = value.split("-");
-    const prefix = short ? "" : year + String.raw`\s*[./-]\s*`;
+    const prefix = short ? "" : year + String.raw`\s*[./년-]\s*`;
     return prefix + Number(month).toString().padStart(2, "0").replace(/^0/, "0?") +
-      String.raw`\s*[./-]\s*` + Number(day).toString().padStart(2, "0").replace(/^0/, "0?");
+      String.raw`\s*[./월-]\s*` + Number(day).toString().padStart(2, "0").replace(/^0/, "0?");
   };
   const endDate = start.slice(0, 4) === end.slice(0, 4) ? `(?:${date(end)}|${date(end, true)})` : date(end);
-  return new RegExp(String.raw`${date(start)}\s*\.?(?:\s*\([월화수목금토일]\))?\s*[~～–—-]\s*${endDate}(?!\d)`, "u").test(page.text);
+  return new RegExp(String.raw`${date(start)}\s*[.일]?(?:\s*\([월화수목금토일](?:요일)?\))?\s*[~～–—-]\s*${endDate}(?!\d)`, "u")
+    .test(page.exhibitionPeriod || page.text);
 }
 
 function linkedIntroduction(page, isHeading) {
@@ -205,8 +207,12 @@ function extractFacts(text, f, page) {
   const phones = labeledValues(contactLabels).map(extractExhibitionPhone);
   const contacts = [...new Set([page.exhibitionPhone && normalizeExhibitionPhone(page.exhibitionPhone), ...phones].filter(Boolean))];
   if (contacts.length === 1) facts.phone = contacts[0];
+  const labeledHours = norm(page.exhibitionHours);
+  if (!known(f,"hours") && labeledHours.length <= 95 && /\d{1,2}\s*[:시]/u.test(labeledHours)) facts.hours = labeledHours;
+  const labeledAddress = norm(page.exhibitionAddress);
+  if (!known(f,"address") && /^(?:서울|경기).+(?:대로|로|길)\s*\d/u.test(labeledAddress)) facts.address = labeledAddress;
   for (const [key, re] of Object.entries(rules)) {
-    if (known(f, key)) continue;
+    if (known(f, key) || facts[key]) continue;
     const m = text.match(re);
     if (!m) continue;
     const v = norm(m[1])
@@ -219,21 +225,27 @@ function extractFacts(text, f, page) {
   }
   return facts;
 }
-function saveFacts(db, id, f, facts) {
+function saveFacts(db, id, f, facts, refresh = false, fallbackPriority = 0) {
   let changed = false;
-  for (const [k, { value: v, url }] of Object.entries(facts)) {
+  for (const [k, { value: v, url, priority = fallbackPriority }] of Object.entries(facts)) {
     if (!v) continue;
+    if (["administrator","super-admin","poster-ocr"].includes(f[k]?.actor) || db.get(
+      "SELECT 1 FROM changes WHERE event_id=? AND field=? AND actor IN ('administrator','super-admin') LIMIT 1", [id,k])) continue;
     if (known(f, k)) {
       const current = val(f, k);
-      if (k !== "phone" || current === v || normalizeExhibitionPhone(current) !== v) continue;
-      f[k] = { ...f[k], value: v };
-      changed = true;
-      continue;
+      if (current === v && (!refresh || (f[k]?.source?.priority || 0) >= priority)) continue;
+      if (refresh && (f[k]?.source?.priority || 0) > priority) continue;
+      if (!refresh || !["price","phone","hours","description"].includes(k)) {
+        if (k !== "phone" || normalizeExhibitionPhone(current) !== v) continue;
+        f[k] = { ...f[k], value: v };
+        changed = true;
+        continue;
+      }
     }
     f[k] = {
       value: v,
       actor: "naver-auto",
-      source: { provider: "네이버 검색 후보 페이지", url },
+      source: { provider: "전시 상세 페이지", url, priority },
       updated: new Date().toISOString(),
     };
     db.run(
@@ -246,15 +258,106 @@ function saveFacts(db, id, f, facts) {
   return changed;
 }
 function venueSources(db, id, fields) {
-  const row = db.get(`SELECT i.catalog_url,i.catalog_list_url,i.official_url
+  const row = db.get(`SELECT i.id,i.catalog_url,i.catalog_list_url,i.official_url
     FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?`, [id]);
-  return [...new Set([row?.catalog_list_url, row?.catalog_url, row?.official_url, ...museumWebsites(fields)].filter(Boolean))];
+  const pages = require("../../server/backend/facility-pages");
+  const saved = row ? pages.read(db,row.id) : {};
+  const urls = [...pages.listUrls(saved),row?.catalog_list_url, row?.catalog_url, row?.official_url, saved.social?.url, ...museumWebsites(fields)].filter(Boolean);
+  const year = val(fields,"start").slice(0,4);
+  if (urls.some(value => /^https?:\/\/sema\.seoul\.go\.kr\//iu.test(value)))
+    urls.push("https://sema.seoul.go.kr/kr/whatson/landing?whatsonMenuDivList=EX");
+  if (/^\d{4}$/u.test(year) && urls.some(value => /^(?:https?:\/\/)(?:www\.)?(?:ucf-uac|uac)\.or\.kr(?:\/|$)/iu.test(value)))
+    urls.push("https://uac.or.kr/newuac/performance/performance_06.php?toYear=" + year);
+  return [...new Set(urls)];
 }
 
 function collectionFingerprint(db, id, fields) {
-  return JSON.stringify(["official-priority-v3", naver.fingerprint(fields), venueSources(db, id, fields),
+  return JSON.stringify(["official-priority-v4", naver.fingerprint(fields), venueSources(db, id, fields),
     val(fields, "eventUrl") || val(fields, "url"),
     db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='seoul_culture_portal'", [id])?.source_url || ""]);
+}
+function titleMatchers(title) {
+  const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
+  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》]|\[([^\]]+)\])$/u)?.slice(1).find(Boolean);
+  const names = [...new Set([title, name, shortTitle].map(compact).filter((value) => value.length >= 4))];
+  if (compact(name).length === 3) names.push(compact(name));
+  const namesExhibition = (text) => names.some((candidate) => compact(text).includes(candidate));
+  const isHeading = text => [text, ...String(text).split(/\s+[|｜–—-]\s+/u)].some(part => {
+    const heading = part.normalize("NFKC").trim().replace(/^[“"‘']\s*|\s*[”"’']$/gu,"");
+    const cleaned = heading.replace(/^(?:20\d{2}년?\s+)?(?:\[\s*)?(?:특별기획전|기획전시|특별전|전시)\s*(?:\]\s*)?/u, "");
+    const quoted = heading.match(/[《〈「<«]([^》〉」>»]+)[》〉」>»]\s*(?:개막\s*안내|전시\s*안내|전시|\d{8}\s*-\s*\d{8})?\s*$/u)?.[1];
+    const simple = heading.replace(/^(?:예정|현재|지난)\s*전시\s*/u,"").split(/\s*[:：]\s*/u)[0];
+    return names.includes(compact(part)) || names.includes(compact(cleaned)) || Boolean(quoted && names.includes(compact(quoted))) ||
+      Boolean(shortTitle && compact(shortTitle).length >= 2 && compact(simple) === compact(shortTitle));
+  });
+  return { names, namesExhibition, isHeading };
+}
+function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") {
+  const title = val(fields, "title"), venue = val(fields, "venue");
+  const namesWithoutPark = venue.replace(/^\S+공원\s+(?=.{4,}(?:박물관|미술관|갤러리|창작공간))/u,"");
+  const venueNames = [...new Set([venue,namesWithoutPark])].flatMap(name=>name.replace(/\([^()]*\)/gu, "").split(/,\s*/u)).map(part => part
+    .split(/\s+(?=\d+층(?:\s|$))/u).map(compact).filter(Boolean)).filter(parts => parts.length);
+  const catalog = db.get(`SELECT i.id,i.catalog_url,i.catalog_list_url FROM institutions i JOIN links l ON l.institution_id=i.id
+    WHERE l.event_id=?`, [id]);
+  const registered = venueSources(db, id, fields);
+  const pages = require("../../server/backend/facility-pages");
+  const savedLists = pages.listUrls(catalog ? pages.read(db,catalog.id) : {});
+  const portal = externalPortalHome || db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='portal_homepage'", [id])?.value;
+  const roots = [...new Set([catalog?.catalog_url, ...registered, portal].filter(url => {
+    try { return url !== catalog?.catalog_list_url && !require("../../server/backend/facility-social").instagram(url) && Boolean(network.urlcheck(url)); } catch { return false; }
+  }))];
+  const hostOf = (url) => { try { return new URL(network.urlcheck(url)).hostname.replace(/^www\./i, ""); } catch { return ""; } };
+  const trusted = new Set([...roots, catalog?.catalog_list_url].map(hostOf).filter(Boolean));
+  const { names, isHeading, namesExhibition } = titleMatchers(title);
+  const compare = (page) => {
+    const headings = [...(page.exhibitionNames || []), ...(page.headings || []), ...(page.paragraphs || []).slice(0, 25)];
+    const personal = title.match(/^(.{2,30}?)\s+개인전\s*[《〈<]([^》〉>]+)[》〉>]/u);
+    const leadingTitle = compact(personal?.[2].replace(/\s+[A-Za-z][A-Za-z\s]+$/u,""));
+    const artistCorroborates = personal && page.text.includes(personal[1] + " 개인전");
+    const equivalent = heading => leadingTitle.length >= 2 && artistCorroborates &&
+      [...heading.matchAll(/[《〈<]([^》〉>]+)[》〉>]/gu)].some(match=>compact(match[1])===leadingTitle);
+    const foundTitle = headings.find(isHeading) || headings.find(equivalent) || (namesExhibition(page.socialCaption || "") ? title : "");
+    const matchesVenue = value => venueNames.some(parts => parts.every(part => part.length >= 2 && compact(value).includes(part)));
+    const pageText = page.text + " " + (page.socialCaption || "");
+    const foundVenue = page.exhibitionVenue || (matchesVenue(pageText) ? venue : "");
+    const roomMatches = page.exhibitionVenue && venueNames.some(([facility, room]) =>
+      room && compact(page.exhibitionVenue) === room && compact(pageText).includes(facility));
+    const labeledPeriod = page.exhibitionPeriod ? extractPeriod("전시기간 " + page.exhibitionPeriod) : null;
+    const foundPeriod = labeledPeriod || extractPeriod(page.text) || extractPeriod(page.socialCaption || "");
+    const shortPeriod = String(page.text).match(/(?<!\d)(\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?\s*[-–~～]\s*(\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})(?!\d)/u);
+    const asDate = (year,month,day) => "20" + year + "-" + month.padStart(2,"0") + "-" + day.padStart(2,"0");
+    const shortMatch = shortPeriod && asDate(...shortPeriod.slice(1,4))===val(fields,"start") &&
+      asDate(...shortPeriod.slice(4,7))===val(fields,"end");
+    const samePeriod = labeledPeriod ? labeledPeriod.start === val(fields,"start") && labeledPeriod.end === val(fields,"end") :
+      linkedPeriodMatches(page, fields) || shortMatch;
+    const artist = val(fields,"artist"), foundArtist = page.exhibitionArtist || "";
+    const evidence = {
+      title: { value:foundTitle || headings[0] || "", match:foundTitle ? "match" : page.exhibitionNames?.length ? "mismatch" : "unknown" },
+      venue: { value:foundVenue, match:matchesVenue(foundVenue) || roomMatches ? "match" :
+        /(?:박물관|미술관|갤러리|도서관|문화회관)/u.test(page.exhibitionVenue || "") ? "mismatch" : "unknown" },
+      period: { value:samePeriod ? { start:val(fields,"start"), end:val(fields,"end") } : foundPeriod,
+        match:samePeriod ? "match" : labeledPeriod ? "mismatch" : "unknown" },
+      artist: { value:foundArtist, match:artist && foundArtist && compact(foundArtist).includes(compact(artist)) ? "match" : "unknown" },
+    };
+    const score = Object.entries({title:40,venue:25,period:25,artist:10})
+      .reduce((sum,[key,weight]) => sum + (evidence[key].match === "match" ? weight : 0), 0);
+    const exact = ["title","venue","period"].every(key => evidence[key].match === "match");
+    return { score, state:exact && score >= 85 ? "approval_candidate" : score >= 65 ? "review_candidate" : "insufficient_evidence", evidence };
+  };
+  return {
+    roots,
+    listUrls: [...new Set([...savedLists,catalog?.catalog_list_url, ...require("./exhibition-site-profiles").siteLists(roots),
+      ...searchUrls.filter((url) => trusted.has(hostOf(url)) && /(?:boardList|\/list\.do)/i.test(url))].filter(Boolean))],
+    candidateUrls: [portal, ...searchUrls.filter((url) => trusted.has(hostOf(url)))].filter(Boolean),
+    titleMatches: isHeading,
+    titleLabelMatches: (label) => label.length <= 170 && (isHeading(label) ||
+      (namesExhibition(label) && /기간|장소|상세|첨부파일/u.test(label))),
+    compare,
+    searchTerm: title.match(/[《〈\[]([^》〉\]]+)[》〉\]]\s*$/u)?.[1] || title,
+    year: val(fields,"start").slice(0,4),
+    matches: page => compare(page).state === "approval_candidate",
+    introduction: (page) => pageIntroduction(page, title, isHeading) || linkedIntroduction(page, isHeading),
+  };
 }
 
 async function enrich(db, id, f, candidates, {
@@ -276,25 +379,24 @@ async function enrich(db, id, f, candidates, {
   const seoulDetail = db.get("SELECT source_url FROM gw_source_facts WHERE event_id=? AND field='seoul_culture_portal'", [id])?.source_url ||
     (eventUrl.startsWith("https://culture.seoul.go.kr/") ? eventUrl : "");
   const publicDetail = eventUrl === seoulDetail ? "" : publicExhibitionUrl(eventUrl) || eventUrl;
+  const cultureId = /^culture:(\d+)$/u.exec(id)?.[1];
+  const cultureDetail = cultureId ? "https://culture.go.kr/portal/cltInfo/oneCltInfo/oneCltInfoView.do?menuNo=200010&pblprfrSn=" + cultureId : "";
+  const portalHomepage = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='portal_homepage'", [id])?.value;
   const official = registeredOnly ? [...registry] : stage === "seoul_culture_portal" ? [seoulDetail].filter(Boolean) :
-    stage === "public_api_detail" ? [publicDetail].filter(Boolean) :
-    stage === "naver_search" ? [...registry, approvedUrl, publicDetail].filter(Boolean) : [
+    stage === "public_api_detail" ? [publicDetail, cultureDetail].filter(Boolean) :
+    stage === "naver_search" ? [...registry, approvedUrl, publicDetail, portalHomepage].filter(Boolean) : [
     approvedUrl, val(f, "eventUrl") || val(f, "url"), val(f, "placeUrl"), institution?.official_url,
   ].filter(Boolean);
   const approvedHosts = new Set(official.flatMap((url) => {
     try { return [new URL(network.urlcheck(url)).hostname.replace(/^www\./i, "")]; } catch { return []; }
   }));
-  const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
-  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》]|\[([^\]]+)\])$/u)?.slice(1).find(Boolean);
-  const names = [...new Set([title, name, shortTitle].map(compact).filter((value) => value.length >= 4))];
-  const namesExhibition = (text) => names.some((candidate) => candidate && compact(text).includes(candidate));
-  const isHeading = (text) => [text, ...String(text).split(/\s+[|｜–—-]\s+/u)].some((part) =>
-    names.includes(compact(part.replace(/^(?:20\d{2}년?\s+)?(?:\[\s*)?(?:특별기획전|기획전시|특별전|전시)\s*(?:\]\s*)?/u, ""))) ||
-    names.includes(compact(part)),
-  );
+  const { names, namesExhibition, isHeading } = titleMatchers(title);
   async function read(c) {
     try {
-      const safe = network.urlcheck(exhibitionUrl(c.url));
+      const source = exhibitionUrl(c.url);
+      if (require("../../server/backend/facility-social").instagram(source)) return null;
+      const safe = network.urlcheck(/^(?:www\.)?uac\.or\.kr$/iu.test(new URL(source).hostname)
+        ? publicExhibitionDetailUrl(source) || source : source);
       if (unique.has(safe)) return null;
       unique.add(safe);
       const host = new URL(safe).hostname;
@@ -305,7 +407,7 @@ async function enrich(db, id, f, candidates, {
       }
       const doc = await documents.get(safe);
       const government = /\.(?:go\.kr|or\.kr)$/iu.test(bareHost) && /(?:\.go\.kr$|^(?:museum|warmemo|sfac|dbfac|arko)\.or\.kr$)/iu.test(bareHost);
-      return { ...doc, text: norm(doc.text), candidate: c, official: c.portalHomepage || approvedHosts.has(bareHost) || (stage === "naver_search" && government) };
+      return { ...doc, text: norm(doc.text), candidate: c, official: c.portalHomepage || c.confirmedDetail || approvedHosts.has(bareHost) || (stage === "naver_search" && government) };
     } catch {
       return null;
     }
@@ -363,11 +465,13 @@ async function enrich(db, id, f, candidates, {
       const exactTitle = [...(page.headings || []), ...(page.exhibitionNames || []), ...(page.paragraphs || [])].some(isHeading);
       return (exactTitle || (page.socialCaption && namesExhibition(page.socialCaption))) && linkedPeriodMatches(page, f);
     }
-    if (page.candidate.listing || ![...(page.headings || []), ...(page.exhibitionNames || [])].some(isHeading)) return false;
+    const titles = [...(page.headings || []), ...(page.exhibitionNames || [])];
+    if (page.official) titles.push(...(page.paragraphs || []).slice(0,25));
+    if (page.candidate.listing || !titles.some(isHeading)) return false;
     if (stage) {
       const period = extractPeriod(page.text);
-      return Boolean(period && period.start === val(f, "start") && period.end === val(f, "end") &&
-        matching(f, page.text, page.candidate, names));
+      return Boolean((period ? period.start === val(f, "start") && period.end === val(f, "end") :
+        page.official && linkedPeriodMatches(page, f)) && matching(f, page.text, page.candidate, names));
     }
     if (!page.candidate.registry) return matching(f, page.text, page.candidate, names);
     const period = extractPeriod(page.text);
@@ -411,17 +515,20 @@ async function enrich(db, id, f, candidates, {
     }
     const offered = matched.map((page) => ({
       facts: {
-        ...extractFacts(page.text, latest, page),
+        ...extractFacts(page.text, refresh ? { ...latest, hours:undefined, phone:undefined, price:undefined } : latest, page),
         ...(registeredOnly && page.museumAddress ? { address: page.museumAddress } : {}),
       },
       url: page.url,
+      priority: page.official && !isPublicExhibitionPortal(page.url) ? 2 : 1,
     }));
     const facts = {};
     for (const key of new Set(offered.flatMap((page) => Object.keys(page.facts)))) {
-      const sources = offered.filter((page) => page.facts[key]);
+      const candidates = offered.filter((page) => page.facts[key]);
+      const priority = Math.max(...candidates.map(page=>page.priority));
+      const sources = candidates.filter(page=>page.priority === priority);
       const value = sources[0].facts[key];
       if (sources.every((page) => compact(page.facts[key]) === compact(value)))
-        facts[key] = { value, url: sources[0].url };
+        facts[key] = { value, url: sources[0].url, priority };
     }
     if (admissionOnly) {
       const missing = Object.fromEntries(["price", "phone"].filter((key) => facts[key] && !known(latest, key))
@@ -446,8 +553,10 @@ async function enrich(db, id, f, candidates, {
     const currentOriginal = stage && existing
       ? cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?", [id])?.original)
       : "";
+    const replacesPortalIntro = stage === "seoul_culture_portal" && existing?.source_url === seoulDetail &&
+      introduction?.official && introduction.url !== seoulDetail;
     const canStoreIntro = !existing || (existing.verification !== "human_verified" &&
-      (stage ? !currentOriginal || refresh : protectEdits && existing.verification === "auto_matched_official_url"));
+      (stage ? !currentOriginal || refresh || replacesPortalIntro : protectEdits && existing.verification === "auto_matched_official_url"));
     if (canStoreIntro && introduction) {
       db.run(
         "INSERT INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,'intro_draft',?,?,?) ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at",
@@ -459,7 +568,7 @@ async function enrich(db, id, f, candidates, {
     if (confirmedIntro && canStoreIntro) {
       storeSource(db, id, { original: introduction.original, url: introduction.url, verification: "auto_matched_official_url" });
     }
-    saveFacts(db, id, latest, facts);
+    saveFacts(db, id, latest, facts, refresh);
     db.run("UPDATE gw_naver_search SET fingerprint=? WHERE event_id=? AND fingerprint=?", [
       naver.fingerprint(latest), id, naver.fingerprint(f),
     ]);
@@ -471,7 +580,10 @@ async function enrich(db, id, f, candidates, {
 async function collectDirect(db, id, fields, { seen = new Set(), documents = new Map(), protectEdits = false, refresh = false, admissionOnly = false } = {}) {
   const options = { protectEdits, refresh, seen, documents, admissionOnly };
   const filled = () => admissionOnly && known(fields, "price") && known(fields, "phone");
-  const official = await enrich(db, id, fields, [], { ...options, registeredOnly: true, stage: "official_website" });
+  const confirmed = db.get(`SELECT source_url FROM gw_source_facts WHERE event_id=?
+    AND field IN ('official_detail','linked_exhibition_detail') ORDER BY checked_at DESC LIMIT 1`, [id])?.source_url;
+  const official = await enrich(db, id, fields, confirmed ? [{ url:confirmed, confirmedDetail:true }] : [],
+    { ...options, registeredOnly: true, stage: "official_website" });
   if (official === "official_website" || official === "manual_skip" || filled()) return official;
   const detail = await enrich(db, id, fields, [], { ...options, stage: "public_api_detail" });
   if (detail === "public_api_detail" || detail === "manual_skip" || filled()) return detail;
@@ -525,14 +637,20 @@ function createRunner(db) {
           if (prior.result !== "deferred" && (!failed || Date.now() - Date.parse(prior.checked_at) < 7 * 86400000)) continue;
         }
         const refresh = !fillOnly && (batch || (prior?.fingerprint.startsWith('["official-priority-') && prior.fingerprint !== autoFingerprint(f)));
-        if (!fillOnly && !refresh && cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?", [row.id])?.original)) continue;
+        const needsPortalPublisher = () => db.get(`
+          SELECT 1 FROM gw_source_facts p LEFT JOIN gw_verified_sources s ON s.event_id=p.event_id
+          WHERE p.event_id=? AND p.field='portal_homepage' AND (s.source_url IS NULL OR s.source_url=p.source_url)
+        `, [row.id]);
+        if (!fillOnly && !refresh && !needsPortalPublisher() &&
+            cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?", [row.id])?.original)) continue;
         const previousSearch = db.get("SELECT fingerprint,status,candidates FROM gw_naver_search WHERE event_id=?", [row.id]);
         let result = "needs_review",
           error = "";
         try {
           const seen = new Set();
           result = await collectDirect(db, row.id, f, { protectEdits: batch && !fillOnly, refresh, seen, documents, admissionOnly });
-          if (result === "unavailable") {
+          const portalFallback = !admissionOnly && result === "seoul_culture_portal" && needsPortalPublisher();
+          if (result === "unavailable" || portalFallback) {
             let candidates = [];
             if (previousSearch?.fingerprint === fp && ["ok", "empty"].includes(previousSearch.status)) {
               if (previousSearch.status === "ok") candidates = JSON.parse(previousSearch.candidates || "[]");
@@ -561,8 +679,11 @@ function createRunner(db) {
                 ],
               );
             } else if (config.naverId && config.naverSecret) result = "deferred";
-            if (candidates.length) result = await enrich(db, row.id, f, candidates, { protectEdits: batch && !fillOnly, refresh, stage: "naver_search", seen, documents, admissionOnly });
-            if (!["naver_search", "manual_skip", "deferred", "admission_contact_filled"].includes(result)) result = error ? "search_error" : "unavailable";
+            if (candidates.length) result = await enrich(db, row.id, f, candidates, {
+              protectEdits: batch && !fillOnly, refresh: refresh || Boolean(portalFallback), stage: "naver_search", seen, documents, admissionOnly,
+            });
+            if (!["naver_search", "manual_skip", "deferred", "admission_contact_filled"].includes(result))
+              result = portalFallback ? "seoul_culture_portal" : error ? "search_error" : "unavailable";
           }
         } catch (e) {
           result = "error";
@@ -610,4 +731,4 @@ function createRunner(db) {
     },
   };
 }
-module.exports = { createRunner, enrich, collectDirect, collectionFingerprint, extractPeriod, pageIntroduction, extractFacts };
+module.exports = { createRunner, enrich, collectDirect, collectionFingerprint, extractPeriod, pageIntroduction, extractFacts, browserInput, saveFacts, storeSource };

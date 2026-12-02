@@ -1,9 +1,10 @@
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { matchFacility, normalize } = require("./accessibility-api");
+const { matchFacility, normalize,addressAgrees } = require("./accessibility-api");
 const { regionKey, isSupportedExhibition } = require("./regions");
 const { exhibitionUrl } = require("./exhibition-url");
+const social = require("./facility-social");
 const DEFAULT_CSV = path.resolve(__dirname, "../../공식홈페이지.csv");
 const ACCESS = {
   "장애인용 출입문": "disabledEntrance",
@@ -11,7 +12,8 @@ const ACCESS = {
   "장애인 화장실": "accessibleRestroom",
   "장애인 전용 주차장": "accessibleParking",
 };
-const status = { 가능: "AVAILABLE", 불가능: "UNAVAILABLE", 불가: "UNAVAILABLE", "이용 가능": "AVAILABLE", "이용 불가": "UNAVAILABLE" };
+const status = { 가능: "AVAILABLE", 불가능: "UNAVAILABLE", 불가: "UNAVAILABLE", "이용 가능": "AVAILABLE", "이용 불가": "UNAVAILABLE",
+  "가능(공원 공용)": "AVAILABLE" };
 
 function parseCsv(text) {
   const rows = [];
@@ -36,8 +38,57 @@ function parseCsv(text) {
   return rows;
 }
 
+function catalogSocial(entry) {
+  const primary=social.splitChannels(entry["공식 홈페이지 후보"]);
+  const explicit=social.splitChannels(entry["공식 인스타그램"] || entry["인스타그램"]);
+  const other=social.splitChannels([entry["공식 블로그"],entry["공식 페이스북"]].filter(Boolean).join(" "));
+  const channels={...primary,...other,...explicit};
+  if(entry["공식 블로그"]) {
+    const listed=social.splitChannels(entry["공식 블로그"]);
+    channels.blog=listed.blog||listed.website||channels.blog;
+    channels.website=primary.website;
+  }
+  return {channels,evidence:entry["검증 상태"]==="검증"&&(explicit.instagram||primary.instagram&&!primary.website)?"catalog:verified":"",
+    blogEvidence:entry["검증 상태"]==="검증"&&channels.blog?"catalog:verified":""};
+}
+
+function syncFacilitySocialCatalog(db,filename=DEFAULT_CSV) {
+  const [header,...rows]=parseCsv(fs.readFileSync(filename,"utf8").replace(/^\uFEFF/u,""));
+  if(!header?.includes("시설 ID"))throw Error("전시장 CSV에 시설 ID가 필요합니다.");
+  return db.tx(()=>{
+    let registered=0;
+    for(const values of rows){
+      const entry=Object.fromEntries(header.map((key,index)=>[key,values[index]||""]));
+      const id="csv:"+entry["시설 ID"];
+      if(!db.get("SELECT 1 FROM institutions WHERE id=?",[id]))continue;
+      const {channels,evidence,blogEvidence}=catalogSocial(entry);
+      if(social.register(db,id,channels,evidence,blogEvidence))registered++;
+    }
+    return registered;
+  });
+}
+
 function catalogRows(db) {
   return db.all("SELECT id,name,api_address,catalog_region,catalog_aliases FROM institutions WHERE catalog_region IS NOT NULL");
+}
+
+function fillFacilityAddress(db, institutionId, region) {
+  const row=db.get("SELECT name,catalog_region,api_address FROM institutions WHERE id=?",[institutionId]);
+  if(!row || row.api_address) return "";
+  const area=row.catalog_region||regionKey(region);
+  if(!["서울","경기"].includes(area))return "";
+  const candidates=db.all("SELECT record FROM accessibility_facilities WHERE name_key=?",[normalize(row.name)])
+    .map(item=>JSON.parse(item.record)["도로명주소"]||"")
+    .filter(address=>address.startsWith(area)&&/(?:대로|로|길)\s*\d/u.test(address));
+  const distinct=new Map(candidates.map(address=>[normalize(address),address]));
+  if(distinct.size!==1)return "";
+  const address=distinct.values().next().value;
+  const conflicting=db.all("SELECT name,api_address FROM institutions WHERE id<>? AND api_address<>''",[institutionId])
+    .some(other=>normalize(other.name)===normalize(row.name)&&other.api_address.startsWith(area)&&
+      !addressAgrees(address,other.api_address));
+  if(conflicting)return "";
+  db.run("UPDATE institutions SET api_address=? WHERE id=? AND (api_address IS NULL OR trim(api_address)='')",[address,institutionId]);
+  return address;
 }
 
 function linkCatalogVenue(db, eventId, fields, venues = catalogRows(db)) {
@@ -62,7 +113,7 @@ function linkCatalogVenue(db, eventId, fields, venues = catalogRows(db)) {
   return match.id;
 }
 
-function importVenueCatalog(db, filename = DEFAULT_CSV) {
+function importVenueCatalog(db, filename = DEFAULT_CSV, { linkExisting = true } = {}) {
   if (!fs.existsSync(filename)) return null;
   const [header, ...rows] = parseCsv(fs.readFileSync(filename, "utf8").replace(/^\uFEFF/u, ""));
   if (!header || !["시설 ID", "시설명", "지역", "시설 주소"].every((key) => header.includes(key)))
@@ -92,25 +143,35 @@ function importVenueCatalog(db, filename = DEFAULT_CSV) {
         details: entry["배리어프리 상세정보"] || old.details || "",
         checkedAt: entry["배리어프리 확인일"] || old.checkedAt || null,
       };
+      const unverified = entry["검증 상태"] === "미검증";
+      const homepage = entry["공식 홈페이지 후보"];
+      const {channels,evidence,blogEvidence} = catalogSocial(entry);
       db.run(`INSERT INTO institutions(id,name,api_address,catalog_region,catalog_url,catalog_list_url,catalog_aliases,catalog_access)
         VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,
         api_address=coalesce(nullif(excluded.api_address,''), institutions.api_address), catalog_region=excluded.catalog_region,
-        catalog_url=coalesce(nullif(excluded.catalog_url,''), institutions.catalog_url),
+        catalog_url=CASE WHEN ? THEN NULL ELSE coalesce(nullif(excluded.catalog_url,''), institutions.catalog_url) END,
         catalog_list_url=coalesce(nullif(excluded.catalog_list_url,''), institutions.catalog_list_url),
         catalog_aliases=coalesce(excluded.catalog_aliases,institutions.catalog_aliases), catalog_access=excluded.catalog_access`,
-      [id, entry["시설명"], entry["시설 주소"], region, exhibitionUrl(entry["공식 홈페이지 후보"]),
-        exhibitionUrl(entry["전시 목록 URL"]), entry["별칭"] ? JSON.stringify(entry["별칭"].split(/[;|]/u).map(s=>s.trim())) : null, JSON.stringify(access)]);
+      [id, entry["시설명"], entry["시설 주소"], region, unverified ? "" : exhibitionUrl(channels.website || ((channels.instagram||channels.blog||channels.facebook) ? "" : homepage)),
+        exhibitionUrl(entry["전시 목록 URL"]), entry["별칭"] ? JSON.stringify(entry["별칭"].split(/[;|]/u).map(s=>s.trim())) : null, JSON.stringify(access), unverified ? 1 : 0]);
       report.venues++;
+      social.register(db,id,channels,evidence,blogEvidence);
       if (Object.keys(items).length) report.withAccessibility++;
     }
+    if (!linkExisting) return;
     const venues = catalogRows(db);
     for (const row of db.all("SELECT id,fields FROM events")) {
       const fields = JSON.parse(row.fields);
       if (!isSupportedExhibition(fields.region?.value,fields.genre?.value,fields.title?.value)) continue;
+      const identity = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[row.id]);
+      if (identity && !JSON.parse(identity.value).managedByWorker) {
+        report[db.get("SELECT 1 FROM links WHERE event_id=?",[row.id]) ? "matched" : "unmatched"]++;
+        continue;
+      }
       report[linkCatalogVenue(db, row.id, fields, venues) ? "matched" : "unmatched"]++;
     }
   });
   return report;
 }
 
-module.exports = { importVenueCatalog, linkCatalogVenue };
+module.exports = { importVenueCatalog, linkCatalogVenue, fillFacilityAddress, syncFacilitySocialCatalog };

@@ -45,4 +45,13 @@ async function lookup(title, venue, year) {
       }
     });
 }
-module.exports = { candidateLimit, dailyLimit, usageToday, reserve, fingerprint, lookup };
+async function lookupPlaces(query) {
+  if (!config.naverId || !config.naverSecret) throw Error("NAVER_NOT_CONFIGURED");
+  const host = "naverapihub.apigw.ntruss.com";
+  const url = new URL(`https://${host}/search/v1/local`);
+  url.search = new URLSearchParams({query, display:"5"});
+  const response = await network.request(url.href, {hosts:[host], timeout:7000, limit:100000,
+    headers:{"X-NCP-APIGW-API-KEY-ID":config.naverId, "X-NCP-APIGW-API-KEY":config.naverSecret}});
+  return JSON.parse(response.raw.toString("utf8")).items || [];
+}
+module.exports = { candidateLimit, dailyLimit, usageToday, reserve, fingerprint, lookup, lookupPlaces };

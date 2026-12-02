@@ -497,6 +497,13 @@ function addSearchFallback(input) {
 }
 
 const updateOfficialSearchFallback = addSearchFallback($("officialUrl"));
+function instagramSourceKind(value) {
+  try {
+    const url=new URL(value);
+    if (!/^https?:$/u.test(url.protocol)||!/^(?:www\.)?instagram\.com$/iu.test(url.hostname))return "";
+    return /^\/(?:p|reel|tv)\/[\w-]+\/?$/u.test(url.pathname)?"post":"profile";
+  } catch {return "";}
+}
 
 async function openEvent(id) {
   try {
@@ -507,7 +514,8 @@ async function openEvent(id) {
     const query = [data.fields.title?.value, data.fields.venue?.value].filter(Boolean).join(" ");
     eventSearchUrl = query ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(query) : "";
     $("naverCandidates").replaceChildren();
-    $("officialUrl").defaultValue = data.fields.eventUrl?.value || data.fields.url?.value || "";
+    const externalUrl=data.fields.eventUrl?.value || data.fields.url?.value || "";
+    $("officialUrl").defaultValue = instagramSourceKind(externalUrl) ? "" : externalUrl;
     $("officialUrl").value = $("officialUrl").defaultValue;
     updateOfficialSearchFallback();
     $("officialText").defaultValue = data.descriptionText || "";
@@ -520,6 +528,17 @@ async function openEvent(id) {
     $("fields").replaceChildren();
     renderEventFields(Object.fromEntries(Object.entries(data.fields).map(([key, field]) => [key, field?.value])));
     loadNaverStatus(id);
+    $("socialAuthor").value = $("socialOriginal").value = "";
+    $("socialPost").value = instagramSourceKind(externalUrl)==="post"?externalUrl:"";
+    $("socialProfile").value = "";
+    $("socialAccountLink").replaceChildren();
+    $("socialAccountLink").hidden=true;
+    $("socialAccountRegistration").hidden=true;
+    $("socialDrafts").replaceChildren();
+    $("posterReviews").replaceChildren();
+    $("socialApproved").replaceChildren();
+    $("socialStatus").textContent = "공식 계정을 확인하고 있어요.";
+    loadSocial(id);
 
     // 수정 화면 표시
     $("editor").hidden = false;
@@ -776,7 +795,9 @@ async function loadNaverStatus(id) {
     showCandidates(detail.search?.candidates || []);
     const source = detail.approved || detail.draft;
     if (source) {
-      for (const [key, value] of [["officialUrl", source.source_url], ["officialText", source.original]]) {
+      const kind=instagramSourceKind(source.source_url);
+      if(kind==="post"&&!$("socialPost").value)$("socialPost").value=source.source_url;
+      for (const [key, value] of [["officialUrl", kind?"":source.source_url], ["officialText", source.original]]) {
         const input = $(key);
         if (input.value !== input.defaultValue ||
             (key === "officialText" && (!value || (!detail.approved && input.value)))) continue;
@@ -816,6 +837,17 @@ function showCandidates(candidates) {
     b.className = "btn secondary";
     b.textContent = "출처 URL 선택";
     b.onclick = () => {
+      const kind=instagramSourceKind(candidate.url);
+      if(kind==="post"){
+        $("socialPost").value=candidate.url;
+        $("socialPost").focus();
+        return;
+      }
+      if(kind==="profile"){
+        $("socialProfile").scrollIntoView({block:"nearest"});
+        notice("인스타그램 프로필은 시설 계정입니다. 개별 게시물 주소를 선택해 주세요.");
+        return;
+      }
       $("officialUrl").value = candidate.url;
       updateOfficialSearchFallback();
       $("officialUrl").focus();
@@ -861,13 +893,156 @@ async function runNaver(force) {
   }
 }
 $("naverSearchBtn").onclick = () => runNaver(false);
+const socialLabel = status => ({
+  collection_success:"공개 정보 수집 및 전시 일치 확인", manual_confirmation:"관리자 직접 확인",
+  published_from_official_account:"공식 계정 소개 반영",
+  published_from_admin_registration:"관리자 등록으로 소개 반영",
+  login_required:"로그인 필요", access_blocked:"접근 제한", profile_no_post_links:"공개 프로필에 게시물 링크 없음",
+  transport_failed:"연결 실패", metadata_unavailable:"공개 메타데이터 부족", private_account:"비공개 계정",
+  rate_limited:"요청 제한", post_not_found:"게시물 없음", post_deleted:"삭제 응답",
+  inspection_pending:"공개 정보 확인 중", inspection_failed:"검사 실패", upstream_error:"인스타그램 서버 오류",
+  pending_review:"관리자 검토 대기", reviewed:"검토 완료", no_evidence:"확인 가능한 글자 근거 없음",
+  author_mismatch:"공식 계정과 작성 계정 불일치", exhibition_mismatch:"전시 정보 불일치 또는 근거 부족",
+  image_unavailable:"포스터 이미지 접근 실패", ocr_failed:"OCR 실패", review_candidate:"OCR 관리자 검토 필요",
+})[status] || status || "확인 기록 없음";
+const socialPath = id => "sns/events/" + encodeURIComponent(id);
+function socialLink(url) {
+  const link=document.createElement("a");
+  const href=navigationUrl(url);
+  if(href)link.href=href;
+  link.textContent=url;
+  link.target="_blank";
+  link.rel="noopener noreferrer";
+  return link;
+}
+function renderSocial(id,data) {
+  if(current!==id)return;
+  const profile=data.account.instagram_url;
+  $("socialAccountLink").replaceChildren(...(profile?[socialLink(profile)]:[]));
+  $("socialAccountLink").hidden=!profile;
+  $("socialAccountRegistration").hidden=Boolean(profile)||!data.account.facility_id;
+  if(!$("socialPost").value&&data.sourcePost)$("socialPost").value=data.sourcePost;
+  $("socialAccountApprove").disabled=!data.account.facility_id;
+  $("socialRegister").disabled=!data.account.facility_id;
+  $("socialAccountApprove").dataset.facility=data.account.facility_id||"";
+  $("socialStatus").textContent=[data.account.facility||"연결된 시설 없음",
+    data.account.sns_verified?"공식 계정 검증 완료":profile?"공식 계정 검토 필요":"등록된 공식 계정 없음",
+    "마지막 자동 수집 "+socialLabel(data.attempt?.status),
+    data.attempt?.checked_at||data.account.sns_last_checked_at].filter(Boolean).join(" · ");
+  $("socialApproved").replaceChildren(...data.approved.map(item=>{
+    const row=document.createElement("li");
+    row.append(document.createTextNode([item.title,item.username&&"@"+item.username,item.approved_at||item.checked_at,socialLabel(item.status)].filter(Boolean).join(" · ")+" "),socialLink(item.url));
+    return row;
+  }));
+  $("posterReviews").replaceChildren(...(data.posters||[]).map(item=>{
+    const box=document.createElement("details"), heading=document.createElement("summary"), image=document.createElement("a");
+    box.dataset.posterId=String(item.id);
+    box.open=Boolean($("posterReviews").querySelector(`details[data-poster-id="${item.id}"][open]`));
+    heading.textContent=socialLabel(item.status);
+    image.href="/api/super-admin/sns/poster/"+item.id;
+    image.target="_blank"; image.rel="noopener noreferrer"; image.textContent="원본 포스터 보기";
+    box.append(heading,image);
+    const labels={title:"전시명",artist:"작가명",period:"전시 기간",fee:"관람 요금",hours:"관람 시간",phone:"문의처",introduction:"전시 소개"};
+    for(const [key,value] of Object.entries(item.result.fields||{})){
+      const group=document.createElement("div"),row=document.createElement("p");
+      row.textContent=labels[key]+" · "+(value ? value.text+" · 신뢰도 "+({high:"높음",medium:"보통",low:"낮음"})[value.confidence]+
+        " · 이미지 근거 «"+value.quote+"» · 위치 "+value.box.join(", ") : "확인되지 않음");
+      group.append(row);
+      box.append(group);
+      if(!value)continue;
+      const history=(item.decisions||[]).filter(entry=>entry.field===key),last=history.at(-1);
+      const current=data.currentFields||{}, mapped={fee:"price",introduction:"description"};
+      const fields=key==="period"?["start","end"]:[mapped[key]||key];
+      const previous=fields.map(field=>current[field]||"").join(" ~ ");
+      const label=document.createElement("label"),entry=document.createElement(key==="introduction"?"textarea":"input");
+      label.className="field";label.append("승인할 "+labels[key],entry);
+      entry.value=last?.decision==="approve"?last.approved_value:value.text;
+      if(key==="period")entry.placeholder="YYYY-MM-DD ~ YYYY-MM-DD";
+      entry.readOnly=last?.decision==="approve";
+      const existing=document.createElement("p");existing.textContent="현재 값 · "+(previous||"없음");
+      group.append(existing,label);
+      const actions=last?.decision==="approve"?[["cancel","승인 취소"]]:
+        [["approve","항목 승인"],...(last?.decision==="reject"?[]:[["reject","반려"]])];
+      for(const [decision,text] of actions){
+        const button=document.createElement("button");button.type="button";button.className="btn secondary";button.textContent=text;
+        button.onclick=()=>{
+          const changed=decision==="approve"&&previous.replace(/[~\s]/gu,"")&&previous!==entry.value.trim();
+          if(changed&&!confirm("현재 값과 다릅니다. 원본과 기존 정보를 비교하고 변경을 승인할까요?"))return;
+          if(decision==="cancel"&&!confirm("이 항목의 승인을 취소하고 이전 값으로 되돌릴까요?"))return;
+          const expected=Object.fromEntries(fields.map(field=>[field,current[field]]));
+          submitSocial(button,id,"sns/poster/"+item.id,{field:key,decision,value:entry.value,confirmConflict:Boolean(changed),expected});
+        };
+        group.append(button);
+      }
+      if(history.length){
+        const log=document.createElement("ul");
+        for(const event of history){
+          const line=document.createElement("li");
+          line.textContent=[({approve:"승인",reject:"반려",cancel:"취소"})[event.decision],event.approved_value,event.actor,event.decided_at].filter(Boolean).join(" · ");
+          log.append(line);
+        }
+        group.append(log);
+      }
+    }
+    if(item.status==="pending_review"){
+      const button=document.createElement("button");
+      button.type="button";button.className="btn secondary";button.textContent="검토 완료로 표시";
+      button.onclick=()=>submitSocial(button,id,"sns/poster/"+item.id,{reviewed:true});
+      box.append(button);
+    }
+    return box;
+  }));
+  $("socialDrafts").replaceChildren(...data.drafts.map(item=>{
+    const box=document.createElement("details"), header=document.createElement("summary");
+    const check=item.inspection||{};
+    header.textContent=[item.approved_at?"전시 소개 반영 완료":"미반영 게시물",!item.approved_at&&socialLabel(check.status),check.ocrStatus&&socialLabel(check.ocrStatus)].filter(Boolean).join(" · ");
+    box.append(header,socialLink(item.url));
+    for(const text of [check.author&&"작성 계정 @"+check.author,check.hasPoster&&"공개 포스터 메타데이터 있음",
+      Object.keys(check.match||{}).length&&"검증 결과 "+Object.entries(check.match).map(([key,value])=>
+        ({title:"제목",venue:"시설",period:"기간",artist:"작가"})[key]+" "+({match:"일치",unknown:"미확인",mismatch:"불일치"})[value.match]).join(" · "),
+      item.manual_original,check.original,check.ocr&&"OCR 검토 초안\n"+check.ocr].filter(Boolean)){
+      const p=document.createElement("p");p.textContent=text;box.append(p);
+    }
+    return box;
+  }));
+}
+async function loadSocial(id) {
+  try {renderSocial(id,await api(socialPath(id)));}
+  catch(e){if(current===id)$("socialStatus").textContent=e.message;}
+}
+async function submitSocial(button,id,path,body) {
+  button.disabled=true;
+  try {
+    const result=await api(path,{method:"POST",body:JSON.stringify(body)});
+    if(current===id){
+      if(result.account)renderSocial(id,result);else await loadSocial(id);
+      if(result.published){
+        notice("인스타그램 전시 소개를 지원자 화면에 반영했어요.");
+        await loadNaverStatus(id);
+      } else if(result.publishError)notice(result.publishError,true);
+      if(path.endsWith("/approve"))await loadNaverStatus(id);
+    }
+  } catch(e){if(current===id)notice(e.message,true);}
+  finally{button.disabled=false;}
+}
+$("socialAccountApprove").onclick=()=>{
+  if(current&&confirm("시설의 공식 인스타그램 계정임을 직접 확인하셨나요?"))
+    submitSocial($("socialAccountApprove"),current,"sns/approve/"+encodeURIComponent($("socialAccountApprove").dataset.facility),
+      {profileUrl:$("socialProfile").value.trim(),confirmed:true});
+};
+$("socialRegister").onclick=()=>{
+  if(current)submitSocial($("socialRegister"),current,socialPath(current),
+    {url:$("socialPost").value.trim(),author:$("socialAuthor").value,original:$("socialOriginal").value});
+};
 $("naverRefreshBtn").onclick = () => runNaver(true);
 $("officialApproveBtn").onclick = async () => {
   if (!current) return;
   const id = current;
   const url = $("officialUrl").value.trim();
   const original = $("officialText").value.trim();
-  if (!url) return notice("공식 출처 URL을 입력해 주세요.", true);
+  if (!url && instagramSourceKind($("socialPost").value)==="post") return $("socialRegister").click();
+  if (!url) return notice("전시 웹페이지 URL을 입력해 주세요.", true);
+  if (instagramSourceKind(url)) return notice("인스타그램 출처는 아래 개별 게시물에서 등록해 주세요.",true);
   if (!confirm(original ? "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 원문을 승인·저장할까요?" : "전시 제목과 공식 출처가 일치하는지 확인하셨나요? 소개 원문을 비워 두고 출처를 저장할까요?")) return;
   $("officialApproveBtn").disabled = true;
   try {

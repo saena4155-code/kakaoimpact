@@ -52,7 +52,11 @@ function addressAgrees(a, b) {
   const road = (s) => String(s || "").match(/([가-힣0-9]+(?:로|길))\s*(\d+(?:-\d+)?)/);
   const ra = road(a),
     rb = road(b);
-  if (ra && rb) return normalize(ra[1]) === normalize(rb[1]) && ra[2] === rb[2];
+  if (ra && rb) {
+    const district = value => String(value).match(/(?:^|\s)([가-힣]+(?:시|군|구))(?=\s)/gu)?.at(-1)?.trim();
+    const da=district(a), db=district(b);
+    return (!da || !db || da === db) && normalize(ra[1]) === normalize(rb[1]) && ra[2] === rb[2];
+  }
   const prefix = (long, short) => long.startsWith(short) && !(/\d$/u.test(short) && /^\d/u.test(long.slice(short.length)));
   return prefix(x, y) || prefix(y, x);
 }
@@ -60,13 +64,14 @@ function matchFacility(venue, address, facilities) {
   const key = normalize(venue);
   if (!key) return null;
   const exact = facilities.filter((f) => normalize(f["시설명"]) === key);
+  const sameAddress = f => [f["도로명주소"],f["지번주소"]].some(value=>addressAgrees(address,value));
   if (exact.length === 1) {
     const f = exact[0],
       fa = f["도로명주소"] || f["지번주소"];
-    return address && fa && !addressAgrees(address, fa) ? null : f;
+    return address && fa && !sameAddress(f) ? null : f;
   }
   if (exact.length > 1) {
-    const matches = exact.filter((f) => addressAgrees(address, f["도로명주소"] || f["지번주소"]));
+    const matches = exact.filter(sameAddress);
     return matches.length === 1 ? matches[0] : null;
   }
   if (!address) return null;
@@ -76,7 +81,7 @@ function matchFacility(venue, address, facilities) {
       name.length >= 6 &&
       key.length >= 6 &&
       (name.includes(key) || key.includes(name)) &&
-      addressAgrees(address, f["도로명주소"] || f["지번주소"])
+      sameAddress(f)
     );
   });
   return close.length === 1 ? close[0] : null;
@@ -221,22 +226,22 @@ function createAccessibilityStore(db) {
       "SELECT i.id,i.name,i.api_address,i.catalog_access FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.catalog_region IS NOT NULL",
       [eventId],
     );
-    const initialized = db.get("SELECT 1 FROM institutions WHERE catalog_region IS NOT NULL LIMIT 1");
     let result;
     if (catalog) {
       const access = JSON.parse(catalog.catalog_access || "{}");
-      const items = mapAccessibility(null);
+      const primary = lookup(place.venue, place.address || catalog.api_address);
+      const fallback = primary.state !== "matched" && catalog.api_address && normalize(place.venue)!==normalize(catalog.name)
+        ? lookup(catalog.name, place.address || catalog.api_address) : primary;
+      const items = fallback.state === "matched" ? { ...fallback.items } : mapAccessibility(null);
       for (const [key, status] of Object.entries(access.items || {}))
         if (Object.hasOwn(items, key)) items[key] = { ...items[key], status, source: "csv" };
-      const known = Object.values(items).some((item) => item.source === "csv");
+      const known = fallback.state === "matched" || Object.values(items).some((item) => item.source === "csv");
       result = {
         state: known ? "matched" : "not_listed", reason: known ? null : "no_facility_data",
         facility: { id: catalog.id, name: catalog.name, address: catalog.api_address },
         items, sourceUrls: access.sourceUrls || (access.sourceUrl ? [access.sourceUrl] : []),
         details: access.details, checkedAt: access.checkedAt, extra: access.extra,
       };
-    } else if (initialized) {
-      result = { ...evaluate(place.venue, place.address, [], true), checkedAt: null };
     } else {
       result = lookup(place.venue, place.address);
     }
@@ -308,4 +313,5 @@ module.exports = {
   placeOf,
   placeKey,
   normalize,
+  addressAgrees,
 };

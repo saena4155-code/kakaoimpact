@@ -343,14 +343,17 @@ function handler(
 
 async function main() {
   const db = openDatabase(config.db);
-  const catalog = require("./venue-catalog").importVenueCatalog(db);
+  const catalog = require("./venue-catalog").importVenueCatalog(db, undefined, { linkExisting: false });
   if (catalog) console.log("전시장 CSV:", catalog);
   const core = createCore(db);
   const auth = createAuth(db);
   const accessibility = createAccessibilityStore(db);
   const accessibilityAPI = createAccessibilityAPI(config.accessibilityKey);
   // 새 전시가 저장되면 그 장소의 배리어프리를 바로 판정해 둔다(24시간 갱신을 기다리지 않음).
-  const worker = createWorker(core, createCultureAPI(core), createAI(core), { onEventSaved: accessibility.forEvent });
+  const refresh = require("./exhibition-refresh").createExhibitionRefresh(core, accessibility);
+  const worker = createWorker(core, createCultureAPI(core), createAI(core), {
+    onEventSaved: accessibility.forEvent, refreshExhibition:refresh.run,
+  });
   const naverAuto = require("../../admin/backend/naver-auto").createRunner(db);
   const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto));
   server.requestTimeout = 30000;
@@ -378,6 +381,7 @@ async function main() {
     naverAuto.stop();
     await stopAccessibility?.();
     await worker.stop();
+    await refresh.close();
     db.close();
   }
   server.on("error", async (e) => {
@@ -397,7 +401,7 @@ async function main() {
   server.listen(config.port, config.host, () => {
     console.log(`고루다 http://localhost:${config.port}`);
     worker.start();
-    if (config.accessibilityKey && !db.get("SELECT 1 FROM institutions WHERE catalog_region IS NOT NULL LIMIT 1"))
+    if (config.accessibilityKey)
       stopAccessibility = startAccessibilityRefresh(db, accessibilityAPI, accessibility);
   });
 }

@@ -2,6 +2,39 @@
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,seq TEXT UNIQUE NOT NULL,fields TEXT NOT NULL,created TEXT,last_seen TEXT,api_checked TEXT,official_checked TEXT);
 CREATE TABLE IF NOT EXISTS institutions(id TEXT PRIMARY KEY,name TEXT,api_place_url TEXT,api_address TEXT,api_phone TEXT,official_url TEXT,approved_hosts TEXT DEFAULT '[]',status TEXT DEFAULT 'pending',evidence TEXT DEFAULT '{}',updated TEXT);
 CREATE TABLE IF NOT EXISTS links(event_id TEXT PRIMARY KEY REFERENCES events(id),institution_id TEXT REFERENCES institutions(id));
+CREATE TABLE IF NOT EXISTS facility_social_channels(
+  institution_id TEXT PRIMARY KEY REFERENCES institutions(id),
+  instagram_url TEXT NOT NULL DEFAULT '', instagram_username TEXT NOT NULL DEFAULT '',
+  blog_url TEXT NOT NULL DEFAULT '', blog_verification_source TEXT NOT NULL DEFAULT '', facebook_url TEXT NOT NULL DEFAULT '',
+  sns_verified INTEGER NOT NULL DEFAULT 0, sns_verification_source TEXT NOT NULL DEFAULT '',
+  sns_last_checked_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS facility_social_posts(
+  institution_id TEXT NOT NULL REFERENCES institutions(id), event_id TEXT NOT NULL REFERENCES events(id),
+  url TEXT NOT NULL, username TEXT NOT NULL, published_at TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL, status TEXT NOT NULL, checked_at TEXT NOT NULL, approved INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(institution_id,event_id,url)
+);
+CREATE TABLE IF NOT EXISTS facility_social_reviews(
+  id INTEGER PRIMARY KEY, institution_id TEXT NOT NULL REFERENCES institutions(id),
+  event_id TEXT NOT NULL REFERENCES events(id), url TEXT NOT NULL,
+  manual_original TEXT NOT NULL DEFAULT '', manual_author TEXT NOT NULL DEFAULT '',
+  inspection TEXT NOT NULL DEFAULT '{}', checked_at TEXT NOT NULL DEFAULT '',
+  approved_at TEXT NOT NULL DEFAULT '', UNIQUE(event_id,url)
+);
+CREATE TABLE IF NOT EXISTS gw_poster_reviews(
+  id INTEGER PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), source_url TEXT NOT NULL,
+  image_hash TEXT NOT NULL, mime TEXT NOT NULL, image BLOB NOT NULL,
+  result TEXT NOT NULL, status TEXT NOT NULL, checked_at TEXT NOT NULL,
+  UNIQUE(event_id,source_url,image_hash)
+);
+CREATE TABLE IF NOT EXISTS gw_poster_decisions(
+  id INTEGER PRIMARY KEY, review_id INTEGER NOT NULL REFERENCES gw_poster_reviews(id),
+  event_id TEXT NOT NULL REFERENCES events(id), field TEXT NOT NULL, decision TEXT NOT NULL,
+  extracted TEXT NOT NULL, approved_value TEXT, previous_fields TEXT NOT NULL,
+  applied_fields TEXT NOT NULL, actor TEXT NOT NULL, decided_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gw_poster_decisions_review ON gw_poster_decisions(review_id,field,id);
 CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY,event_id TEXT,field TEXT,old_value TEXT,new_value TEXT,source TEXT,actor TEXT,created TEXT);
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,kind TEXT,target TEXT,field TEXT,base TEXT,proposed TEXT,evidence TEXT,status TEXT DEFAULT 'pending',created TEXT,decided TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS pending_unique ON reviews(kind,target,field,proposed) WHERE status='pending';

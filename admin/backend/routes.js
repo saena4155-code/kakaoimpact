@@ -32,6 +32,57 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     superAdmin.logout(cookies(req).gw_super_admin);
     return send({ ok: true }, 200, "application/json; charset=utf-8", { "Set-Cookie": adminCookie("", 0) });
   }
+  if (action.startsWith("sns/approve/") && req.method === "POST") {
+    if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
+    const facility=decodeURIComponent(action.slice("sns/approve/".length));
+    if (!db.get("SELECT 1 FROM institutions WHERE id=?",[facility])) throw httpError(404,"시설을 찾지 못했습니다.");
+    const input=await readJson(req,4096,"요청이 너무 큽니다.");
+    const social=require("../../server/backend/facility-social");
+    const account=social.instagram(input.profileUrl);
+    if (input.confirmed!==true || account?.kind!=="profile") throw httpError(400,"시설의 공식 계정을 확인한 뒤 프로필 주소를 입력해 주세요.");
+    const existing=social.accountForFacility(db,facility);
+    if(existing?.instagram_url) throw httpError(409,"이미 등록된 공식 계정이 있습니다.");
+    if(social.register(db,facility,{instagram:account},"admin:manual")===false)
+      throw httpError(409,"다른 시설에 연결된 계정입니다. 시설 ID를 확인해 주세요.");
+    return send({ok:true,instagram_url:account.url,instagram_username:account.username});
+  }
+  const socialEvent=/^sns\/events\/([^/]+)(?:\/(approve))?$/u.exec(action);
+  const posterImage=/^sns\/poster\/(\d+)$/u.exec(action);
+  if (posterImage && req.method==="GET") {
+    const image=db.get("SELECT mime,image FROM gw_poster_reviews WHERE id=?",[Number(posterImage[1])]);
+    if (!image) throw httpError(404,"포스터를 찾지 못했습니다.");
+    return send(Buffer.from(image.image),200,image.mime,{"Cache-Control":"private, no-store"});
+  }
+  if (posterImage && req.method==="POST") {
+    if (!sameOrigin) throw httpError(403,"잘못된 요청입니다.");
+    const input=await readJson(req,128000,"요청이 너무 큽니다.");
+    if (input.decision) {
+      const outcome=require("./poster-decisions").decidePosterField(db,Number(posterImage[1]),input,superAdmin.actor?.()||"super-admin");
+      if(outcome.generate) {
+        const core=require("../../server/backend/core").createCore(db);
+        const events=require("../../server/backend/events").createEvents(db,accessibility);
+        const easy=require("../../server/backend/easy-description").createEasyDescription(core,events);
+        outcome.easy=await easy.generateApprovedPoster(outcome.eventId);
+      }
+      return send({ok:true,...outcome});
+    }
+    if (input.reviewed!==true) throw httpError(400,"검토 여부를 확인해 주세요.");
+    const result=db.run("UPDATE gw_poster_reviews SET status='reviewed' WHERE id=? AND status='pending_review'",[Number(posterImage[1])]);
+    if (!result.changes) throw httpError(409,"검토 대기 결과를 찾지 못했습니다.");
+    return send({ok:true});
+  }
+  if (socialEvent) {
+    const id=decodeURIComponent(socialEvent[1]);
+    const posterReview=config.aiKey ? require("../../server/backend/poster-ocr").createPosterReview(require("../../server/backend/core").createCore(db)) : null;
+    const ocr=posterReview ? (raw,format,source)=>posterReview(id,source,raw,format) : undefined;
+    const review=require("./social-review").createSocialReview(db,{ocr});
+    if (req.method==="GET" && !socialEvent[2]) return send(review.list(id));
+    if (req.method==="POST") {
+      if (!sameOrigin) throw httpError(403,"잘못된 요청입니다.");
+      const input=await readJson(req,128000,"요청이 너무 큽니다.");
+      return send(socialEvent[2]?review.approve(id,input):await review.register(id,input));
+    }
+  }
   if (action === "accessibility-requests" && req.method === "GET") {
     const labels = mapAccessibility(null);
     const total = db.get("SELECT count(*) AS n FROM gw_access_requests WHERE resolved_at IS NULL AND rejected_at IS NULL").n;
@@ -173,10 +224,15 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       throw httpError(400, "올바른 공개 웹 URL을 입력해 주세요.");
     }
     if (input.confirmed !== true) throw httpError(400, "공식 출처를 직접 확인하고 승인해야 합니다.");
+    const social = require("../../server/backend/facility-social");
+    if (social.instagram(source)) throw httpError(400,"인스타그램 게시물은 시설 공식 인스타그램 영역에서 등록하고 승인해 주세요.");
+    db.tx(() => {
     db.run(
       "INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET original=excluded.original,source_url=excluded.source_url,verification=excluded.verification,verified_at=excluded.verified_at",
       [id, original, source, "human_verified", new Date().toISOString()],
     );
+    social.recordApproval(db,id,source);
+    });
     return send({ ok: true, original });
   }
   if (action === "events" && req.method === "GET") {

@@ -47,12 +47,13 @@ function parseJson(text) {
   }
 }
 function createAI(core, transport = network.request) {
-  async function askOpenAI(instruction, web) {
+  async function askOpenAI(instruction, web, image) {
     const payload = {
       model: config.model,
       instructions: INSTRUCTIONS,
       input: [{ role: "user", content: [
         { type: "input_text", text: instruction },
+        ...[image].flat().filter(Boolean).map(item=>({type:"input_image",image_url:`data:${item.type};base64,${item.data}`})),
       ] }],
       max_output_tokens: MAX_OUTPUT_TOKENS,
       store: false,
@@ -90,11 +91,11 @@ function createAI(core, transport = network.request) {
     }
     return { result: parseJson(text.join("\n")), sources };
   }
-  async function ask(instruction, web = false) {
+  async function ask(instruction, web = false, image) {
     if (!["gemini", "openai"].includes(config.aiProvider)) throw Error("AI_PROVIDER_UNSUPPORTED");
     if (!config.aiKey || !config.model) throw Error("AI_NOT_CONFIGURED");
     core.usage("ai");
-    if (config.aiProvider === "openai") return askOpenAI(instruction, web);
+    if (config.aiProvider === "openai") return askOpenAI(instruction, web, image);
     const payload = {
       systemInstruction: {
         parts: [
@@ -103,7 +104,7 @@ function createAI(core, transport = network.request) {
           },
         ],
       },
-      contents: [{ parts: [{ text: instruction }] }],
+      contents: [{ parts: [{ text: instruction }, ...[image].flat().filter(Boolean).map(item=>({inlineData:{mimeType:item.type,data:item.data}}))] }],
       generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
     };
     if (web) payload.tools = [{ google_search: {} }];
@@ -143,12 +144,35 @@ function createAI(core, transport = network.request) {
     return { result, sources, metadata };
   }
   return {
-    async easyDescription(facts) {
+    async readExhibitionPoster(images) {
+      const {result}=await ask(
+        "공개 전시 포스터 OCR이다. 첫 이미지는 방향 보정된 전체 원본이고 두 번째가 있으면 같은 이미지의 위·가운데·아래 확대본이다. " +
+        "한글과 영문을 이미지에 보이는 그대로 읽고 여러 줄은 줄바꿈을 보존한다. 아래 키만 JSON 객체로 반환한다. " +
+        "title(전시명, 기관명·로고와 구분), artist(작가명), period(전시 기간), fee(관람 요금), hours(관람 시간), phone(문의처), introduction(실제 인쇄된 전시 소개). " +
+        "항목이 없거나 글자가 흐리면 null을 쓴다. 다른 항목이나 맥락으로 빈칸을 추측하지 않는다. " +
+        "각 값은 {text,quote,box,confidence}다. quote는 보이는 글자의 직접 전사다. box는 첫 이미지 기준 왼쪽, 위, 오른쪽, 아래의 상대좌표 0~1000 배열이다. " +
+        "confidence는 high, medium, low 중 하나다. 제목과 작가가 확실하지 않으면 제안하지 않는다.",
+        false,images.map(item=>({type:item.type,data:item.raw.toString("base64")})));
+      return result;
+    },
+    async transcribeExhibitionImage(raw, type) {
+      const { result } = await ask(
+        '공개 전시 홍보 이미지에 실제로 적힌 전시 소개 본문만 그대로 옮긴다. 글을 번역하거나 지어내지 않는다. ' +
+        '제목, 운영 시간, 요금, 길 안내, 예약, 저작권을 제외하고 작품 내용 또는 작가 설명 문장만 옮긴다. ' +
+        '읽을 수 있는 본문이 없으면 빈 문자열을 쓴다. JSON 형식 {"text":""}만 반환한다.',
+        false, { type, data:raw.toString("base64") },
+      );
+      return typeof result.text === "string" ? result.text.slice(0, 6000) : "";
+    },
+    async easyDescription(facts, previous = "") {
       if (!String(facts.description || "").trim())
         throw Error(
           "전시 내용 원문이 없어 AI 쉬운 글을 만들 수 없어요. 지원자가 공식 소개를 확인하고 직접 작성해 주세요.",
         );
-      const { result } = await ask(EASY_DESCRIPTION_RULES + "\n사실 자료: " + JSON.stringify(facts));
+      const correction = previous ? "\n이전 답변이 형식 검사를 통과하지 못했어요. 원문을 바탕으로 다시 써요. " +
+        "한 문장씩 JSON 배열에 넣고, 최대 3문장, 문장마다 공백 포함 40자 이내, 한글·영문·숫자·공백만 써요. " +
+        "전시 제목에 기호가 있으면 제목을 생략해요. 각 문장은 해요체로 끝내요. 이전 응답: " + JSON.stringify(previous.slice(0,300)) : "";
+      const { result } = await ask(EASY_DESCRIPTION_RULES + "\n사실 자료: " + JSON.stringify(facts) + correction);
       const lines = Array.isArray(result.sentences)
         ? result.sentences
             .filter((x) => typeof x === "string")

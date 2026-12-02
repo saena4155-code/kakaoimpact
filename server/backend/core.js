@@ -7,6 +7,7 @@ const loads = (v, fallback = null) => (v ? JSON.parse(v) : fallback);
 const ident = (v) => crypto.createHash("sha256").update(v).digest("hex").slice(0, 24);
 const CRITICAL = new Set(["title", "start", "end", "venue", "price", "address", "hours", "closed"]);
 const FIELDS = new Set([
+  "artist",
   ...CRITICAL,
   "genre",
   "description",
@@ -16,8 +17,11 @@ const FIELDS = new Set([
   "eventUrl",
   "placeUrl",
   "placeSeq",
+  "venueOfficialName",
+  "venueOperatorName",
   "longitude",
   "latitude",
+  "exhibitionStatus",
 ]);
 function validDate(v) {
   return (
@@ -81,8 +85,10 @@ function createCore(db) {
           now(),
           now(),
         ]);
-      const start = values.start || f.start?.value,
-        end = values.end || f.end?.value;
+      const approvedField = key => ["administrator","super-admin","poster-ocr"].includes(f[key]?.actor) || db.get(
+        "SELECT 1 FROM changes WHERE event_id=? AND field=? AND actor IN ('administrator','super-admin') LIMIT 1", [id,key]);
+      const start = (!approvedField("start") && values.start) || f.start?.value,
+        end = (!approvedField("end") && values.end) || f.end?.value;
       const bad = (start && !validDate(start)) || (end && !validDate(end)) || (start && end && start > end);
       for (const [k, input] of Object.entries(values)) {
         let value = input;
@@ -100,13 +106,17 @@ function createCore(db) {
           continue;
         const old = f[k],
           next = { value, source, checkedAt: now(), actor };
-        if (existingId && old?.value && !/^(?:정보 미확인|미확인|미정|없음|-|null)$/iu.test(String(old.value).trim())) continue;
+        if (old && approvedField(k)) continue;
+        const publicUpdate = actor === "api" && old?.actor === "api" &&
+          ["start","end","price","phone","hours","description","eventUrl","exhibitionStatus"].includes(k);
+        if (existingId && !publicUpdate && old?.value && !/^(?:정보 미확인|미확인|미정|없음|-|null)$/iu.test(String(old.value).trim())) continue;
+        if (actor === "api" && old?.actor === "naver-auto" && ["price","phone","hours","description"].includes(k)) continue;
         if (actor === "official" && old) {
           if (old.value !== value && CRITICAL.has(k)) review("field", id, k, old, next, source);
           else if (old.value === value) old.officialCorroboration = next;
           continue;
         }
-        if (old && old.value !== value && CRITICAL.has(k)) {
+        if (old && old.value !== value && CRITICAL.has(k) && !publicUpdate) {
           review("field", id, k, old, next, source);
           continue;
         }
@@ -181,6 +191,8 @@ function createCore(db) {
           "UPDATE institutions SET official_url=?,approved_hosts=?,status='approved',evidence=?,updated=? WHERE id=?",
           [p.url, JSON.stringify(e.hosts), r.evidence, now(), r.target],
         );
+        const social = require("./facility-social");
+        social.register(db,r.target,social.splitChannels(p.url),"admin:institution");
         db.run(
           "UPDATE reviews SET status='superseded',decided=? WHERE kind='institution' AND target=? AND status='pending' AND id<>?",
           [now(), r.target, id],

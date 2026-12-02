@@ -14,6 +14,7 @@ const { catalogGroups, canReadGroupActivity } = require("./catalog-access");
 const { participantEasyText } = require("./easy-description");
 const { exhibitionSchedule } = require("./events");
 const isDiscoverable = ({ fields }) => {
+  if (fields.exhibitionStatus?.value === "cancelled") return false;
   const schedule = exhibitionSchedule(fields.start?.value, fields.end?.value, todayKST());
   return schedule && schedule.status !== "ended";
 };
@@ -427,14 +428,15 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         throw httpError(403, "전체 전시 보기 권한이 꺼져 있어요.");
       const participantEvent = (event) => ({
         id: event.id,
-        fields: Object.fromEntries(["title", "venue", "image", "poster", "thumbnail"].map((key) =>
+        venueIdentity: event.venueIdentity ? {kind:event.venueIdentity.kind,facilityName:event.venueIdentity.facilityName,subVenue:event.venueIdentity.subVenue} : undefined,
+        fields: Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail"].map((key) =>
           [key, { value: event.fields[key]?.value || "" }])),
         easyExplanation: participantEasyText(cards.workerExplanation(group.worker_id, event.id) || easy.cachedText(event.id)),
         proposed: Boolean(db.get("SELECT 1 FROM ut_exhibition_proposals WHERE group_id=? AND participant_id=? AND event_id=?",
           [group.id, user.id, event.id])),
       });
       if (catalog[1]) {
-        const event = events.easySource(decodeURIComponent(catalog[1]));
+        const event = events.detail(decodeURIComponent(catalog[1]));
         if (!isDiscoverable(event)) throw httpError(404, "현재 또는 예정인 전시만 찾아볼 수 있어요.");
         return [200, participantEvent(event)];
       }

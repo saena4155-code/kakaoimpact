@@ -23,6 +23,10 @@ function exhibitionSchedule(start, end, today) {
 }
 
 function createEvents(db, accessibility) {
+  const attachVenueIdentity = (event) => {
+    const fact = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[event.id]);
+    if (fact) event.venueIdentity = loads(fact.value,{});
+  };
   const publicEvent = (r, full = false) => {
     const fields = loads(r.fields, {});
     if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
@@ -67,6 +71,7 @@ function createEvents(db, accessibility) {
       const v = (k) => e.fields[k]?.value || "";
       const eventRegion = regionKey(v("region"));
       if (!isSupportedExhibition(eventRegion, v("genre"), v("title"))) continue;
+      if (v("exhibitionStatus") === "cancelled" && !ids) continue;
       e.fields.region = { ...e.fields.region, value: eventRegion };
       if (ids && !ids.has(e.id)) continue;
       if (keyword && !["title", "venue", "region", "address"].map(v).join(" ").toLowerCase().includes(keyword))
@@ -89,6 +94,7 @@ function createEvents(db, accessibility) {
     const interests = (q.get("interests") || "").split(",").filter(Boolean);
     const ranked = rankEvents(items, interests, sort);
     const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    for (const item of paged) attachVenueIdentity(item);
     if (q.get("includeAccessibility") !== "0") {
       for (const item of paged) item.accessibility = accessibility.forFields(item.fields, item.id);
     }
@@ -116,20 +122,32 @@ function createEvents(db, accessibility) {
 
   function detail(id) {
     const out = easySource(id);
+    const social = require("./facility-social");
+    if(social.instagram(out.verifiedSource?.source_url)?.kind==="post")
+      out.descriptionText=social.cleanInstagramIntroduction(out.descriptionText);
+    attachVenueIdentity(out);
+    if (out.venueIdentity?.kind === "online") delete out.fields.address;
     const inst = db.get("SELECT i.* FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=?", [id]);
+    const address = String(out.fields.address?.value || "").trim();
+    if (out.venueIdentity?.kind !== "online" && (!address || /^(?:정보\s*미확인|미확인|미정|[-–—])$/u.test(address))) {
+      const coso = id === "culture:409792" && /^코소\s*갤러리$/u.test(out.fields.venue?.value || "");
+      const venueAddress = inst?.api_address?.trim() || (coso ? "서울 중구 창경궁로5길 32 3층(산림동)" : "");
+      if (venueAddress) out.fields.address = { value:venueAddress, source:coso && !inst?.api_address ? "venue_official" : "venue_catalog" };
+    }
     out.institution = inst
       ? { name: inst.name, status: inst.status, official_url: inst.official_url, updated: inst.updated, phone: normalizeExhibitionPhone(inst.api_phone) }
       : null;
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
     const detailSources = db.all(`SELECT field,source_url,value FROM gw_source_facts WHERE event_id=?
-      AND field IN ('linked_exhibition_detail','official_detail','browser_verified_detail','seoul_culture_portal')`, [id]);
+      AND field IN ('linked_exhibition_detail','official_detail','browser_verified_detail','social_verified_detail','blog_verified_detail','seoul_culture_portal')`, [id]);
     const sourceDetail = (field) => detailSources.find(row => row.field === field);
     const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
     const unavailable = unavailableExhibitionUrls(id);
     const nondetail = [inst?.catalog_url, inst?.catalog_list_url, inst?.official_url, out.fields.placeUrl?.value].map(publicExhibitionUrl);
     const detailUrls = [
       manualUrl, confirmedPublisherDetail(id, out.fields.eventUrl?.value), sourceDetail("browser_verified_detail")?.value,
-      sourceDetail("linked_exhibition_detail")?.source_url, sourceDetail("official_detail")?.source_url,
+      sourceDetail("linked_exhibition_detail")?.source_url, sourceDetail("official_detail")?.source_url,sourceDetail("social_verified_detail")?.value,
+      sourceDetail("blog_verified_detail")?.value,
       approvedUrl, sourceDetail("seoul_culture_portal")?.source_url, out.fields.eventUrl?.value,
     ].map(publicExhibitionDetailUrl).filter(url => url && !unavailable.includes(url) && !nondetail.includes(url));
     out.publisherEventUrl = detailUrls.find(url => !isPublicExhibitionPortal(url)) || "";
@@ -137,6 +155,11 @@ function createEvents(db, accessibility) {
     const portalHomepage = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='portal_homepage'", [id])?.value;
     out.portalHomepageUrl = publicExhibitionUrl(portalHomepage);
     if (out.institution) {
+      const channels=require("./facility-social").accountForFacility(db,inst.id);
+      if(channels) {
+        const {instagram_url,blog_url,facebook_url,sns_verified}=channels;
+        out.institution.social={instagram_url,blog_url,facebook_url,sns_verified};
+      }
       const url = publicExhibitionUrl(out.institution.official_url);
       out.publicInstitutionUrl = unavailable.includes(url) ? "" : url;
       const catalogUrl = publicExhibitionUrl(inst.catalog_url);
@@ -146,7 +169,19 @@ function createEvents(db, accessibility) {
       const url = publicExhibitionUrl(out.fields.placeUrl.value);
       out.publicPlaceUrl = unavailable.includes(url) ? "" : url;
     }
-    out.accessibility = accessibility.forFields(out.fields, id);
+    const savedMap = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='naver_place_url'", [id])?.value;
+    const venueName = String(out.fields.venue?.value || "").replace(/\s+/gu, "");
+    const venueAddress = String(out.fields.address?.value || "");
+    const grimson = venueName === "갤러리그림손" && /인사동\s*10길\s*22(?!\d)/u.test(venueAddress);
+    out.naverMapUrl = [savedMap, out.publicPlaceUrl, grimson ? "https://map.naver.com/p/entry/place/12913724" : ""]
+      .map(publicExhibitionUrl).find(url => {
+        if (!url) return false;
+        const {hostname, pathname} = new URL(url);
+        return (hostname === "map.naver.com" && /^\/p\/entry\/place\/\d+\/?$/u.test(pathname)) ||
+          (/^(?:m\.)?place\.naver\.com$/u.test(hostname) && /^\/(?:place|restaurant|hospital)\/\d+(?:\/home)?\/?$/u.test(pathname));
+      }) || "";
+    const physicalFields = out.venueIdentity?.facilityName ? {...out.fields,venue:{value:out.venueIdentity.facilityName}} : out.fields;
+    out.accessibility = out.venueIdentity?.kind === "online" ? {state:"not_applicable",items:{}} : accessibility.forFields(physicalFields, id);
     out.history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",
       [id],

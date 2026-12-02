@@ -160,15 +160,35 @@
             <!-- 전시정보 입력 필드 -->
             <!-- JavaScript에서 동적으로 생성 -->
             <div id="fields"></div>
+            <section class="accessibility-panel" aria-labelledby="socialHeading">
+            <h3 id="socialHeading">공식 전시 출처</h3>
             <div id="officialSourceEditor" class="field full event-source-editor">
               <label class="field">전시 소개 원문 (선택)
                 <textarea id="officialText" rows="7" placeholder="공식 페이지에서 확인한 전시 소개를 입력해 주세요."></textarea>
               </label>
-              <label class="field">공식 출처 URL
+              <label class="field">전시 웹페이지 URL
                 <input id="officialUrl" type="url" placeholder="https://공식홈페이지/전시">
               </label>
               <button id="officialApproveBtn" class="btn primary" type="button">공식 원문 승인·저장</button>
             </div>
+
+              <h4>시설 공식 인스타그램</h4>
+              <p id="socialStatus" class="muted" role="status"></p>
+              <p id="socialAccountLink" hidden></p>
+              <div id="socialAccountRegistration" hidden>
+                <label class="field">공식 계정 주소 <input id="socialProfile" type="url"></label>
+                <button id="socialAccountApprove" class="btn secondary" type="button">공식 계정 등록</button>
+              </div>
+              <label class="field">개별 게시물 URL <input id="socialPost" type="url"></label>
+              <label class="field">직접 확인한 작성 계정명 (선택) <input id="socialAuthor" maxlength="31"></label>
+              <label class="field">직접 확인한 전시 소개 (선택) <textarea id="socialOriginal" rows="4" maxlength="20000"></textarea></label>
+              <button id="socialRegister" class="btn primary" type="button">게시물 등록하고 전시 소개 반영</button>
+              <div id="socialDrafts"></div>
+              <h4>포스터 OCR 검토</h4>
+              <div id="posterReviews"></div>
+              <h4>이 시설의 승인된 게시물</h4>
+              <ul id="socialApproved"></ul>
+            </section>
 
             <section class="accessibility-panel" aria-labelledby="accessibilityHeading">
               <h3 id="accessibilityHeading">배리어프리 시설</h3>

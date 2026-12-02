@@ -76,6 +76,8 @@ const h = (s) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const val = (e, k) => e?.fields?.[k]?.value || "";
+const facilityName = (e) => e?.venueIdentity?.facilityName || val(e,"venue");
+const subVenue = (e) => e?.venueIdentity?.subVenue || "";
 const img = (e) =>
   ["image", "poster", "thumbnail", "imageUrl", "img", "photo"]
     .map((k) => val(e, k))
@@ -93,21 +95,25 @@ const safeHttpUrl = (value) => {
   }
 };
 function eventLinks(e) {
-  const venue = val(e, "venue"),
+  const online = e.venueIdentity?.kind === "online";
+  const venue = facilityName(e),
     address = val(e, "address");
   const query = address || venue;
   const publisherUrl = safeHttpUrl(e.publisherEventUrl);
+  const exhibitionQuery = [val(e, "title"), venue].filter(Boolean).join(" ");
+  const guideUrl = publisherUrl || "https://search.naver.com/search.naver?query=" + encodeURIComponent(exhibitionQuery);
+  const directMapUrl = safeHttpUrl(e.naverMapUrl);
+  const mapUrl = online ? "" : directMapUrl || (query ? "https://map.naver.com/p/search/" + encodeURIComponent(query) : "");
   const links = [];
-  if (publisherUrl)
+  links.push(
+    `<a class="event-link" href="${h(guideUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 보기 ↗</a>`,
+  );
+  if (mapUrl)
     links.push(
-      `<a class="event-link" href="${h(publisherUrl)}" target="_blank" rel="noopener noreferrer">🔗 전시 보기 ↗</a>`,
-    );
-  if (query)
-    links.push(
-      `<a class="event-link" href="https://map.naver.com/p/search/${encodeURIComponent(query)}" target="_blank" rel="noopener noreferrer">📍 네이버 지도에서 위치 확인 ↗</a>`,
+      `<a class="event-link" href="${h(mapUrl)}" target="_blank" rel="noopener noreferrer">📍 네이버 지도에서 위치 확인 ↗</a>`,
     );
   return links.length
-    ? `<section class="event-links"><h3>🔗 전시 안내 · 오시는 길</h3><p class="sub">${h(query || "위치 정보 없음")}</p><div class="event-link-grid">${links.join("")}</div><p class="sub">지도는 장소 검색 결과로 연결돼요. 방문 전에 위치를 확인해 주세요.</p></section>`
+    ? `<section class="event-links"><h3>🔗 전시 안내 · 오시는 길</h3><p class="sub">${h(query || "위치 정보 없음")}</p><div class="event-link-grid">${links.join("")}</div>${mapUrl && !directMapUrl ? '<p class="sub">지도는 장소 검색 결과로 연결돼요. 방문 전에 위치를 확인해 주세요.</p>' : ""}</section>`
     : "";
 }
 const btn = (txt, fn, kind = "") => `<button class="btn ${kind}" data-action="${fn}">${txt}</button>`;
@@ -306,7 +312,7 @@ function joinForm(label = "그룹 들어가기") {
 }
 function card(e) {
   if (S.user?.role === "participant") return `<article class="event gw-participant-exhibit">${poster(e)}
-    <div class="info"><h3>${h(val(e, "title"))}</h3><p>${h(val(e, "venue"))}</p>
+    <div class="info"><h3>${h(val(e, "title"))}</h3><p>${h(facilityName(e))}</p>
     ${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : ""}<div class="gw-proposal-actions">
     <button type="button" class="btn outline" data-action="detail" data-id="${h(e.id)}">전시 보기</button>
     ${proposalButton(e)}</div></div></article>`;
@@ -478,6 +484,7 @@ function accessStatus(value) {
 }
 function accessibilityView(data) {
   const a = data && typeof data === "object" ? data : {};
+  if (a.state === "not_applicable") return '<p class="sub">온라인 전시에는 방문 시설 접근성 정보가 해당되지 않아요.</p>';
   const unmatched = !a.adminUpdatedAt && (!a.facility || a.state === "not_listed" || a.reason === "no_match");
   const items = ACCESS_ITEMS.map(([key, emoji, name]) => {
     const raw = a.items?.[key];
@@ -745,22 +752,25 @@ function detailView() {
   if (!e) return home();
   if (S.user?.role === "participant") return `<button class="back" data-action="page" data-value="search">← 전시 목록</button>
     <section class="panel gw-participant-exhibit">${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2>
-    <p>${h(val(e, "venue"))}</p>${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` :
+    <p>${h(facilityName(e))}</p>${subVenue(e) ? `<p>${h(subVenue(e))}</p>` : ""}${val(e,"artist") ? `<p>작가 ${h(val(e,"artist"))}</p>` : ""}${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` :
       '<p class="sub">쉬운 소개가 아직 없어요.</p>'}${proposalButton(e)}</section>`;
   let content = "";
   if (S.tab === "edit") return workerEditView();
-  if (S.tab === "basic")
+  if (S.tab === "basic") {
     content = [
-      ["장소", val(e, "venue")],
-      ["주소", val(e, "address")],
+      ["장소", facilityName(e)],
+      ...(val(e,"artist") ? [["작가",val(e,"artist")]] : []),
+      ...(subVenue(e) ? [["세부 전시장",subVenue(e)]] : []),
+      ["주소", e.venueIdentity?.kind === "online" ? "해당 없음" : val(e, "address")],
       ["기간", `${val(e, "start")} ~ ${val(e, "end")}`],
+      ["관람 시간", val(e, "hours")],
       ["요금", val(e, "price")],
       ["문의", [val(e, "phone"), e.institution?.phone].find((phone) => /\d/.test(phone || ""))],
     ]
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
       .join("") +
       `<section class="line"><b>설명</b>${exhibitionDescription(e.descriptionText ?? val(e, "description")) || '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}</section>`;
-  else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? accessCommunityView() : "");
+  } else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? accessCommunityView() : "");
   else
     content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3><p class="sub">AI가 기본정보의 전시 설명을 쉬운 말로 바꿔요.</p>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "AI 쉬운 설명을 만들려면 전시 소개가 필요해요. 소개가 없으면 지원자가 쉬운 설명을 직접 작성할 수 있어요.")}</p>`}${S.user?.role === "worker" ? `<button class="btn outline gw-edit-easy" data-action="tab" data-value="edit">✏️ 쉬운 설명 편집</button>` : ""}</section>`;
   return `<button class="back" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : "search"}">← ${S.returnToChoose ? "후보 목록으로" : S.detailFromResults ? "투표 결과" : "전시 목록"}</button>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2><p class="sub">${h(val(e, "venue"))}</p><div class="tabs">${[

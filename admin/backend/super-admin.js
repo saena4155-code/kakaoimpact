@@ -10,6 +10,7 @@ function createSuperAdmin() {
   const hash = sha256;
   const allowLogin = rateLimiter(6, 15 * 60 * 1000); // IP당 15분 6회
   return {
+    actor: () => creds.username,
     allowLogin,
     async login(username, password) {
       const correct = await verifyPassword(String(password || ""), creds.password_hash);
