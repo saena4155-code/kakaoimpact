@@ -33,6 +33,8 @@ const GWPlay = (() => {
     keep: "이번 후보에서 남길 것",
     add: "새로 넣을 후보",
     roundReason: "다시 고르는 이유(선택)",
+    roundTo: "받는 사람",
+    roundToNone: "다시 고르기를 받을 사람을 한 명 이상 골라 주세요.",
     makeRound: "새로 고르기 시작",
     loading: "참여자 정보를 불러오는 중…",
     retry: "다시 불러오기",
@@ -141,8 +143,8 @@ const GWPlay = (() => {
     let content;
     if (name === "round-ready") {
       return `<section class="panel gwp gwp-flow"><h2 role="status">새로 고르기가 시작됐어요</h2>
-        <p>${G.screen.roundNo}번째 고르기 · 전시 ${G.screen.count}개</p>
-        <p>참여자 화면에 새 후보가 표시돼요.</p>${button("", "새 투표 결과 보기")}</section>`;
+        <p>${G.screen.roundNo}번째 고르기 · 전시 ${G.screen.count}개${G.screen.people ? ` · 받는 사람 ${G.screen.people}명` : ""}</p>
+        <p>고른 참여자 화면에만 새 후보가 표시돼요.</p>${button("", "새 투표 결과 보기")}</section>`;
     } else if (name === "coordinate") {
       const lines = guideLines(s);
       const replyLabels = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
@@ -218,7 +220,9 @@ const GWPlay = (() => {
   }
   function responsesSection(s) {
     const current = s.rounds.at(-1);
+    // 다시 고르기를 일부에게만 보냈으면 그 사람들만 보여 준다
     const rows = s.participants
+      .filter((p) => !current.recipientIds || current.recipientIds.includes(p.clientId))
       .map(
         (p) =>
           `<li class="gwp-person-block"><b>${h(p.alias)}</b>${p.current ? answerChips(s, current.eventIds, p.current.answers) : `<p class="sub">${COPY.notYet}</p>`}</li>`,
@@ -306,9 +310,25 @@ const GWPlay = (() => {
           <button type="button" class="btn outline" data-action="gwp-round-browse">전시 추가하기</button>
         </fieldset>
         <label class="field">${COPY.roundReason}<input name="reason" value="${h(draft?.reason || "")}" maxlength="500" autocomplete="off"></label>
+        ${roundRecipients(s, draft)}
         <button type="submit" class="btn outline">${COPY.makeRound}</button>
         <div data-round-feedback aria-live="polite"></div>
       </form></section>`;
+  }
+
+  // 받는 사람: 이 투표에 초대된 참여자 중에서 고른다(처음에는 모두 선택).
+  function roundRecipients(s, draft) {
+    const people = s.participants;
+    const chosen = (id) => (draft?.recipients ? draft.recipients.has(id) : true);
+    const group = s.session.groupName
+      ? `<label class="field">보낼 그룹<select disabled><option>${h(s.session.groupName)} · 참여자 ${people.length}명</option></select></label>`
+      : "";
+    return `<h3>${COPY.roundTo}</h3>${group}<div class="wire-recipients gwp-round-recipients">${
+      people.length
+        ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="roundRecipientAll" ${people.every((p) => chosen(p.clientId)) ? "checked" : ""}></label>` +
+          people.map((p) => `<label><span class="wire-avatar" aria-hidden="true">${h(p.alias.slice(0, 1))}</span><strong>${h(p.alias)}</strong><input type="checkbox" name="roundRecipient" value="${h(p.clientId)}" ${chosen(p.clientId) ? "checked" : ""}></label>`).join("")
+        : '<p class="sub">이 투표에 참여자가 없어요.</p>'
+    }</div>`;
   }
 
   function browsingRound() {
@@ -323,6 +343,7 @@ const GWPlay = (() => {
       sessionId: summary.session.id, roundNo: round.no, current, browsing: true,
       reason: fields.get("reason"),
       checked: new Set(fields.getAll("eventIds")),
+      recipients: new Set(fields.getAll("roundRecipient")),
       extra: [...form.querySelectorAll('[name="eventIds"]')].map((input) => input.value).filter((id) => !current.includes(id)),
     };
   }
@@ -544,6 +565,11 @@ const GWPlay = (() => {
         feedback.textContent = "새 후보를 1~10개 골라 주세요.";
         return true;
       }
+      const recipientIds = fd.getAll("roundRecipient");
+      if (!recipientIds.length) {
+        feedback.textContent = COPY.roundToNone;
+        return true;
+      }
       const button = form.querySelector('button[type="submit"]');
       if (button.disabled) return true;
       button.disabled = true;
@@ -562,9 +588,10 @@ const GWPlay = (() => {
         const result = await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/rounds`, {
           eventIds,
           reason: String(fd.get("reason") || "").trim(),
+          recipientIds,
         });
         G.roundDraft = null;
-        G.screen = { sessionId, name: "round-ready", roundNo: result.roundNo, count: eventIds.length };
+        G.screen = { sessionId, name: "round-ready", roundNo: result.roundNo, count: eventIds.length, people: recipientIds.length };
         render();
         S.results = await api("/api/ut/results/" + encodeURIComponent(sessionId));
         await reload(sessionId);
@@ -581,6 +608,12 @@ const GWPlay = (() => {
 
   document.addEventListener("change", (event) => {
     const form = event.target.form;
+    if (form?.id === "gwp-round-form" && ["roundRecipient", "roundRecipientAll"].includes(event.target.name)) {
+      const all = form.querySelector('[name="roundRecipientAll"]');
+      const people = [...form.querySelectorAll('[name="roundRecipient"]')];
+      if (event.target === all) people.forEach((input) => { input.checked = all.checked; });
+      all.checked = people.every((input) => input.checked);
+    }
     if (form?.id === "gwp-prep-form" && form.dataset.section === "contact") {
       form.elements.preview.value = contactText(new FormData(form).getAll("item"));
     }

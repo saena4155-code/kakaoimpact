@@ -8,8 +8,8 @@
 //   카드 화면: "어느 전시에 가고 싶어요?" + 카드 2열
 //     아래 고정 바: 스티커 트레이(좋아요·모르겠어요·싫어요) + 선택 완료
 //     스티커를 고르고 카드를 누르면 붙고, 스티커 없이 카드를 누르면 설명 카드가 뒤집혀 열린다.
-//   완료 화면: "다 골랐어요" + 고른 결과. 스티커를 누르고 다른 전시를 누르면 서로 자리를 바꾼다(바로 저장).
-//     홈으로 가기 / 다시 고르기
+//   완료 화면: "다 골랐어요" + 고른 결과. 선택을 마친 뒤에는 스티커를 옮기거나 다시 고를 수 없다.
+//     홈으로 가기
 //
 // 디자인이 나오기 전이라 색·모양은 지금 고루다 스타일을 쓰고, 그림 자리는 ART의 이모지로 채워 둔다.
 // 문구는 COPY, 그림은 ART 한곳에 모았다(UX 라이팅·디자인 단계에서 이 두 객체만 바꾸면 된다).
@@ -70,11 +70,8 @@ const COPY = {
   doneTop: "투표 결과",
   doneTitle: "다 골랐어요",
   doneBody: "지원자와 함께 확인해 볼게요",
-  moveHint: "스티커는 누르면 옮길 수 있어요",
-  movePicked: "어디로 옮길까요? 다른 전시를 눌러요.",
-  moved: "스티커를 옮겼어요.",
+  doneHint: "고른 결과가 지원자 선생님께 전해졌어요.",
   toHome: "홈으로 가기",
-  again: "다시 고르기",
   closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
   restored: "전에 붙이던 스티커를 다시 가져왔어요.",
   leaveDevice: "이 기기에서 나가기",
@@ -119,7 +116,6 @@ const P = {
     try { return localStorage.getItem("goruda-detail-mode") === "pages" ? "pages" : "all"; } catch { return "all"; }
   })(), // all: 한 페이지에 다 보기 | pages: 페이지 나눠서 보기(이 기기에 기억)
   detailPage: { id: null, index: 0 }, // 페이지 나눠서 보기에서 지금 보는 쪽
-  picked: null, // 완료 화면에서 옮기려고 누른 eventId
   sending: false,
   error: "",
   notice: "",
@@ -513,17 +509,13 @@ function doneView() {
   const r = P.round;
   const answers = r.confirmed?.answers || {};
   const editable = r.open;
+  // 선택을 마친 결과는 보기만 한다(스티커를 옮길 수 없다).
   const tiles = r.cards
     .map((c) => {
       const s = stickerOf(answers[c.id]);
-      return `<div class="pl-result ${P.picked === c.id ? "is-picked" : ""} ${P.picked && P.picked !== c.id ? "is-target" : ""}" data-card="${h(c.id)}">
-        ${
-          editable
-            ? `<button class="pl-result-hit" data-act="move" data-id="${h(c.id)}" aria-pressed="${P.picked === c.id}" aria-label="${h(`${c.title}: ${s?.label || ""} 스티커. ${P.picked && P.picked !== c.id ? "여기로 옮기기" : "눌러서 옮기기"}`)}"></button>`
-            : ""
-        }
+      return `<div class="pl-result" data-card="${h(c.id)}">
         <span class="pl-result-photo">${photoOrEmpty(c.photos[0])}${stickerChip(answers[c.id], "pl-sticker-sm")}</span>
-        <strong>${h(c.title)}</strong>${editable ? "" : `<span class="pl-sr">: ${h(s?.label || "")}</span>`}
+        <strong>${h(c.title)}</strong><span class="pl-sr">: ${h(s?.label || "")}</span>
       </div>`;
     })
     .join("");
@@ -533,10 +525,9 @@ function doneView() {
     <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
     <p class="pl-done-sub">${h(COPY.doneBody)}</p>
     <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
-    <p class="pl-hint" role="status">${h(editable ? (P.picked ? COPY.movePicked : P.notice || COPY.moveHint) : COPY.closedNote)}</p>
+    <p class="pl-hint" role="status">${h(editable ? COPY.doneHint : COPY.closedNote)}</p>
     <div class="pl-done-actions">
       <button class="pl-secondary pl-wide" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
-      ${editable ? `<button class="pl-primary pl-wide" data-act="again">${h(COPY.again)}</button>` : ""}
     </div>
   </div>`;
 }
@@ -711,7 +702,7 @@ async function openRound(roundId, { edit = false } = {}) {
       return;
     }
   }
-  Object.assign(P, { round: r, active: null, detail: null, picked: null, notice: "" });
+  Object.assign(P, { round: r, active: null, detail: null, notice: "" });
   if (r.confirmed && (!edit || !r.open)) {
     P.view = "done";
     store.clear(r.roundId);
@@ -964,39 +955,6 @@ async function act(name, el, event) {
         }
         break;
       }
-      case "move": {
-        // 완료 화면: 스티커를 누르고 → 다른 전시를 누르면 두 스티커가 자리를 바꾼다
-        if (!P.picked || P.picked === id) {
-          P.picked = P.picked === id ? null : id;
-          P.notice = "";
-          render();
-          break;
-        }
-        const a = P.picked;
-        const before = { [a]: stickerEl(a)?.getBoundingClientRect(), [id]: stickerEl(id)?.getBoundingClientRect() };
-        const next = {
-          ...P.round.confirmed.answers,
-          [a]: P.round.confirmed.answers[id],
-          [id]: P.round.confirmed.answers[a],
-        };
-        P.picked = null;
-        try {
-          await submit(next);
-          P.notice = COPY.moved;
-        } catch (e) {
-          if (e.status === 409 || e.status === 410) await openRound(P.round.roundId).catch(() => {});
-          throw e;
-        }
-        render();
-        flyFrom(a, before[id], 380);
-        flyFrom(id, before[a], 380);
-        break;
-      }
-      case "again":
-        await openRound(P.round.roundId, { edit: true });
-        render();
-        window.scrollTo(0, 0);
-        break;
       case "leave":
         if (!confirm(COPY.leaveConfirm)) break;
         await post("/api/play/logout", {});
@@ -1045,10 +1003,7 @@ app.addEventListener("click", (e) => {
 app.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (P.detail) act("detail-close", app);
-  else if (P.picked) {
-    P.picked = null;
-    render();
-  } else if (P.active) {
+  else if (P.active) {
     P.active = null;
     render();
   }

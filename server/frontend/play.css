@@ -238,7 +238,8 @@ button:disabled {
   border-radius: 12px;
   border: 2px solid #fff;
   margin-left: -12px;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--pl-soft);
   overflow: hidden;
   font-size: 1rem;
 }
@@ -273,7 +274,8 @@ button:disabled {
   width: 42px;
   height: 42px;
   flex: none;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--pl-soft);
   border-radius: 8px;
 }
 .pl-shared-results {
@@ -313,7 +315,8 @@ button:disabled {
   width: 72px;
   height: 72px;
   border-radius: 14px;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--pl-soft);
   overflow: hidden;
   flex: none;
 }
@@ -432,7 +435,7 @@ button:disabled {
 .pl-card-photo .pl-img-empty {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 15px;
   display: block;
 }
@@ -612,7 +615,7 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-detail-photo .pl-img-empty {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 16px;
   display: block;
 }
@@ -801,7 +804,7 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-result-photo {
   position: relative;
   display: block;
-  aspect-ratio: 1;
+  aspect-ratio: 3 / 4;
   border-radius: 12px;
   background: var(--pl-soft);
 }
@@ -809,7 +812,7 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-result-photo .pl-img-empty {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 12px;
   display: block;
 }
@@ -1130,7 +1133,8 @@ body:has(.pl-sheet-backdrop.is-center) {
   width: 56px;
   height: 56px;
   flex: none;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--pl-soft);
   border-radius: 8px;
 }
 .pl-message-event small {
@@ -1210,5 +1214,6 @@ body:has(.pl-sheet-backdrop.is-center) {
   place-items: center;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--pl-soft);
 }

@@ -279,6 +279,33 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
       await t.call("GET", "/api/play/rounds/" + nr.json.roundId, { cookie: people["가람"] })
     ).json.cards.find((c) => c.id === "ev-d");
     assert.equal(card.easyExplanation, "ev-d 쉬운 설명");
+    // 다시 고르기: 같은 후보를 다시 보내도 참여자가 보는 카드 순서는 이전 라운드와 달라진다
+    const order = async (roundId) =>
+      (await t.call("GET", "/api/play/rounds/" + roundId, { cookie: people["가람"] })).json.cards.map((c) => c.id);
+    const before = await order(nr.json.roundId);
+    const again = await t.call("POST", `/api/play/sessions/${session.id}/rounds`, { token, body: { eventIds: before } });
+    assert.equal(again.status, 201);
+    assert.deepEqual(await order(again.json.roundId), [...before].reverse());
+
+    // 다시 고르기를 고른 사람(가람)에게만 보내면 다른 참여자에게는 새 후보가 가지 않는다
+    const people0 = (await t.call("GET", "/api/play/sessions/" + session.id, { token })).json.participants;
+    const garam = people0.find((p) => p.alias === "가람").clientId;
+    assert.equal((await t.call("POST", `/api/play/sessions/${session.id}/rounds`, {
+      token, body: { eventIds: ["ev-a", "ev-d"], recipientIds: [] } })).status, 400);
+    assert.equal((await t.call("POST", `/api/play/sessions/${session.id}/rounds`, {
+      token, body: { eventIds: ["ev-a", "ev-d"], recipientIds: ["not-invited"] } })).status, 400);
+    const only = await t.call("POST", `/api/play/sessions/${session.id}/rounds`, {
+      token, body: { eventIds: ["ev-a", "ev-d"], recipientIds: [garam] },
+    });
+    assert.equal(only.status, 201);
+    const garamHome = (await t.call("GET", "/api/play/me", { cookie: people["가람"] })).json;
+    assert.equal(garamHome.todo[0].roundId, only.json.roundId);
+    const naraeHome = (await t.call("GET", "/api/play/me", { cookie: people["나래"] })).json;
+    assert.ok(!naraeHome.todo.some((item) => item.roundId === only.json.roundId));
+    assert.equal((await t.call("GET", "/api/play/rounds/" + only.json.roundId, { cookie: people["나래"] })).status, 404);
+    const narrowed = (await t.call("GET", "/api/play/sessions/" + session.id, { token })).json;
+    assert.equal(narrowed.cases.invited, 1);
+    assert.deepEqual(narrowed.rounds.at(-1).recipientIds, [garam]);
 
     // 방문 결정 → 당사자 홈 '가기로 한 곳'
     assert.equal(

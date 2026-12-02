@@ -33,6 +33,26 @@ const REOPEN_DAYS = 3; // 새 라운드를 만들면 마감된 투표를 이만�
 const LINK_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const ID_RE = /^[0-9a-f-]{36}$/;
 
+// 다시 고르기 라운드의 카드 순서를 섞는다. 이전 라운드와 같은 자리·같은 앞뒤 순서가 되지 않게 한다
+// (같은 순서면 참여자가 기억한 자리대로 다시 붙이기 쉽다). 후보가 1개뿐이면 그대로 둔다.
+function reorderFrom(previous, ids) {
+  const sameOrder = (list) => {
+    if (list.every((id, i) => previous[i] === id)) return true;
+    const kept = list.filter((id) => previous.includes(id));
+    const before = previous.filter((id) => list.includes(id));
+    return kept.length > 1 && kept.every((id, i) => before[i] === id);
+  };
+  let list = [...ids];
+  for (let tries = 0; tries < 30 && list.length > 1 && sameOrder(list); tries++) {
+    list = [...ids];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+  }
+  return list;
+}
+
 const sessionOpen = (row) => !row.closed_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now());
 const parseIds = (text) => {
   try {
@@ -66,9 +86,16 @@ function createPlay(db, { events, cards, mobile }) {
       );
       list = db.all("SELECT * FROM play_rounds WHERE session_id=? ORDER BY round_no", [session.id]);
     }
-    return list.map((r) => ({ ...r, eventIds: parseIds(r.event_ids) }));
+    return list.map(withIds);
   }
   const latestRound = (session) => rounds(session).at(-1);
+  // recipientIds가 null이면 투표에 초대된 모두가 받는 라운드다.
+  function withIds(r) {
+    return { ...r, eventIds: parseIds(r.event_ids), recipientIds: r.recipient_ids == null ? null : parseIds(r.recipient_ids) };
+  }
+  const receives = (round, clientId) => !round.recipientIds || round.recipientIds.includes(clientId);
+  // 이 당사자가 받은 라운드 중 가장 최근 것
+  const latestRoundFor = (session, clientId) => rounds(session).filter((r) => receives(r, clientId)).at(-1);
 
   // 투표를 새로 열 때(ut-routes) 트랜잭션 안에서 부른다.
   function createFirstRound(sessionId, eventIds, workerId, createdAt) {
@@ -202,11 +229,13 @@ function createPlay(db, { events, cards, mobile }) {
     const round = ID_RE.test(roundId) ? db.get("SELECT * FROM play_rounds WHERE id=?", [roundId]) : null;
     if (!round) throw httpError(404, "고를 내용을 찾지 못했어요.");
     const session = getSession(round.session_id);
+    const full = withIds(round);
     const client = v.clients.find((c) =>
+      receives(full, c.id) &&
       db.get("SELECT 1 AS x FROM play_invites WHERE session_id=? AND client_id=?", [session.id, c.id]),
     );
     if (!client) throw httpError(404, "고를 내용을 찾지 못했어요.");
-    return { round: { ...round, eventIds: parseIds(round.event_ids) }, session, client };
+    return { round: full, session, client };
   }
 
   function roundView(v, roundId) {
@@ -295,8 +324,9 @@ function createPlay(db, { events, cards, mobile }) {
         ids,
       );
       for (const s of rows) {
-        const r = latestRound(s);
-        const open = sessionOpen(s) && canVoteInGroup(s, clients.get(s.client_id));
+        const r = latestRoundFor(s, s.client_id);
+        if (!r) continue;
+        const open = sessionOpen(s) && latestRound(s).id === r.id && canVoteInGroup(s, clients.get(s.client_id));
         const answers = answersOf(r.id, s.client_id);
         const titles = r.eventIds.map((id) => cards.thumb(s.id, id));
         const item = {
@@ -311,7 +341,8 @@ function createPlay(db, { events, cards, mobile }) {
           createdAt: r.created_at,
         };
         for (const previous of rounds(s)) {
-          if (previous.id === r.id && sessionOpen(s)) continue;
+          if (!receives(previous, s.client_id)) continue;
+          if (previous.id === latestRound(s).id && sessionOpen(s)) continue;
           if (!sharedRounds.some((entry) => entry.roundId === previous.id))
             sharedRounds.push({ roundId: previous.id, roundNo: previous.round_no, groupName: s.group_name || "",
               events: previous.eventIds.map((id) => cards.thumb(s.id, id)) });
@@ -498,12 +529,13 @@ function createPlay(db, { events, cards, mobile }) {
     });
 
     // 조율 안내에 쓰는 사실들(최신 라운드 기준). 순위·다수결은 계산하지 않는다.
-    const responded = participants.filter((p) => p.current);
+    const receiving = participants.filter((p) => receives(current, p.clientId));
+    const responded = receiving.filter((p) => p.current);
     const likesOf = (p) => current.eventIds.filter((id) => p.current.answers[id] === "like");
     const cases = {
-      invited: participants.length,
+      invited: receiving.length,
       responded: responded.length,
-      waiting: participants.filter((p) => !p.current).map((p) => p.alias),
+      waiting: receiving.filter((p) => !p.current).map((p) => p.alias),
       noLike: responded.filter((p) => p.allowDetails && likesOf(p).length === 0).map((p) => p.alias),
       multiLike: responded.filter((p) => p.allowDetails && likesOf(p).length > 1).map((p) => ({ alias: p.alias, eventIds: likesOf(p) })),
       likedByAll: responded.length
@@ -517,6 +549,7 @@ function createPlay(db, { events, cards, mobile }) {
         id: s.id,
         code: s.code,
         status: sessionOpen(s) ? "open" : "closed",
+        groupName: s.group_id ? db.get("SELECT name FROM ut_groups WHERE id=?", [s.group_id])?.name || "" : "",
         expiresAt: s.expires_at,
         closedAt: s.closed_at,
         groupDeleted,
@@ -526,6 +559,7 @@ function createPlay(db, { events, cards, mobile }) {
         no: r.round_no,
         eventIds: r.eventIds,
         reason: r.reason,
+        recipientIds: r.recipientIds,
         createdAt: r.created_at,
       })),
       currentRoundId: current.id,
@@ -638,15 +672,26 @@ function createPlay(db, { events, cards, mobile }) {
       throw httpError(400, `전시는 1~${MAX_EVENTS}개 골라 주세요.`);
     for (const id of ids) if (!events.exists(id)) throw httpError(400, "목록에 없는 전시가 포함되어 있어요.");
     if (reason.length > 500) throw httpError(400, "이유는 500자 이내로 적어 주세요.");
+    // 받는 사람: 이 투표에 초대된 참여자 중에서 고른다. 보내지 않으면 모두에게 간다.
+    let recipients = null;
+    if (input.recipientIds !== undefined) {
+      const invited = new Set(db.all("SELECT client_id FROM play_invites WHERE session_id=?", [s.id]).map((row) => row.client_id));
+      recipients = input.recipientIds;
+      if (!Array.isArray(recipients) || !recipients.length || new Set(recipients).size !== recipients.length ||
+          recipients.some((id) => !invited.has(id)))
+        throw httpError(400, "다시 고르기를 받을 사람을 골라 주세요.");
+      if (recipients.length === invited.size) recipients = null;
+    }
     const last = latestRound(s);
+    const order = reorderFrom(last.eventIds, ids);
     let round;
     db.tx(() => {
       // 이미 이 투표에 있던 전시는 보낸 카드를 그대로 쓰고, 새 전시만 지원자 설명을 복사한다.
       cards.snapshot(workerId, s.id, ids);
       round = { id: crypto.randomUUID(), no: last.round_no + 1 };
       db.run(
-        "INSERT INTO play_rounds(id,session_id,round_no,event_ids,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
-        [round.id, s.id, round.no, JSON.stringify(ids), reason, workerId, nowIso()],
+        "INSERT INTO play_rounds(id,session_id,round_no,event_ids,reason,created_by,created_at,recipient_ids) VALUES(?,?,?,?,?,?,?,?)",
+        [round.id, s.id, round.no, JSON.stringify(order), reason, workerId, nowIso(), recipients && JSON.stringify(recipients)],
       );
       if (!sessionOpen(s)) {
         const until = new Date(Date.now() + REOPEN_DAYS * 86400000).toISOString();
@@ -764,6 +809,7 @@ function createPlay(db, { events, cards, mobile }) {
         throw httpError(404, "이 그룹에서 투표할 수 있는 참여자를 선택해 주세요.");
       if (!["direct","assisted","recorded"].includes(input.mode)) throw httpError(400,"선택 방식을 확인해 주세요.");
       const round = latestRound(session);
+      if (!receives(round, client.id)) throw httpError(409, "이번 다시 고르기를 받는 사람이 아니에요.");
       const token = newToken();
       const at = nowIso();
       const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();

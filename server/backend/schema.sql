@@ -126,7 +126,7 @@ CREATE INDEX IF NOT EXISTS client_sessions_expires ON client_sessions(expires_at
 CREATE TABLE IF NOT EXISTS play_invites(session_id TEXT NOT NULL,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,PRIMARY KEY(session_id,client_id));
 CREATE INDEX IF NOT EXISTS play_invites_client ON play_invites(client_id);
 -- 라운드: 1라운드는 투표를 열 때, 다음 라운드는 재선택·조율 때 만든다. 최신 라운드만 화면에 보인다.
-CREATE TABLE IF NOT EXISTS play_rounds(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,round_no INTEGER NOT NULL,event_ids TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(session_id,round_no));
+CREATE TABLE IF NOT EXISTS play_rounds(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,round_no INTEGER NOT NULL,event_ids TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,recipient_ids TEXT,UNIQUE(session_id,round_no));
 -- 확정된 응답(추가만). 선택 완료를 누를 때마다 submission 번호가 1씩 늘어난 묶음이 쌓이고, 가장 큰 번호가 유효하다.
 -- (submission 컬럼과 유일 인덱스는 database.js migrate()가 예전 DB에도 맞춰 준다)
 CREATE TABLE IF NOT EXISTS play_responses(id INTEGER PRIMARY KEY,round_id TEXT NOT NULL REFERENCES play_rounds(id),client_id TEXT NOT NULL REFERENCES clients(id),event_id TEXT NOT NULL,value TEXT NOT NULL CHECK(value IN ('like','unsure','dislike')),confirmed_at TEXT NOT NULL,submission INTEGER NOT NULL DEFAULT 1);
