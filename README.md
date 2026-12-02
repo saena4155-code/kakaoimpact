@@ -12,7 +12,10 @@
 4. 접속
    - 지원자·참여자 앱: http://localhost:3001/main (`/`로 들어가도 이동. 예전 주소 `/ut`, `/ut.html?join=…`도 쿼리를 유지한 채 `/main`으로 이동)
    - 당사자 링크 화면: 지원자가 만든 `/j/<코드>` 링크로 들어가면 http://localhost:3001/play
-   - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정)
+   - 관리자: http://localhost:3001/admin (`admin/backend/admin-credentials.json`의 계정. 이 파일은 깃에 넣지 않으니 처음 설치할 때 저장소 최상위 폴더에서 아래 명령으로 만듭니다. 비밀번호를 바꿀 때도 같은 명령을 씁니다)
+     ```bash
+     node -e "require('./server/backend/auth').passwordHash(process.argv[2]).then(h=>require('fs').writeFileSync('admin/backend/admin-credentials.json',JSON.stringify({username:process.argv[1],password_hash:h},null,2)+'\n'))" <아이디> <비밀번호>
+     ```
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
 5. 확인: `npm test`(테스트 45개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
 6. 관리자 명령줄(선택): `npm run admin -- <명령>` — `reviews`, `show <id>`, `approve <id>`, `reject <id>`, `approve-many`, `institutions`, `jobs`, `sync`(수집 작업 등록), `work`(대기 작업 바로 처리), `retry <id>`, `rediscover`, `history culture:<번호>`
