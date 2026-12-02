@@ -1,29 +1,15 @@
 "use strict";
-// Google·카카오 소셜 로그인 (OAuth 2.0 Authorization Code 방식)
-// 1) begin: 제공자 로그인 화면 주소를 만든다. state(요청 위조 방지)와 Google은 PKCE까지 붙인다.
+// 카카오 소셜 로그인 (OAuth 2.0 Authorization Code 방식)
+// 1) begin: 제공자 로그인 화면 주소를 만든다. state(요청 위조 방지)를 붙인다.
 // 2) complete: 콜백으로 받은 code를 서버에서 토큰으로 교환 → 사용자 정보 조회 → 회원 연결 또는 생성 → 세션 발급
 // 이메일이 같아도 기존 이메일 계정과 자동으로 합치지 않는다(계정 탈취 방지).
 const crypto = require("node:crypto");
 
 const PROVIDERS = {
-  google: {
-    authorize: "https://accounts.google.com/o/oauth2/v2/auth",
-    token: "https://oauth2.googleapis.com/token",
-    profile: "https://openidconnect.googleapis.com/v1/userinfo",
-    scope: "openid email profile",
-    pkce: true,
-    idEnv: "GOOGLE_CLIENT_ID",
-    secretEnv: "GOOGLE_CLIENT_SECRET",
-    providerId: (p) => p.sub,
-    nickname: (p) => p.name || p.given_name || "Google 사용자",
-    email: (p) => (p.email_verified && p.email ? String(p.email).toLowerCase() : null),
-  },
   kakao: {
     authorize: "https://kauth.kakao.com/oauth/authorize",
     token: "https://kauth.kakao.com/oauth/token",
     profile: "https://kapi.kakao.com/v2/user/me",
-    scope: null, // 카카오는 콘솔의 동의항목(닉네임) 설정을 따른다
-    pkce: false,
     idEnv: "KAKAO_REST_API_KEY",
     secretEnv: "KAKAO_CLIENT_SECRET",
     providerId: (p) => p.id,
@@ -34,7 +20,6 @@ const PROVIDERS = {
 const STATE_TTL = 5 * 60 * 1000;
 const TIMEOUT = 12000;
 const b64 = (x) => Buffer.from(x).toString("base64url");
-const sha256 = (x) => crypto.createHash("sha256").update(x).digest();
 
 function createSocial(db, auth, mobile) {
   const pending = new Map();
@@ -48,16 +33,13 @@ function createSocial(db, auth, mobile) {
     const p = settings(provider);
     if (!p) return { error: "해당 소셜 로그인 앱 키가 설정되지 않았습니다." };
     const state = b64(crypto.randomBytes(24));
-    const verifier = b64(crypto.randomBytes(32));
     const redirect = `${origin}/api/oauth/${provider}/callback`;
     const url = new URL(p.authorize);
     const query = { client_id: p.clientId, redirect_uri: redirect, response_type: "code", state };
-    if (p.scope) query.scope = p.scope;
-    if (p.pkce) Object.assign(query, { code_challenge: b64(sha256(verifier)), code_challenge_method: "S256" });
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
 
     const t = Date.now();
-    pending.set(state, { provider, verifier, redirect, mobileFlow, expires: t + STATE_TTL });
+    pending.set(state, { provider, redirect, mobileFlow, expires: t + STATE_TTL });
     if (pending.size > 1000) for (const [k, v] of pending) if (v.expires < t) pending.delete(k);
     return { url: url.href, state };
   }
@@ -83,7 +65,6 @@ function createSocial(db, auth, mobile) {
       code,
     });
     if (p.clientSecret) form.set("client_secret", p.clientSecret);
-    if (p.pkce) form.set("code_verifier", req.verifier);
     const token = await fetchJson(
       p.token,
       {

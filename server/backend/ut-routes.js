@@ -358,12 +358,13 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       .trim()
       .toUpperCase();
     const group = db.get("SELECT * FROM ut_groups WHERE code=? AND deleted_at IS NULL", [code]);
-    if (group) return joinGroup(group, user);
+    if (group) return input.preview === true ? {group:{name:group.name}} : joinGroup(group, user);
     const row = db.get("SELECT * FROM ut_sessions WHERE code=?", [code]);
     if (!row) throw httpError(404, "참여 코드를 확인해 주세요.");
     if (!play.sessionOpen(row)) throw httpError(410, "종료된 투표예요. 참여코드와 초대 링크가 만료되었어요.");
     const round = play.latestRound(row);
     requireSelectedRecipient(row, user.id);
+    if (input.preview === true) return {legacy:true};
     db.tx(() => play.invite(row.id, play.clientForUser(row.worker_id, user).id));
     return {
       id: row.id,

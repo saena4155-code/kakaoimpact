@@ -52,6 +52,9 @@ function createEvents(db, accessibility) {
     const region = q.get("region") || "";
     const visit = q.get("date") || "";
     const sort = q.get("sort") || "";
+    const supportedFacilities = new Set(["disabledEntrance","wheelchairRental","accessibleRestroom","accessibleParking"]);
+    const facilities = [...new Set((q.get("facilities") || "").split(",").filter(Boolean))];
+    if (facilities.some((item) => !supportedFacilities.has(item))) throw httpError(400, "필요한 시설을 확인해 주세요.");
     const ids = q.has("ids") ? new Set(q.get("ids").split(",")) : null;
     const status = q.get("status") || (ids ? "" : "active");
     if (status && !STATUSES.has(status)) throw httpError(400, "전시 상태를 확인하세요.");
@@ -83,6 +86,13 @@ function createEvents(db, accessibility) {
         if (!e.schedule || (status === "active" && e.schedule.status === "ended") ||
             (status && status !== "active" && e.schedule.status !== status) ||
             (visitStart && v("end") < visitStart) || (visitEnd && v("start") > visitEnd)) continue;
+      }
+      if (facilities.length) {
+        attachVenueIdentity(e);
+        if (e.venueIdentity?.kind === "online") continue;
+        const fields = e.venueIdentity?.facilityName ? {...e.fields,venue:{value:e.venueIdentity.facilityName}} : e.fields;
+        const access = accessibility.forFields(fields, e.id);
+        if (!facilities.every((key) => access?.items?.[key]?.status === "AVAILABLE")) continue;
       }
       if (tags.has(e.id)) e.features = tags.get(e.id);
       items.push(e);

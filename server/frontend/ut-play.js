@@ -48,7 +48,6 @@ const GWPlay = (() => {
       : "";
   const titleOf = (s, id) => s.events[id]?.title || id;
   const titles = (s, ids) => ids.map((id) => titleOf(s, id)).join(", ");
-  const prepTitles = { attendees: "동행자 조사", contact: "사전 연락", checklist: "체크리스트" };
   const contactItems = ["단체 관람 및 예약 가능 여부", "휠체어 이동 및 엘리베이터", "장애인 편의시설", "휴식 공간 및 화장실", "관람 지원 및 안내"];
   const defaultChecklist = ["단체 관람 및 예약 가능 여부", "방문 시간 및 인원 예약", "입장료 및 할인 확인", "이동·편의시설 확인", "참여자에게 일정 안내", "준비물 및 비상 연락처 확인"];
 
@@ -56,28 +55,13 @@ const GWPlay = (() => {
     return ["안녕하세요. 단체 관람을 계획하고 있어 아래 사항을 문의드립니다.", ...items.map((item) => "• " + item), "확인 부탁드립니다. 감사합니다."].join("\n");
   }
 
-  function prepScreen(s, section) {
-    const values = s.visitPrep?.[section] || [];
-    const event = s.events[s.decision?.event_id];
-    if (!event) return '<p>먼저 갈 전시를 정해 주세요.</p>';
-    let fields;
-    if (section === "attendees") {
-      const choices = ["미정", "보호자와 함께 방문해요", "혼자 방문해요"];
-      fields = s.participants.map((person) => {
-        const saved = values.find((value) => value.startsWith(person.clientId + ":"))?.split(":")[1];
-        return `<label class="field">${h(person.alias)}<select name="escort:${h(person.clientId)}">${choices.map((label, i) =>
-          `<option value="${i}" ${String(i) === saved ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;
-      }).join("") + `<label class="field">동행 인원<input type="number" name="count" min="0" max="999" value="${h(values.find((value) => value.startsWith("count:"))?.slice(6) || "0")}"></label>
-      <label class="field">추가로 확인할 내용<textarea name="note" maxlength="1000">${h(values.find((value) => value.startsWith("note:"))?.slice(5) || "")}</textarea></label>`;
-    } else {
-      const items = section === "contact" ? contactItems : [...new Set([...defaultChecklist, ...values.map((v) => v.slice(2))])];
-      fields = `<div class="gwp-checks">${items.map((item) =>
-        `<label><input type="checkbox" name="item" value="${h(item)}" ${values.includes(section === "contact" ? item : "1:" + item) ? "checked" : ""}> ${h(item)}</label>`).join("")}</div>`;
-      fields += section === "contact"
-        ? `<label class="field">메시지 미리보기<textarea name="preview" rows="6" readonly>${h(contactText(values))}</textarea></label><button type="button" class="btn outline" data-action="gwp-contact-copy">메시지 복사하기</button>`
-        : `<label class="field">준비 항목 추가<input name="newItem" maxlength="100"></label>`;
-    }
-    return `<h2>${prepTitles[section]}</h2><p class="sub">${h(event.title)}</p><form id="gwp-prep-form" data-section="${section}">${fields}<button class="btn">저장하기</button></form>`;
+  function contactScreen(s) {
+    const values = s.visitPrep?.contact || [];
+    return `<h2>사전 연락</h2><form id="gwp-prep-form" data-section="contact">
+      <div class="gwp-checks">${contactItems.map((item) =>
+        `<label><input type="checkbox" name="item" value="${h(item)}" ${values.includes(item) ? "checked" : ""}> ${h(item)}</label>`).join("")}</div>
+      <label class="field">메시지 미리보기<textarea name="preview" rows="6" readonly>${h(contactText(values))}</textarea></label>
+      <button type="button" class="btn outline" data-action="gwp-contact-copy">메시지 복사하기</button><button class="btn">저장하기</button></form>`;
   }
 
   function shareVisitView(s) {
@@ -125,7 +109,7 @@ const GWPlay = (() => {
       <label class="field">준비 항목 추가<input name="newItem" maxlength="100"></label>
       <h3>추가 확인 내용</h3>
       <label class="field">지원자 내부 메모<textarea name="internal" maxlength="1000">${h(p.internal ?? p.attendees?.find((row) => row.startsWith("note:"))?.slice(5) ?? "")}</textarea></label>
-      <details><summary>전시장 문의</summary><textarea readonly rows="6">${h(contactText(p.contact || []))}</textarea></details>
+      <details><summary>전시장 문의</summary><textarea readonly rows="6">${h(contactText(p.contact || []))}</textarea><button type="button" class="btn outline" data-action="gwp-screen" data-id="contact">문의 항목 편집</button></details>
       <h3>방문 일정 공유</h3>
       <label class="field">공유용 준비물<textarea name="supplies" maxlength="1000">${h(p.supplies || "")}</textarea></label>
       <label class="field">공유용 추가 안내<textarea name="instructions" maxlength="1000">${h(p.instructions || "")}</textarea></label>
@@ -178,15 +162,11 @@ const GWPlay = (() => {
         ${waiting.length ? `<details open><summary>답장 대기 ${waiting.length}건</summary><ul class="gwp-replies">${waiting.map(replyRow).join("")}</ul></details>` : ""}
         <button class="btn outline" data-action="gwp-reload" data-id="${h(s.session.id)}">답장 새로고침</button>`;
     } else if (name === "prep") {
-      const visit = s.events[s.decision?.event_id];
-      content = `<h2>단체 방문 준비</h2>${visit ? `<h3>${h(visit.title)}</h3><p>참여자 ${s.participants.length}명</p>
-        <label class="field">방문 날짜<input form="gwp-prep-date" type="date" name="date" value="${h(s.visitPrep?.date?.[0] || "")}"></label>
-        <form id="gwp-prep-date"><button class="btn outline">날짜 저장</button></form>
-        <h3>방문 준비 항목</h3><div class="gwp-actions">${Object.entries(prepTitles).map(([target, label]) => button(target, label)).join("")}</div>` : '<p>먼저 갈 전시를 정해 주세요.</p>'}`;
-    } else {
-      content = prepScreen(s, name);
-    }
-    const back = { attendees: "prep", contact: "prep", checklist: "prep" }[name] || "";
+      content = integratedPrep(s);
+    } else if (name === "contact") {
+      content = contactScreen(s);
+    } else return "";
+    const back = name === "contact" ? "prep" : "";
     return `<button class="back" data-action="gwp-screen" data-id="${back}">← 뒤로</button><section class="panel gwp gwp-flow">${content}</section>`;
   }
 
@@ -526,19 +506,8 @@ const GWPlay = (() => {
       }
       return true;
     }
-    if (form.id === "gwp-prep-form" || form.id === "gwp-prep-date") {
-      const section = form.dataset.section || "date";
-      let values;
-      if (section === "attendees") {
-        values = [...fd].map(([key, value]) => key.replace(/^escort:/, "") + ":" + value);
-      } else if (section === "checklist") {
-        values = [...form.querySelectorAll('[name="item"]')].map((input) => (input.checked ? "1:" : "0:") + input.value);
-        const item = fd.get("newItem").trim();
-        if (item && !values.some((value) => value.slice(2) === item)) values.push("0:" + item);
-      } else {
-        values = section === "date" ? [fd.get("date")] : fd.getAll("item");
-      }
-      await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/visit-prep`, { section, values });
+    if (form.id === "gwp-prep-form") {
+      await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/visit-prep`, { section: "contact", values: fd.getAll("item") });
       await reload(sessionId);
       alert("방문 준비 내용을 저장했어요.");
       return true;

@@ -33,24 +33,27 @@ const REOPEN_DAYS = 3; // 새 라운드를 만들면 마감된 투표를 이만�
 const LINK_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const ID_RE = /^[0-9a-f-]{36}$/;
 
-// 다시 고르기 라운드의 카드 순서를 섞는다. 이전 라운드와 같은 자리·같은 앞뒤 순서가 되지 않게 한다
-// (같은 순서면 참여자가 기억한 자리대로 다시 붙이기 쉽다). 후보가 1개뿐이면 그대로 둔다.
+// 새 라운드에서 남겨 둔 후보의 상대 순서가 이전과 같으면 두 후보를 바꾼다.
 function reorderFrom(previous, ids) {
-  const sameOrder = (list) => {
-    if (list.every((id, i) => previous[i] === id)) return true;
-    const kept = list.filter((id) => previous.includes(id));
-    const before = previous.filter((id) => list.includes(id));
-    return kept.length > 1 && kept.every((id, i) => before[i] === id);
-  };
-  let list = [...ids];
-  for (let tries = 0; tries < 30 && list.length > 1 && sameOrder(list); tries++) {
-    list = [...ids];
-    for (let i = list.length - 1; i > 0; i--) {
-      const j = crypto.randomInt(i + 1);
-      [list[i], list[j]] = [list[j], list[i]];
-    }
+  const order = [...ids];
+  if (order.length < 2) return order;
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
   }
-  return list;
+
+  const chosen = new Set(ids);
+  const before = previous.filter((id) => chosen.has(id));
+  const prior = new Set(before);
+  const kept = order.filter((id) => prior.has(id));
+  if (kept.length > 1 && kept.every((id, i) => id === before[i])) {
+    const first = order.indexOf(kept[0]);
+    const second = order.indexOf(kept[crypto.randomInt(1, kept.length)]);
+    [order[first], order[second]] = [order[second], order[first]];
+  } else if (order.every((id, i) => id === previous[i])) {
+    [order[0], order[1]] = [order[1], order[0]];
+  }
+  return order;
 }
 
 const sessionOpen = (row) => !row.closed_at && (!row.expires_at || Date.parse(row.expires_at) > Date.now());
@@ -363,7 +366,7 @@ function createPlay(db, { events, cards, mobile }) {
           const attendee = plan.visitParticipants?.find(({ id }) => id === s.client_id);
           const attended = (plan.actualAttendees ?? plan.visitParticipants?.map(({ id }) => id))?.includes(s.client_id);
           if (!review && (plan.status === "completed" ? attended === false : plan.visitParticipants && !attendee)) continue;
-          visits.push({ schedule: visitSchedule(plan), actualDate: plan.status === "completed" ? plan.actualDate || "" : "", escort: attendee?.escort || "", sessionId: s.id, event: cards.thumb(s.id, d.event_id), card: cards.card(s.id, d.event_id), decidedAt: d.created_at, review });
+          visits.push({ groupName: s.group_name || "", schedule: visitSchedule(plan), actualDate: plan.status === "completed" ? plan.actualDate || "" : "", escort: attendee?.escort || "", sessionId: s.id, event: cards.thumb(s.id, d.event_id), card: cards.card(s.id, d.event_id), decidedAt: d.created_at, review });
         }
       }
     }

@@ -78,10 +78,9 @@ $("#logout").addEventListener("click", async () => {
   }
   view("login");
 });
-for (const id of ["google", "kakao"])
-  $("#" + id).addEventListener("click", () => {
-    location.assign("/api/oauth/" + id);
-  });
+$("#kakao").addEventListener("click", () => {
+  location.assign("/api/oauth/kakao");
+});
 // /auth로 직접 들어온 경우: 이미 로그인돼 있으면 계정 화면(로그아웃 버튼)을 보여준다.
 api("me")
   .then((r) => {

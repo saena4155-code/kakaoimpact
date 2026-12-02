@@ -93,9 +93,7 @@ const STATIC = {
   "/icons/icon-512.png": "icons/icon-512.png",
   "/icons/icon-maskable-512.png": "icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png": "icons/apple-touch-icon.png",
-  "/icons/google-sign-in.png": "icons/google-sign-in.png",
   "/icons/kakao-sign-in.svg": "icons/kakao-sign-in.svg",
-  "/icons/goruda-character.mp4": "icons/goruda-character.mp4",
   "/icons/goruda-character.png": "icons/goruda-character.png",
   "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
@@ -109,7 +107,6 @@ const MIME = {
   png: "image/png",
   webp: "image/webp",
   svg: "image/svg+xml",
-  mp4: "video/mp4",
 };
 // Expo 개발 서버(같은 와이파이)에서 오는 /api/mobile 요청만 CORS 허용
 const EXPO_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|(?:10|192\.168)\.\d+\.\d+):\d+$/;
@@ -155,16 +152,6 @@ function handler(
     if (req.headers["if-none-match"] === etag) {
       res.writeHead(304, extra);
       return res.end();
-    }
-    if (ext === "mp4") {
-      extra["Accept-Ranges"] = "bytes";
-      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
-      if (range && (range[1] || range[2])) {
-        const start = range[1] ? Number(range[1]) : Math.max(0, content.length - Number(range[2]));
-        const end = range[1] && range[2] ? Math.min(Number(range[2]), content.length - 1) : content.length - 1;
-        if (start > end) return send("", 416, MIME[ext], { ...extra, "Content-Range": `bytes */${content.length}` });
-        return send(content.subarray(start, end + 1), 206, MIME[ext], { ...extra, "Content-Range": `bytes ${start}-${end}/${content.length}` });
-      }
     }
     send(content, 200, MIME[ext], extra);
   }
@@ -222,7 +209,7 @@ function handler(
           return send({ error: "소셜 로그인 요청이 만료되었습니다. 다시 시도해 주세요." }, 401, undefined, headers);
         return send(mobile.startSession(grant.user), 200, undefined, headers);
       }
-      const oauth = /^\/api\/oauth\/(google|kakao)(\/callback)?$/.exec(u.pathname);
+      const oauth = /^\/api\/oauth\/(kakao)(\/callback)?$/.exec(u.pathname);
       if (oauth) {
         if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
         const [, provider, callback] = oauth;

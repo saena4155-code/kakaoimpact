@@ -200,11 +200,6 @@ input:not([type="checkbox"]) {
   margin-bottom: 9px;
   font-weight: 650;
 }
-.google {
-  color: #4285f4;
-  font-weight: 900;
-  margin-right: 8px;
-}
 .kakao {
   color: #3c1e1e;
   background: #fee500;

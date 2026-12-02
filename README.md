@@ -94,7 +94,7 @@ admin/
 | 한국문화정보원 「전국 배리어프리 문화예술관광지」 (`api.odcloud.kr/api/15111386`) | 장소별 편의시설(출입구·휠체어·화장실·주차) | `ACCESSIBILITY_SERVICE_KEY` |
 | OpenAI Responses API (`api.openai.com`) | 쉬운 글, 전시 분류, 관리자 기관 출처 후보 검색 | `OPENAI_API_KEY`, `AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna` |
 | 네이버 검색 API(웹문서) (`naverapihub.apigw.ntruss.com/search/v1/webkr`) | 소개 글이 없는 전시의 공식 페이지 후보 찾기(관리자) | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| Google OAuth, 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
+| 카카오 로그인 | `/main` 지원자·참여자 가입 및 로그인, `/explore` 로그인 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` |
 
 AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 `OPENAI_API_KEY`를 씁니다. Gemini로 돌리려면 `AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 넣습니다(모델 기본값 `gemini-3.5-flash-lite`, 예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선). 두 제공자 모두 응답 출력 한도는 4000토큰입니다. 이미 만든 쉬운 글 캐시는 제공자를 바꿔도 그대로 다시 씁니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
 
