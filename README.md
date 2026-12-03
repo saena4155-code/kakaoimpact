@@ -31,6 +31,30 @@ PUBLIC_ORIGINS=http://localhost:3001,https://xxxx.trycloudflare.com
 ```
 `PUBLIC_ORIGINS`에 없는 주소로 들어오면 쿠키를 쓰는 기능(/j 링크, /play, 이메일 로그인, 관리자)이 403으로 막힙니다. 당사자 링크 주소도 이 값으로 만들어집니다.
 
+## 서버 자동 배포(EC2)
+
+`main`에 푸시하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트를 돌리고, 통과하면 EC2에 SSH로 들어가 `deploy/ec2-deploy.sh`를 실행합니다(새 코드 받기 → 패키지가 바뀌었으면 설치 → `pm2 restart goruda` → `/main` 응답 확인). 아래 설정 전에는 테스트만 돌고 배포는 건너뜁니다. EC2에서는 저장소가 `/home/ubuntu/goruda`에 있고 서버는 pm2 프로세스 `goruda`로 돕니다.
+
+**처음 한 번(EC2에서)**
+1. 실제 DB를 저장소 밖으로 옮깁니다. 저장소의 `server/data/museum.sqlite3`는 '공개용 전시 DB 사본'이라 배포 때마다 덮어써집니다.
+   ```bash
+   cd /home/ubuntu/goruda/server
+   pm2 stop goruda
+   mkdir -p ~/goruda-data
+   cp -p data/museum.sqlite3* ~/goruda-data/      # -wal, -shm 파일이 있으면 함께
+   sed -i 's#^MUSEUM_DB=.*#MUSEUM_DB=/home/ubuntu/goruda-data/museum.sqlite3#' .env
+   pm2 restart goruda --update-env
+   ```
+   `MUSEUM_DB`가 저장소 밖 절대 경로가 아니면 배포 스크립트가 아무것도 바꾸지 않고 멈춥니다.
+2. 배포 전용 SSH 키를 만들고 공개키를 등록합니다: `ssh-keygen -t ed25519 -f ~/.ssh/goruda-deploy -N ""` 후 `cat ~/.ssh/goruda-deploy.pub >> ~/.ssh/authorized_keys`. 개인키(`~/.ssh/goruda-deploy`) 내용은 3번에 넣고 서버에서 지웁니다.
+
+**처음 한 번(GitHub 저장소 Settings → Secrets and variables → Actions)**
+3. Secrets: `EC2_HOST`(퍼블릭 IP나 주소), `EC2_USER`(`ubuntu`), `EC2_SSH_KEY`(2번 개인키 전체)
+4. Variables: `EC2_APP_DIR` = `/home/ubuntu/goruda`. pm2 이름이 `goruda`가 아니면 `EC2_SERVICE`도 넣습니다.
+5. EC2 보안 그룹이 GitHub Actions에서 들어오는 SSH(22번)를 허용해야 합니다.
+
+배포 결과는 GitHub의 Actions 탭에서 봅니다. 수동으로 다시 돌리려면 Actions → 'EC2 자동 배포' → Run workflow. 서버에서 손으로 고친 추적 파일은 배포 때 GitHub 내용으로 돌아갑니다(`.env`, 관리자 계정 파일, 저장소 밖 DB는 그대로).
+
 ## 폴더 구조
 
 ```

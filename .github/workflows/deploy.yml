@@ -1,0 +1,54 @@
+# main에 푸시하면: 테스트 → 통과하면 EC2에서 새 코드 받기·재시작·응답 확인
+# 처음 한 번 설정: README '서버 자동 배포(EC2)' 참고. 설정 전(EC2_APP_DIR 변수가 비어 있으면)에는 테스트만 돈다.
+name: EC2 자동 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 하나씩(진행 중인 배포는 끊지 않는다)
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: vars.EC2_APP_DIR != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH 키 준비
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/ec2
+          chmod 600 ~/.ssh/ec2
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: 서버 갱신
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          APP_DIR: ${{ vars.EC2_APP_DIR }}
+          SERVICE: ${{ vars.EC2_SERVICE || 'goruda' }}
+        # 스크립트는 이번 커밋의 것을 표준입력으로 보낸다(서버에서 받는 도중 스크립트가 바뀌지 않게)
+        run: ssh -i ~/.ssh/ec2 "$EC2_USER@$EC2_HOST" "APP_DIR='$APP_DIR' SERVICE='$SERVICE' bash -s" < deploy/ec2-deploy.sh
