@@ -1022,7 +1022,8 @@ const wireIntroObserver = new ResizeObserver(([entry]) => {
 });
 
 function profileView() {
-  return `<section class="goruda-flow"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p><form id="profile-form"><label class="field">사용할 이름<input name="nickname" minlength="2" maxlength="24" value="${h(S.user.needsNickname ? "" : S.user.nickname)}" required></label><button class="btn">${S.user.needsNickname ? "시작하기" : "저장하기"}</button></form></section>`;
+  if (!S.user.needsNickname) return `<section class="goruda-flow"><h1>내 정보</h1><p>내 이름은 <strong>${h(S.user.nickname)}</strong>이에요.</p></section>`;
+  return `<section class="goruda-flow"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p><form id="profile-form"><label class="field">사용할 이름<input name="nickname" minlength="2" maxlength="24" required></label><button class="btn">시작하기</button></form></section>`;
 }
 function openWithdrawal() {
   if (!S.user || app.querySelector(".gw-withdraw-dialog")) return;
@@ -1031,12 +1032,15 @@ function openWithdrawal() {
   dialog.setAttribute("aria-labelledby", "gw-withdraw-title");
   dialog.innerHTML = `<h2 id="gw-withdraw-title">고루다를 그만 이용할까요?</h2><p>회원탈퇴를 하면 내 이름과 활동 기록이 삭제돼요.<br>삭제한 정보는 다시 가져올 수 없어요.</p>
     <form id="withdraw-form">
-      ${S.user.socialLogin ? "<p>카카오로 로그인한 뒤 10분 안에 탈퇴해 주세요.</p>" : `<label class="field">비밀번호<input name="password" type="password" autocomplete="current-password" required></label>`}
+      ${S.user.socialLogin ? '<p>로그인한 지 10분이 지났다면 카카오로 다시 로그인해 주세요.</p><button type="button" class="btn outline" data-action="withdraw-reauth">카카오로 다시 로그인</button>' : `<label class="field">비밀번호<input name="password" type="password" autocomplete="current-password" required></label>`}
       ${S.user.role === "worker" ? `<label class="field">그룹을 맡을 같은 기관 지원자의 아이디<input name="successor" autocomplete="off"></label><p>비워 두면 내 그룹의 새 활동이 멈춰요. 다른 참여자의 기록은 남아요.</p>` : ""}
       <p role="alert" class="error" hidden></p>
       <div class="gw-account-actions"><button class="btn outline" type="button" data-action="withdraw-close" autofocus>계속 이용하기</button><button class="btn outline gw-withdraw" type="submit">회원탈퇴</button></div>
     </form>`;
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (S.page === "withdraw") location.replace(S.user.role === "participant" ? "/play#settings" : "/main#groups");
+  }, { once: true });
   app.append(dialog);
   dialog.showModal();
 }
@@ -1051,6 +1055,7 @@ function render() {
         {
           home: home,
           profile: profileView,
+          withdraw: () => `<section class="goruda-flow gw-withdraw-screen"><header><h2>설정</h2></header><button class="btn outline gw-withdraw" data-action="withdraw-open">회원탈퇴</button></section>`,
           search: searchView,
           searchEntry: searchEntryView,
           detail: detailView,
@@ -1068,7 +1073,7 @@ function render() {
     : authView();
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
-  const showNav = S.user && !["groupCreate","groupCode","join","searchEntry"].includes(S.page) && (worker ? S.page !== "detail" : S.page !== "home");
+  const showNav = S.user && !["groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && (worker ? S.page !== "detail" : S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
     typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
@@ -1080,7 +1085,7 @@ function render() {
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   wireIntroObserver.disconnect();
   app.innerHTML =
-    (S.user && !["choose","groupCreate","groupCode","join","searchEntry"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
+    (S.user && !["choose","groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
@@ -1369,6 +1374,10 @@ async function run(action, el) {
         break;
       case "withdraw-open":
         openWithdrawal();
+        break;
+      case "withdraw-reauth":
+        sessionStorage.setItem("gw_withdraw_user", S.user.id);
+        location.assign("/api/oauth/kakao?app=ut&withdraw=1");
         break;
       case "withdraw-close":
         el.closest("dialog").close();
@@ -2046,11 +2055,15 @@ async function joinPendingInvite() {
     }
     history.replaceState(null, "", location.pathname + location.search);
   }
-  if (S.user && location.hash === "#withdraw") {
-    S.page = "profile";
+  const withdrawalReturn = initialQuery.get("withdraw") === "1";
+  const priorWithdrawalUser = withdrawalReturn ? sessionStorage.getItem("gw_withdraw_user") : null;
+  if (withdrawalReturn) sessionStorage.removeItem("gw_withdraw_user");
+  if (S.user && (location.hash === "#withdraw" || withdrawalReturn)) {
+    S.page = "withdraw";
     history.replaceState(null, "", location.pathname + location.search);
     render();
-    openWithdrawal();
+    if (!withdrawalReturn || (!oauthError && priorWithdrawalUser === S.user.id)) openWithdrawal();
+    else if (!oauthError) { S.error = "탈퇴하려는 카카오 계정으로 로그인했는지 확인해 주세요."; render(); }
     return;
   }
   if (S.user?.needsNickname || (S.user && location.hash === "#profile")) {

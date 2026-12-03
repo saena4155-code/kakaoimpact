@@ -36,6 +36,7 @@ function createSocial(db, auth, mobile) {
     const redirect = `${origin}/api/oauth/${provider}/callback`;
     const url = new URL(p.authorize);
     const query = { client_id: p.clientId, redirect_uri: redirect, response_type: "code", state };
+    if (mobileFlow?.withdraw) query.prompt = "login";
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
 
     const t = Date.now();

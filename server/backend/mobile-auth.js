@@ -128,7 +128,8 @@ function createMobileAuth(db, { authLimit }) {
       const nickname = typeof input.nickname === "string" ? input.nickname.trim() : "";
       if (nickname.length < 2 || nickname.length > 24) throw httpError(400, "이름은 2~24자로 적어 주세요.");
       db.tx(() => {
-        db.run("UPDATE mobile_users SET nickname=?,nickname_set_at=? WHERE id=?", [nickname, nowIso(), me.id]);
+        if (!publicUser(me).needsNickname || !db.run("UPDATE mobile_users SET nickname=?,nickname_set_at=? WHERE id=? AND nickname_set_at IS NULL", [nickname, nowIso(), me.id]).changes)
+          throw httpError(409, "이미 이름을 정했어요.");
         db.run("UPDATE clients SET alias=? WHERE user_id=?", [nickname, me.id]);
       });
       send({ user: publicUser(db.get("SELECT * FROM mobile_users WHERE id=?", [me.id])) });
@@ -137,15 +138,16 @@ function createMobileAuth(db, { authLimit }) {
     if (action === "withdraw" && req.method === "POST") {
       const me = requireUser(req);
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
-      if (!authLimit(me.id + ":withdraw")) throw httpError(429, "잠시 후 다시 시도해 주세요.");
       const input = await readJson(req, 4096);
       if (input.confirm !== true) throw httpError(400, "회원탈퇴를 확인해 주세요.");
       if (me.password_hash === "oauth-only") {
         const session = db.get("SELECT expires_at FROM mobile_sessions WHERE token_hash=?", [sha256(token(req))]);
         if (!session || Date.now() - (Date.parse(session.expires_at) - SESSION_DAYS * 86400000) > 10 * 60000)
           throw httpError(403, "카카오로 다시 로그인한 뒤 10분 안에 탈퇴해 주세요.");
-      } else if (!(await verifyPassword(String(input.password || ""), me.password_hash))) {
-        throw httpError(403, "비밀번호가 올바르지 않아요.");
+      } else {
+        if (!authLimit(me.id + ":withdraw")) throw httpError(429, "비밀번호 확인을 여러 번 시도했어요. 15분 뒤 다시 시도해 주세요.");
+        if (!(await verifyPassword(String(input.password || ""), me.password_hash)))
+          throw httpError(403, "비밀번호가 올바르지 않아요.");
       }
       requireUser(req);
       const id = withdraw(db,me,typeof input.successor === "string" ? input.successor.trim().toLowerCase() : "");

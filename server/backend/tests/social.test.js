@@ -147,6 +147,7 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     const updated = (await profile.json()).user;
     assert.equal(updated.id, participant.user.id);
     assert.equal(updated.needsNickname, false);
+    assert.equal((await request("/api/mobile/profile", headers, "PUT", { nickname: "다른 이름" })).status, 409);
     assert.equal(t.db.get("SELECT alias FROM clients WHERE id=?", ["client"]).alias, "새 이름");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);

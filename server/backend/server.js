@@ -46,6 +46,7 @@ function mobileOAuthReturn(flow, params) {
   if (flow.role) query.set("role", flow.role);
   if (flow.invite) query.set("join", flow.invite);
   if (flow.qr) query.set("qr", flow.qr);
+  if (flow.withdraw) query.set("withdraw", "1");
   return "/main?" + query;
 }
 const ADMIN_FRONTEND = path.resolve(config.root, "..", "admin", "frontend");
@@ -233,7 +234,7 @@ function handler(
           const role = u.searchParams.get("role");
           const invite = u.searchParams.get("join") || "";
           const qr = u.searchParams.get("qr") || "";
-          const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "", qr: /^[A-Za-z0-9_-]{43}$/.test(qr) ? qr : "" } : null;
+          const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "", qr: /^[A-Za-z0-9_-]{43}$/.test(qr) ? qr : "", withdraw: role === null && u.searchParams.get("withdraw") === "1" } : null;
           if (flow && role !== null && !ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
           if (flow && !authLimit(ip + ":social")) throw httpError(429, "잠시 후 다시 시도하세요.");
           const started = social.begin(provider, origin, flow);
