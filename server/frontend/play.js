@@ -589,7 +589,7 @@ function detailView() {
   const paged = P.detailMode === "pages";
   const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, pages.length - 1) : 0;
   const pagerButton = (direction, label) => `<button class="pl-secondary" data-act="detail-page" data-id="${direction}">${h(label)}</button>`;
-  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : photo + story;
+  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : section(COPY.sectionPhoto, photo) + section(COPY.sectionStory, story);
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
     <section class="pl-detail ${paged ? "is-paged" : "is-all"}">

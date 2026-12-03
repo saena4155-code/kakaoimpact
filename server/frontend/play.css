@@ -1395,7 +1395,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-detail-heading { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; align-items: center; margin-bottom: 8px; }
 .pl-detail-heading h2 { grid-column: 2; margin: 0; text-align: center; font-size: 1rem; }
 .pl-detail-heading button { min-height: 44px; border: 0; background: transparent; font-size: 1.45rem; }
-.pl-detail-shell .pl-detail-photo { aspect-ratio: 3 / 4; background: transparent; max-height: 48svh; }
+/* max-height에 걸리면 3:4 비율 때문에 폭이 줄어드는데, 그때도 가운데에 오게 한다 */
+.pl-detail-shell .pl-detail-photo { aspect-ratio: 3 / 4; background: transparent; max-height: 48svh; margin-inline: auto; }
 .pl-detail-shell .pl-detail-photo img { border-radius: 0; }
 .pl-detail-shell .pl-detail-pick { margin: 12px 0; text-align: center; }
 .pl-detail-shell .pl-detail-pick .pl-tray { background: #f0f5e5; border-radius: 12px; }
