@@ -775,8 +775,7 @@ a {
   background: #f3d7e1;
   color: #791640;
 }
-.wire-candidate-title .back,
-.wire-save {
+.wire-candidate-title .back {
   position: absolute;
   inset-inline: auto 0;
   top: 0;
@@ -853,27 +852,6 @@ a {
 .wire-official dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.wire-intro-preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  white-space: pre-line;
-  line-height: 1.5;
-  margin: 0;
-}
-.wire-intro-expanded .wire-intro-preview {
-  display: block;
-}
-.wire-intro-toggle {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
 }
 .wire-recipient-sheet {
   overscroll-behavior: contain;
@@ -1514,8 +1492,7 @@ a {
 #worker-edit-form > textarea { box-sizing: border-box; width: 100%; }
 .wire-editor-actions {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
   margin: 14px 0 10px;
 }
 .wire-editor-actions .btn {
@@ -1524,10 +1501,6 @@ a {
   padding-inline: 6px;
   margin: 0;
   overflow-wrap: anywhere;
-}
-.wire-editor-actions .wire-confirm { background: #315437; color: white; }
-@media (max-width: 19rem) {
-  .wire-editor-actions { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── [B 라인] 결과 화면 아래 패널(ut-play.js) ─────────────────────────── */
@@ -2396,7 +2369,6 @@ a {
 .goruda-detail-name { margin: 20px 0 8px; }
 .goruda-detail-meta { display: flex; justify-content: space-between; gap: 8px; color: #5c5c5c; font-size: .83rem; }
 .goruda-detail-meta span:last-child { flex-shrink: 0; }
-.goruda-easy-read { min-height: 44px; text-decoration: underline; }
 .goruda-access-content .access-emoji { display: flex; align-items: center; color: #ae3e6b; }
 .goruda-access-content .access-emoji svg { width: 26px; height: 26px; }
 

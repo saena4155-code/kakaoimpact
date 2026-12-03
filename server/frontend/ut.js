@@ -34,7 +34,7 @@ const S = {
   resultMode: "exhibition",
   sessionFilter: "open",
   error: initialQuery.has("join") && !validInviteCode(INVITE_CODE) ? "이 참여 링크를 사용할 수 없어요. 지원자에게 새 링크를 요청해 주세요." : "",
-  easyText: "",
+
   easyLoading: false,
   easySaving: false,
   easyError: "",
@@ -785,17 +785,23 @@ function exhibitionDescription(text) {
   return `<div class="exhibition-description">${content.join("")}</div>`;
 }
 
+function officialExhibitionIntro(e) {
+  const original = (e.descriptionText ?? val(e, "description"))?.trim();
+  const description = exhibitionDescription(original);
+  return `<section class="goruda-intro"><h3>전시 설명</h3><div class="panel">${description ? `<details><summary><span class="goruda-intro-preview">${h(original)}</span><span class="goruda-intro-toggle">전체 보기</span></summary>${description}</details>` : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}</div></section>`;
+}
+
 function workerEditView() {
   const e = S.current;
-  const official = e.descriptionText || val(e, "description");
   const back = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "gwp-round-return" : S.returnToChoose ? "back-to-choose" : "tab";
   const photos = S.photoGallery[e.id] || [];
-  return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="easy" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong><button class="wire-save" type="submit" form="worker-edit-form" aria-label="저장" ${S.easyLoading || S.easySaving ? "disabled" : ""}>✓</button></div>
+  return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="basic" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong></div>
     <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진">‹</button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
-    <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea></label>
-    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button></div>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
+    <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea>
+    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
+    <details ${S.photoMessage ? "open" : ""}><summary>전시 사진 관리</summary>${photoEditor(e)}</details>
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
-    ${official ? `<dt>소개</dt><dd class="wire-intro"><p id="wire-intro-text" class="wire-intro-preview">${h(official.trim())}</p><button type="button" class="wire-intro-toggle" aria-controls="wire-intro-text" aria-expanded="false" hidden>더보기</button></dd>` : ""}</dl></section></section>`;
+    </dl>${officialExhibitionIntro(e)}</section><div class="wire-editor-actions"><button class="btn wire-primary" type="submit" form="worker-edit-form" ${S.easyLoading || S.easySaving ? "disabled" : ""}>확인</button></div></section>`;
 }
 async function loadWorkerText() {
   if (S.user?.role !== "worker" || !S.current) return;
@@ -840,21 +846,16 @@ function detailView() {
     ]
       .map(([k, v]) => `<div class="line"><b>${k}</b><div class="sub">${h(v || "정보 미확인")}</div></div>`)
       .join("");
-    const original = (e.descriptionText ?? val(e, "description"))?.trim();
-    const description = exhibitionDescription(original);
-    intro = `<section class="goruda-intro"><h3>전시 설명</h3><div class="panel">${description ? `<details><summary><span class="goruda-intro-preview">${h(original)}</span><span class="goruda-intro-toggle">전체 보기</span></summary>${description}</details>` : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}</div></section>`;
+    intro = officialExhibitionIntro(e);
   } else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? `<p class="sub" role="status">${h(S.communityNotice)}</p>${accessCommunityView("review")}${accessCommunityView("question")}` : "");
-  else
-    content = `<section aria-live="polite"><h3>📖 쉬운 설명</h3>${S.workerText || S.easyText ? `<p class="gw-easy-paragraph">${h(S.workerText || S.easyText)}</p>` : `<p class="sub">${h(S.easyError || "저장된 쉬운 설명이 아직 없어요. 후보 목록에서 작성할 수 있어요.")}</p>`}</section>`;
-  const easyLink = `<button type="button" class="back goruda-easy-read" data-action="tab" data-value="${S.tab === "easy" ? "basic" : "easy"}">${S.tab === "easy" ? "기본 정보로 돌아가기" : "쉬운 설명 보기"}</button>`;
   return `<header class="goruda-detail-heading"><button class="back" aria-label="뒤로" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : "search"}">‹</button><h1>전시 상세</h1></header>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}<div class="goruda-detail-poster">${poster(e, "photo")}</div><h2 class="goruda-detail-name">${h(val(e, "title"))}</h2><div class="goruda-detail-meta"><span>${h(val(e, "venue"))}</span>${val(e, "end") ? `<span>– ${h(val(e, "end"))}</span>` : ""}</div><div class="tabs">${[
     ["basic", "기본 정보"],
     ["access", "접근성 정보"],
   ]
-    .map(([k, t]) => `<button data-action="tab" data-value="${k}" class="${(S.tab === "easy" ? "basic" : S.tab) === k ? "active" : ""}">${t}</button>`)
+    .map(([k, t]) => `<button data-action="tab" data-value="${k}" class="${S.tab === k ? "active" : ""}">${t}</button>`)
     .join(
       "",
-    )}</div><div class="${S.tab === "access" ? "goruda-access-content" : "panel goruda-detail-facts"}">${content}</div>${intro}${S.tab === "access" ? "" : easyLink}${S.tab === "basic" || S.tab === "access" ? eventLinks(e) : ""}${S.user?.role === "worker" && S.tab === "easy" ? photoEditor(e) : ""}`;
+    )}</div><div class="${S.tab === "access" ? "goruda-access-content" : "panel goruda-detail-facts"}">${content}</div>${intro}${eventLinks(e)}`;
 }
 function explanationState(id) {
   return S.explanationStatus[id] || { loaded: false, text: "" };
@@ -895,7 +896,6 @@ async function openExplanationEditor(id) {
     S.details[id] = S.current;
   }
   S.tab = "edit";
-  S.easyText = "";
   S.workerText = explanationState(id).text || "";
   S.page = "detail";
   render();
@@ -1020,14 +1020,6 @@ function resultsDetailView() {
       : (typeof GWPlay !== "undefined" ? GWPlay.peopleView(d) : "")
   }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
 }
-const wireIntroObserver = new ResizeObserver(([entry]) => {
-  const intro = entry.target;
-  const text = intro.querySelector(".wire-intro-preview");
-  const toggle = intro.querySelector(".wire-intro-toggle");
-  const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
-  toggle.hidden = text.scrollHeight <= Math.ceil(lineHeight * 3);
-});
-
 function profileView() {
   if (!S.user.needsNickname) return `<section class="goruda-flow"><h1>내 정보</h1><p>내 이름은 <strong>${h(S.user.nickname)}</strong>이에요.</p></section>`;
   return `<section class="goruda-flow"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p><form id="profile-form"><label class="field">사용할 이름<input name="nickname" minlength="2" maxlength="24" required></label><button class="btn">시작하기</button></form></section>`;
@@ -1095,7 +1087,6 @@ function render() {
   app.classList.toggle("group-wire-page", groupScreen);
   app.classList.toggle("gw-worker-detail", worker && S.page === "detail");
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
-  wireIntroObserver.disconnect();
   app.innerHTML =
     (S.user && !groupScreen && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
@@ -1105,16 +1096,6 @@ function render() {
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">AI로 쉬운 설명을 다시 만들까요?</h3><p>새 설명이 만들어지면 입력창에 표시돼요. 확인을 누르면 저장돼요.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">다시 생성</button></div></section></div>`
       : "");
-  const intro = app.querySelector(".wire-intro");
-  if (intro) {
-    const toggle = intro.querySelector(".wire-intro-toggle");
-    toggle.addEventListener("click", () => {
-      const expanded = intro.classList.toggle("wire-intro-expanded");
-      toggle.setAttribute("aria-expanded", String(expanded));
-      toggle.textContent = expanded ? "접기" : "더보기";
-    });
-    wireIntroObserver.observe(intro);
-  }
   if (S.page === "sessions") {
     loadSessions();
     loadVisitHistory();
@@ -1507,27 +1488,11 @@ async function run(action, el) {
         S.details[id] = S.current;
         S.tab = "basic";
         S.photoMessage = "";
-        S.easyText = "";
         S.easyError = "";
         S.easyLoading = false;
         S.workerText = "";
         S.page = "detail";
         render();
-        await loadWorkerText();
-        if (S.user?.role === "worker") {
-          try {
-            const gallery = await api("/api/worker/photo-gallery/" + encodeURIComponent(id));
-            S.photoGallery[id] = gallery.images || [];
-            S.includeOriginal[id] = !(gallery.images || []).length || gallery.includeOriginal !== false;
-            if (gallery.images?.length) {
-              S.photoMessage = `✓ 저장된 사진 ${gallery.images.length}장을 불러왔어요.`;
-              render();
-            }
-          } catch (err) {
-            S.photoMessage = "사진 조회 실패: " + err.message;
-            render();
-          }
-        }
         break;
       case "tab":
         if (v === "access" && S.user?.role === "worker") {
@@ -1580,7 +1545,6 @@ async function run(action, el) {
         if (S.user?.role !== "worker" || S.tab !== "edit" || !S.current) break;
         const draft = document.querySelector('#worker-edit-form textarea[name="text"]')?.value || "";
         S.workerText = draft;
-        S.easyText = "";
         S.easyError = "";
         if (draft.trim()) {
           S.easyConfirm = true;
@@ -1768,7 +1732,7 @@ async function search() {
   }
 }
 app.addEventListener("input", (e) => {
-  if (e.target.id === "worker-intro") { S.workerText = e.target.value; S.easyText = ""; }
+  if (e.target.id === "worker-intro") { S.workerText = e.target.value; }
 });
 app.addEventListener(
   "error",
@@ -1797,7 +1761,6 @@ async function generateEasyExplanation(refresh = false) {
     if (S.current?.id !== eventId) return;
     if (!String(result.text || "").trim()) throw Error("AI 설명이 비어 있어요.");
     S.workerText = String(result.text);
-    S.easyText = "";
   } catch (err) {
     if (S.current?.id === eventId) {
       S.workerText = original;
@@ -1924,7 +1887,6 @@ app.addEventListener("submit", async (e) => {
         S.explanationStatus[eventId] = { loaded: true, text: verified.text.trim() };
         if (S.current?.id !== eventId || S.tab !== "edit") return;
         S.workerText = verified.text;
-        S.easyText = "";
       } catch (err) {
         S.easyError = err.message;
         return;
@@ -1943,7 +1905,7 @@ app.addEventListener("submit", async (e) => {
         render();
         await refreshExplanationStatus();
       } else {
-        S.tab = "easy";
+        S.tab = "basic";
         render();
       }
     } else if (f.id === "goruda-keyword") {
