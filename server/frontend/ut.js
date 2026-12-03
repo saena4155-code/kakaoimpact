@@ -477,7 +477,7 @@ function groupsView() {
           <button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제</button></article>`,
     )
     .join("");
-  return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<div class="goruda-settings-actions">${btn("내 정보","profile","outline")}${btn("그룹 만들기","group-create")}${btn("선택 결과","sessions","outline")}</div><div class="gw-account-actions"><button class="btn outline" data-action="logout">로그아웃</button><button class="btn outline gw-withdraw" data-action="withdraw-open">회원탈퇴</button></div><h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
+  return `<section class="goruda-worker-settings">${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<div class="goruda-settings-actions">${btn("그룹 만들기","group-create")}</div><h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}<div class="gw-account-actions"><button class="btn outline" data-action="logout">로그아웃</button><button class="btn outline gw-withdraw" data-action="withdraw-open">회원탈퇴</button></div></section>`;
 }
 function searchEntryView() {
   return `<section class="goruda-flow goruda-search-entry"><header><button class="back" data-action="page" data-value="search" aria-label="뒤로">‹</button><h2>검색</h2></header>
@@ -966,9 +966,8 @@ function inviteReadyView() {
   return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 개설 완료</strong></div><div class="wire-vote-success">${workerVoteCharacter(true)}${sessionSentPanel(S.session)}</div><div class="wire-bottom"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
-  return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div><details class="wire-visit-archive"><summary>방문 기록</summary><section class="panel"><div class="gw-visit-heading"><h3>방문할 전시</h3><button type="button" class="gw-visit-history-toggle" data-action="toggle-visit-history" aria-expanded="false" aria-controls="visit-history" hidden>지난 방문 기록</button></div>
-   <p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
-   <div id="latest-visit"><p class="sub">방문 기록을 불러오는 중이에요.</p></div><div id="visit-history" hidden></div></section></details></section>`;
+  return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><button type="button" class="gw-visit-history-button" data-action="open-visit-history" aria-haspopup="dialog">지난 방문 기록</button>
+    <dialog class="gw-visit-history-dialog" aria-labelledby="visit-history-title"><form method="dialog"><h2 id="visit-history-title">지난 방문 기록</h2><button class="back" type="submit" aria-label="닫기" autofocus>×</button></form><div id="visit-history" aria-live="polite"></div></dialog><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
 }
 function joinView() {
   if (S.joinPreview) return `<section class="goruda-flow goruda-code goruda-join-confirm"><header><button class="back" data-action="join-cancel" aria-label="뒤로">‹</button><h2>그룹 참여</h2></header><div class="goruda-join-confirm-body"><h3>이 그룹이 맞나요?</h3><p>그룹을 확인해 주세요.</p><div class="goruda-group-mark"><img src="/icons/goruda-character.png" alt=""></div><p class="pill">${h(S.joinPreview.name)}</p></div><div class="goruda-join-decisions">${btn("아니에요","join-cancel","outline")}${btn("맞아요","join-confirm")}</div></section>`;
@@ -1093,22 +1092,20 @@ function render() {
       : "");
   if (S.page === "sessions") {
     loadSessions();
-    loadVisitHistory();
   }
 }
 async function loadVisitHistory() {
-  const target = $("#latest-visit");
+  const dialog = $(".gw-visit-history-dialog");
+  const target = dialog.querySelector("#visit-history");
+  target.textContent = "방문 기록을 불러오는 중이에요.";
+  dialog.showModal();
   try {
     const { visits } = await api("/api/ut/access-community/visits");
     if (!target?.isConnected) return;
     const visitButton = (item) =>
       `<button class="btn outline" data-action="visit-questions" data-id="${h(item.id)}">🚩 ${h(item.title)}${item.questions ? ` · 답변 대기 ${item.questions}건` : ""}</button>`;
     const older = visits.slice(1);
-    target.innerHTML = visits.length
-      ? visitButton(visits[0])
-      : '<p class="sub">아직 방문을 결정한 전시가 없어요.</p>';
-    $("#visit-history").innerHTML = older.length ? older.map(visitButton).join("") : '<p class="sub">지난 방문 기록이 없어요.</p>';
-    $(".gw-visit-history-toggle").hidden = false;
+    target.innerHTML = older.length ? older.map(visitButton).join("") : '<p class="sub">지난 방문 기록이 없어요.</p>';
   } catch (error) {
     if (target?.isConnected) target.textContent = error.message;
   }
@@ -1523,12 +1520,9 @@ async function run(action, el) {
         render();
         break;
       }
-      case "toggle-visit-history": {
-        const history = $("#visit-history");
-        history.hidden = !history.hidden;
-        el.setAttribute("aria-expanded", String(!history.hidden));
+      case "open-visit-history":
+        await loadVisitHistory();
         break;
-      }
       case "visit-questions":
         S.current = await api("/api/events/" + encodeURIComponent(id));
         S.details[id] = S.current;
@@ -1789,6 +1783,7 @@ app.addEventListener("click", (e) => {
   run(b.dataset.action, b);
 });
 app.addEventListener("submit", async (e) => {
+  if (e.target.matches(".gw-visit-history-dialog form")) return;
   e.preventDefault();
   const f = e.target;
   const d = Object.fromEntries(new FormData(f));

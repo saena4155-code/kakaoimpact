@@ -397,12 +397,6 @@ button {
 #app.gw-has-detail-actions {
   padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px));
 }
-.gw-visit-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .gwp-message-thread {
   list-style: none;
   padding: 8px 0;
@@ -428,10 +422,9 @@ button {
   margin: 4px 0 0;
   white-space: pre-wrap;
 }
-.gw-visit-heading h3 {
-  margin: 0;
-}
-.gw-visit-history-toggle {
+.gw-visit-history-button {
+  align-self: flex-start;
+  margin-bottom: 10px;
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid #d0dda9;
@@ -440,14 +433,13 @@ button {
   color: #405726;
   font-size: 13px;
 }
-.gw-visit-history-toggle[aria-expanded="true"] {
-  background: #eef4e9;
-}
-#visit-history:not([hidden]) {
-  border-top: 1px solid #e6eadd;
-  margin-top: 12px;
-  padding-top: 8px;
-}
+.gw-visit-history-dialog { width:min(calc(100% - 32px), 500px); max-height:80dvh; border:1px solid #d0dda9; border-radius:18px; padding:18px; color:inherit; background:#fbfaf4; }
+.gw-visit-history-dialog::backdrop { background:#1b251855; }
+.gw-visit-history-dialog form { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.gw-visit-history-dialog h2 { margin:0; font-size:1.15rem; }
+.gw-visit-history-dialog .back { min-width:44px; min-height:44px; font-size:1.4rem; }
+.gw-visit-history-dialog #visit-history { display:grid; gap:8px; margin-top:8px; }
+.gw-visit-history-dialog #visit-history .btn { margin:0; text-align:left; }
 .gw-detail-actions {
   position: fixed;
   inset-inline: 0;
@@ -2160,6 +2152,9 @@ a {
 .goruda-status { text-align:center; }
 .goruda-status progress { display:block; width:100%; margin:12px 0 18px; accent-color:var(--goruda-olive); }
 .goruda-settings-actions { display:grid; gap:8px; margin-bottom:20px; }
+#app.gw-worker[data-goruda-page="groups"] { display:flex; flex-direction:column; padding-bottom:calc(var(--gw-worker-nav-height) + env(safe-area-inset-bottom, 0px) + 20px); }
+.goruda-worker-settings { flex:1; display:flex; flex-direction:column; }
+.goruda-worker-settings > .gw-account-actions { margin-top:auto; padding-top:24px; }
 .goruda-flow { max-width:480px; margin-inline:auto; min-height:calc(100dvh - 44px); display:flex; flex-direction:column; gap:15px; }
 .goruda-flow > header { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; min-height:50px; }
 .goruda-flow > header h2 { grid-column:2; grid-row:1; text-align:center; margin:0; font-size:1.1rem; }
@@ -2493,7 +2488,6 @@ a {
 .wire-vote-item p { margin: 6px 0; font-size: .83rem; }
 .wire-vote-item .btn { margin: 8px 0 0; }
 .wire-vote-add { margin-top: auto; }
-.wire-visit-archive { margin: 0 0 10px; font-size: .88rem; }
 .wire-vote-empty, .wire-vote-success { text-align: center; padding: clamp(24px, 8vh, 80px) 0; }
 .wire-vote-empty h2, .wire-vote-success h3 { font-size: 1rem; margin: 8px 0; }
 .wire-vote-empty p, .wire-vote-success p { margin: 0; }
