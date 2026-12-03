@@ -854,6 +854,11 @@ test("공유 기기는 지정한 라운드만 열고 선택 방식을 제출과 
     const summary = (await t.call("GET","/api/play/sessions/"+session.id,{token})).json;
     assert.deepEqual(new Set(summary.participants.filter((person)=>person.current).map((person)=>person.alias)),
       new Set(["가람","나래","참여 계정"]));
+    const removeGuest = "/api/ut/groups/"+group.id+"/members/"+lateGuest.client.id;
+    assert.equal((await t.call("DELETE",removeGuest,{token:account.token})).status,403);
+    assert.equal((await t.call("DELETE",removeGuest,{token})).status,200);
+    assert.equal((await t.call("DELETE",removeGuest,{token})).status,404);
+    assert.equal(t.db.get("SELECT choice_mode FROM play_submission_context WHERE round_id=? AND client_id=?",[round,lateGuest.client.id]).choice_mode,"assisted");
     assert.equal((await t.call("POST","/api/play/logout",{cookie,body:{}})).status,200);
     assert.equal((await t.call("GET","/api/play/rounds/"+round,{cookie})).status,401);
   } finally { await t.done(); }

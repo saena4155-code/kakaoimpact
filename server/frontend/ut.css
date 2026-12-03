@@ -2190,6 +2190,25 @@ a {
 .goruda-flow > header { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; min-height:50px; }
 .goruda-flow > header h2 { grid-column:2; grid-row:1; text-align:center; margin:0; font-size:1.1rem; }
 .goruda-flow > header .back { grid-row:1; font-size:1.5rem; text-decoration:none; }
+#app.group-wire-page { background:#f5f5f5; padding-bottom:0; }
+.goruda-group-screen { min-height:calc(100dvh - var(--gw-status-dead-zone) - max(24px, env(safe-area-inset-bottom))); padding-bottom:max(24px, env(safe-area-inset-bottom)); }
+.goruda-group-screen > header { margin-bottom:8px; }
+.goruda-group-screen > h3 { margin:0; font-size:1rem; }
+.goruda-group-screen .field input { background:#fff; border-color:#dedede; }
+.goruda-group-screen :is(#group-form, .group-wire-footer) > .btn { margin-bottom:0; border-radius:12px; }
+.goruda-group-screen .group-wire-card { min-width:0; margin:0; padding:12px 16px; border:0; border-radius:26px; background:#fff; box-shadow:0 3px 10px #24242416; }
+.goruda-code .group-wire-card { display:grid; justify-items:center; gap:12px; padding-block:24px; }
+.group-wire-card .gw-qr-image { width:min(45%, 160px); margin:0 0 5px; }
+.group-wire-code { border:0; background:none; color:#49621f; font:inherit; font-size:1.2rem; font-weight:800; min-height:44px; }
+.group-wire-url { width:100%; min-width:0; min-height:44px; padding-inline:12px; border:0; border-radius:16px; background:#f1f6e7; color:inherit; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.goruda-group-screen.goruda-code > p { font-size:.88rem; color:#555; }
+.group-wire-footer { margin-top:auto; }
+.group-wire-feedback { width:fit-content; margin:0 auto 12px; padding:5px 12px; border-radius:999px; background:#f5df9d; color:#604b20; font-size:.85rem; }
+.group-wire-row { display:flex; align-items:center; gap:12px; min-height:46px; overflow-wrap:anywhere; }
+.group-wire-row + .group-wire-row { border-top:1px solid #e5e5e5; }
+.group-wire-row small { min-width:2em; color:#666; }
+.group-wire-remove { margin-inline-start:auto; min-width:44px; min-height:44px; color:#aa3535; font-size:.85rem; }
+.group-wire-link { margin-top:14px; }
 .goruda-code > header .back { grid-column:3; }
 .goruda-flow form:is(#group-form,#join-form) { display:flex; flex:1; flex-direction:column; }
 .goruda-flow form:is(#group-form,#join-form) > .btn { margin-top:auto; min-height:44px; background:var(--goruda-olive); color:white; }

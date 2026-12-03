@@ -553,6 +553,22 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     if (leave && req.method === "POST") return [200, leaveGroup(user, leave[1])];
     const groupAction = /^groups\/([0-9a-f-]{36})$/.exec(action);
     if (groupAction && req.method === "DELETE") return [200, deleteGroup(user, groupAction[1])];
+    const removeMember = /^groups\/([0-9a-f-]{36})\/members\/([0-9a-f-]{36})$/.exec(action);
+    if (removeMember && req.method === "DELETE") {
+      if (!sameOrigin || user.role !== "worker") throw httpError(403, "그룹을 관리하는 지원자만 멤버를 제외할 수 있어요.");
+      const [, groupId, clientId] = removeMember;
+      db.tx(() => {
+        if (!db.get("SELECT 1 FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, user.id]))
+          throw httpError(404, "그룹을 찾을 수 없어요.");
+        const member = db.run("DELETE FROM ut_group_members WHERE group_id=? AND client_id=?", [groupId, clientId]);
+        const guest = db.run("DELETE FROM ut_group_guests WHERE group_id=? AND client_id=?", [groupId, clientId]);
+        if (!member.changes && !guest.changes) throw httpError(404, "참여 중인 멤버를 찾을 수 없어요.");
+        db.run(`DELETE FROM client_sessions WHERE client_id=? AND token_hash IN (
+          SELECT p.token_hash FROM shared_play_sessions p JOIN play_rounds r ON r.id=p.round_id
+          JOIN ut_sessions s ON s.id=r.session_id WHERE s.group_id=?)`, [clientId, groupId]);
+      });
+      return [200, { ok: true }];
+    }
     const qr = /^groups\/([0-9a-f-]{36})\/qr$/.exec(action);
     if (qr && ["GET", "POST"].includes(req.method)) {
       if (req.method === "POST" && !sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
