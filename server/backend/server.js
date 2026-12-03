@@ -176,7 +176,10 @@ function handler(
       const origin = config.origins.find((x) => new URL(x).host === req.headers.host);
       const sameOrigin = !!origin && reqOrigin === origin;
       const secure = !!origin?.startsWith("https:");
-      const ip = req.socket.remoteAddress || "unknown";
+      // 같은 컴퓨터의 리버스 프록시(Caddy)에서 온 요청이면 실제 사용자 IP는 X-Forwarded-For 마지막 값이다.
+      const peer = req.socket.remoteAddress || "unknown";
+      const fromProxy = /^(127\.|::1$|::ffff:127\.)/.test(peer);
+      const ip = (fromProxy && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || peer;
       const ctx = { req, res, u, send, redirect, origin, sameOrigin, secure, ip };
 
       // ── Bearer 토큰 API(/ut 화면, Expo 앱)
