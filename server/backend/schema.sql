@@ -167,3 +167,8 @@ CREATE TABLE IF NOT EXISTS organization_consents(id INTEGER PRIMARY KEY,organiza
 CREATE TABLE IF NOT EXISTS organization_record_audit(id INTEGER PRIMARY KEY,organization_id TEXT NOT NULL,actor_id TEXT NOT NULL,participant_id TEXT NOT NULL,operation TEXT NOT NULL,record_id TEXT NOT NULL,at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shared_play_sessions(token_hash TEXT PRIMARY KEY REFERENCES client_sessions(token_hash) ON DELETE CASCADE,round_id TEXT NOT NULL REFERENCES play_rounds(id),choice_mode TEXT NOT NULL CHECK(choice_mode IN ('direct','assisted','recorded')));
 CREATE TABLE IF NOT EXISTS play_submission_context(round_id TEXT NOT NULL,client_id TEXT NOT NULL,submission INTEGER NOT NULL,device TEXT NOT NULL,choice_mode TEXT NOT NULL,PRIMARY KEY(round_id,client_id,submission));
+
+CREATE TABLE IF NOT EXISTS mobile_deletion_records(user_id TEXT PRIMARY KEY,successor_id TEXT,archive_id TEXT NOT NULL,deleted_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kakao_unlink_jobs(provider_id TEXT PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS mobile_preferences(user_id TEXT PRIMARY KEY REFERENCES mobile_users(id) ON DELETE CASCADE,read_aloud INTEGER NOT NULL DEFAULT 1 CHECK(read_aloud IN (0,1)),alerts INTEGER NOT NULL DEFAULT 1 CHECK(alerts IN (0,1)));

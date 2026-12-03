@@ -33,7 +33,7 @@ const S = {
   results: null,
   resultMode: "exhibition",
   sessionFilter: "open",
-  error: "",
+  error: initialQuery.has("join") && !validInviteCode(INVITE_CODE) ? "이 참여 링크를 사용할 수 없어요. 지원자에게 새 링크를 요청해 주세요." : "",
   easyText: "",
   easyLoading: false,
   easySaving: false,
@@ -119,6 +119,7 @@ function socialOptions(role, standalone = false) {
   const query = new URLSearchParams({ app: "ut" });
   if (role) query.set("role", role);
   if (S.pendingInvite) query.set("join", S.pendingInvite);
+  if (S.pendingQr) query.set("qr", S.pendingQr);
   const action = role ? "카카오로 가입하기" : standalone ? "카카오톡으로 시작하기" : "카카오로 로그인";
   const kakao = `<a class="social-button social-button-kakao" href="/api/oauth/kakao?${h(query.toString())}">
       <img src="/icons/kakao-sign-in.svg" alt="" width="18" height="18">${action}
@@ -289,9 +290,10 @@ async function loadGroups() {
   }
 }
 // 그룹 참여 코드든 예전 투표 참여코드든 같은 칸에 입력한다.
-async function joinWithCode(code) {
-  const joined = await post("/api/ut/join", { code });
+async function joinWithCode(code, qr = "") {
+  const joined = await post("/api/ut/join", qr ? { qr } : { code });
   S.pendingInvite = "";
+  S.pendingQr = "";
   if (location.search) history.replaceState(null, "", "/main");
   if (joined.group) {
     try {
@@ -454,7 +456,7 @@ function groupsView() {
           <button class="btn ghost gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제</button></article>`,
     )
     .join("");
-  return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<div class="goruda-settings-actions">${btn("그룹 만들기","group-create")}${btn("선택 결과","sessions","outline")}<button class="btn outline" data-action="logout">로그아웃</button></div><h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
+  return `${title("그룹 관리 👥", "그룹명을 정하고 참여 코드를 만들어 참여자에게 전달해요.")}<div class="goruda-settings-actions">${btn("내 정보","profile","outline")}${btn("그룹 만들기","group-create")}${btn("선택 결과","sessions","outline")}</div><div class="gw-account-actions"><button class="btn outline" data-action="logout">로그아웃</button><button class="btn outline gw-withdraw" data-action="withdraw-open">회원탈퇴</button></div><h3>내 그룹</h3>${list ? `<div class="gw-group-grid">${list}</div>` : '<div class="panel">아직 만든 그룹이 없어요.</div>'}`;
 }
 function searchEntryView() {
   return `<section class="goruda-flow goruda-search-entry"><header><button class="back" data-action="page" data-value="search" aria-label="뒤로">‹</button><h2>검색</h2></header>
@@ -1019,6 +1021,25 @@ const wireIntroObserver = new ResizeObserver(([entry]) => {
   toggle.hidden = text.scrollHeight <= Math.ceil(lineHeight * 3);
 });
 
+function profileView() {
+  return `<section class="goruda-flow"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p><form id="profile-form"><label class="field">사용할 이름<input name="nickname" minlength="2" maxlength="24" value="${h(S.user.needsNickname ? "" : S.user.nickname)}" required></label><button class="btn">${S.user.needsNickname ? "시작하기" : "저장하기"}</button></form></section>`;
+}
+function openWithdrawal() {
+  if (!S.user || app.querySelector(".gw-withdraw-dialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "gw-withdraw-dialog";
+  dialog.setAttribute("aria-labelledby", "gw-withdraw-title");
+  dialog.innerHTML = `<h2 id="gw-withdraw-title">고루다를 그만 이용할까요?</h2><p>회원탈퇴를 하면 내 이름과 활동 기록이 삭제돼요.<br>삭제한 정보는 다시 가져올 수 없어요.</p>
+    <form id="withdraw-form">
+      ${S.user.socialLogin ? "<p>카카오로 로그인한 뒤 10분 안에 탈퇴해 주세요.</p>" : `<label class="field">비밀번호<input name="password" type="password" autocomplete="current-password" required></label>`}
+      ${S.user.role === "worker" ? `<label class="field">그룹을 맡을 같은 기관 지원자의 아이디<input name="successor" autocomplete="off"></label><p>비워 두면 내 그룹의 새 활동이 멈춰요. 다른 참여자의 기록은 남아요.</p>` : ""}
+      <p role="alert" class="error" hidden></p>
+      <div class="gw-account-actions"><button class="btn outline" type="button" data-action="withdraw-close" autofocus>계속 이용하기</button><button class="btn outline gw-withdraw" type="submit">회원탈퇴</button></div>
+    </form>`;
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  app.append(dialog);
+  dialog.showModal();
+}
 function render() {
   window.GWTextSize?.apply(S.user?.role === "participant");
   if (S.user?.role === "participant" && S.page === "home") {
@@ -1029,6 +1050,7 @@ function render() {
     ? (
         {
           home: home,
+          profile: profileView,
           search: searchView,
           searchEntry: searchEntryView,
           detail: detailView,
@@ -1344,6 +1366,12 @@ async function run(action, el) {
       case "role":
         S.role = v;
         render();
+        break;
+      case "withdraw-open":
+        openWithdrawal();
+        break;
+      case "withdraw-close":
+        el.closest("dialog").close();
         break;
       case "logout":
         await api("/api/mobile/logout", { method: "POST" }).catch(() => {});
@@ -1722,10 +1750,6 @@ async function generateEasyExplanation(refresh = false) {
     const path = "/api/easy-description/" + encodeURIComponent(eventId);
     const result = await (refresh ? post(path, {}) : api(path));
     if (S.current?.id !== eventId) return;
-    if (result.insufficientDetail) {
-      S.easyError = "원문에 작품이나 체험에 관한 구체적인 정보가 부족해요. 쉬운 소개를 직접 작성할 수 있어요.";
-      return;
-    }
     if (!String(result.text || "").trim()) throw Error("AI 설명이 비어 있어요.");
     S.workerText = String(result.text);
     S.easyText = "";
@@ -1791,6 +1815,35 @@ app.addEventListener("submit", async (e) => {
       } finally {
         submit.disabled = false;
       }
+    } else if (f.id === "withdraw-form") {
+      const submit = f.querySelector("[type=submit]");
+      if (submit.disabled) return;
+      const message = f.querySelector("[role=alert]");
+      submit.disabled = true;
+      message.hidden = true;
+      try {
+        const result = await post("/api/mobile/withdraw", { confirm: true, password: d.password, successor: d.successor });
+        sessionStorage.removeItem("gw_token");
+        sessionStorage.setItem("gw_withdraw_notice", result.kakao === "pending" ? "고루다 계정을 삭제했어요. 카카오 연결 끊기는 다시 시도할 예정이에요." : "회원탈퇴를 완료했어요.");
+        location.replace("/main");
+      } catch (error) {
+        message.textContent = error.message;
+        message.hidden = false;
+      } finally { submit.disabled = false; }
+    } else if (f.id === "profile-form") {
+      const submit = f.querySelector("button");
+      submit.disabled = true;
+      try {
+        const result = await api("/api/mobile/profile", { method: "PUT", body: JSON.stringify({ nickname: d.nickname }) });
+        S.user = result.user;
+        if (S.user.role === "participant" && (S.pendingInvite || S.pendingQr)) {
+          S.page = "join";
+          await joinPendingInvite();
+        } else {
+          S.page = S.user.role === "worker" ? "groups" : "home";
+          render();
+        }
+      } finally { submit.disabled = false; }
     } else if (f.id === "login-form" || f.id === "register-form") {
       const mode = f.id === "login-form" ? "login" : "register";
       const res = await post("/api/mobile/" + mode, {
@@ -1937,6 +1990,8 @@ async function joinPendingInvite() {
   }
 }
 (async () => {
+  const withdrawn = sessionStorage.getItem("gw_withdraw_notice");
+  if (withdrawn) { S.error = withdrawn; sessionStorage.removeItem("gw_withdraw_notice"); }
   const oauthError = initialQuery.get("oauth_error");
   if (initialQuery.get("oauth") === "complete" || oauthError) {
     const clean = new URL(location.href);
@@ -1990,6 +2045,18 @@ async function joinPendingInvite() {
       S.error = error.message;
     }
     history.replaceState(null, "", location.pathname + location.search);
+  }
+  if (S.user && location.hash === "#withdraw") {
+    S.page = "profile";
+    history.replaceState(null, "", location.pathname + location.search);
+    render();
+    openWithdrawal();
+    return;
+  }
+  if (S.user?.needsNickname || (S.user && location.hash === "#profile")) {
+    S.page = "profile";
+    render();
+    return;
   }
   if (S.user) await loadGroups();
   if (S.user?.role === "worker" && S.page === "home") await loadHomeActivity();

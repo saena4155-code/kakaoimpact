@@ -200,7 +200,7 @@ function headerView() {
     P.tab !== "settings"
       ? ""
       : P.home?.mode === "account"
-      ? `<button class="pl-logout" data-act="logout">${h(COPY.logout)}</button>`
+      ? ""
       : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
   return `<header class="pl-top${P.tab === "home" ? " pl-top-home" : ""}">
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
@@ -428,7 +428,17 @@ function openVisitBanner(visit) {
 }
 
 function settingsTab() {
-  return `<section class="pl-section"><h1 class="pl-h1">설정</h1>${window.GWTextSize?.control() || ""}<button class="pl-secondary pl-wide" data-act="nav" data-id="visits">갈 곳</button><a class="pl-secondary pl-wide" href="/main#join">그룹 참여하기</a></section>`;
+  const account = P.home?.mode === "account";
+  const prefs = P.home?.preferences || { readAloud: true, alerts: true };
+  const toggle = (key,label,icon) => `<button class="pl-setting-row" type="button" role="switch" aria-checked="${prefs[key]}" data-act="preference" data-id="${key}"><span><i aria-hidden="true">${icon}</i> ${label}</span><span class="pl-setting-switch" aria-hidden="true"></span></button>`;
+  return `<section class="pl-settings"><h1 class="pl-h1">설정</h1>
+    <h2>화면</h2><div class="pl-settings-card">${window.GWTextSize?.control() || ""}</div>
+    ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud","읽어 주기","◖")}${toggle("alerts","알림 받기","♟")}</div>` : ""}
+    <h2>그룹</h2><div class="pl-settings-card"><div class="pl-setting-row"><span><i aria-hidden="true">●</i> 내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
+    ${account ? `<a class="pl-primary pl-wide" href="/main#join">새 그룹 참여하기</a>` : ""}</div>
+    <h2>도움</h2><div class="pl-settings-card"><details><summary>사용 방법</summary><p>홈에서 함께 고를 전시를 열어요. 내 기록에서 내가 고른 전시를 다시 볼 수 있어요.</p></details>
+      <button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${account ? `<a class="pl-setting-row" href="/main#profile">내 정보</a>` : ""}</div>
+    ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
 function tabsView() {
@@ -523,7 +533,7 @@ function detailView() {
     </div>` : ""}
     <div class="pl-info">${rows}</div>
     <div class="pl-detail-actions">
-      ${"speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
+      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
   </section></div>`;
@@ -692,7 +702,7 @@ function checkToast(home) {
   const seen = seenSet();
   const fresh = freshKeys(home).filter((k) => !seen.has(k));
   noteSeen(home);
-  if (!fresh.length || (P.view === "tabs" && P.tab === "messages")) return;
+  if (home?.preferences?.alerts === false || !fresh.length || (P.view === "tabs" && P.tab === "messages")) return;
   const has = (prefix) => fresh.some((k) => k.startsWith(prefix));
   const text = has("m:") ? COPY.toastMessage : has("v:") ? COPY.toastVisit : COPY.toastRound;
   showToast(text);
@@ -810,6 +820,21 @@ async function act(name, el, event) {
       case "visit-notice":
         await openTab("visits");
         break;
+      case "preference": {
+        if (P.preferenceSaving) break;
+        P.preferenceSaving = true;
+        const preferences = { readAloud:true, alerts:true, ...P.home.preferences };
+        preferences[id] = !preferences[id];
+        el.disabled = true;
+        try {
+          const result = await api("/api/mobile/preferences", { method:"PUT", body:JSON.stringify(preferences) });
+          P.home.preferences = result.preferences;
+          if (!preferences.readAloud) stopSpeaking();
+          if (!preferences.alerts) document.querySelector(".pl-toast")?.remove();
+          render();
+        } finally { P.preferenceSaving = false; el.disabled = false; }
+        break;
+      }
       case "nav":
         await openTab(id);
         break;

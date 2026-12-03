@@ -79,28 +79,30 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
   Object.assign(process.env, ENV);
   const server = http.createServer(handler(createCore(t.db), {}, {}));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const request = (url, headers = {}, method = "GET") =>
+  const request = (url, headers = {}, method = "GET", body) =>
     new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : "";
       const req = http.request({
         hostname: "127.0.0.1", port: server.address().port, path: url, method,
-        headers: { Host: new URL(origin).host, Origin: origin, ...headers },
+        headers: { Host: new URL(origin).host, Origin: origin, ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}), ...headers },
       }, (res) => {
         const responseHeaders = new Headers();
         for (let i = 0; i < res.rawHeaders.length; i += 2)
           responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-        let body = "";
+        let responseBody = "";
         res.setEncoding("utf8");
-        res.on("data", (part) => { body += part; });
+        res.on("data", (part) => { responseBody += part; });
         res.on("end", () => resolve({
-          status: res.statusCode, headers: responseHeaders, json: () => JSON.parse(body),
+          status: res.statusCode, headers: responseHeaders, json: () => JSON.parse(responseBody),
         }));
         res.on("error", reject);
       });
       req.on("error", reject);
-      req.end();
+      req.end(payload);
     });
+  const qr = "Q".repeat(43);
   async function authorize(provider, role = "") {
-    const start = await request(`/api/oauth/${provider}?app=ut${role ? "&role=" + role : ""}&join=ABC123`);
+    const start = await request(`/api/oauth/${provider}?app=ut${role ? "&role=" + role : ""}&join=ABC123&qr=${qr}`);
     assert.equal(start.status, 302);
     const state = new URL(start.headers.get("location")).searchParams.get("state");
     const stateCookie = start.headers.getSetCookie()[0].split(";")[0];
@@ -112,6 +114,7 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
   async function exchange(callback) {
     assert.match(callback.headers.get("location"), /^\/main\?oauth=complete/);
     assert.match(callback.headers.get("location"), /join=ABC123/);
+    assert.equal(new URL(callback.headers.get("location"), origin).searchParams.get("qr"), qr);
     const grant = callback.headers.getSetCookie().find((entry) => entry.startsWith("gw_mobile_oauth="));
     assert.match(grant, /HttpOnly/);
     const headers = { Cookie: grant.split(";")[0] };
@@ -135,6 +138,16 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     global.fetch = fakeProvider({ id: 12345, properties: { nickname: "참여자" } });
     const participant = await exchange(await authorize("kakao", "participant"));
     assert.equal(participant.user.role, "participant");
+    assert.equal(participant.user.needsNickname, true);
+    const headers = { Authorization: "Bearer " + participant.token };
+    t.db.run("INSERT INTO clients(id,worker_id,alias,user_id,created_at) VALUES(?,?,?,?,?)", ["client",worker.user.id,"카카오 사용자",participant.user.id,new Date().toISOString()]);
+    assert.equal((await request("/api/mobile/profile", { ...headers, Origin: "https://other.example" }, "PUT", { nickname: "새 이름" })).status, 403);
+    const profile = await request("/api/mobile/profile", headers, "PUT", { nickname: "새 이름" });
+    assert.equal(profile.status, 200);
+    const updated = (await profile.json()).user;
+    assert.equal(updated.id, participant.user.id);
+    assert.equal(updated.needsNickname, false);
+    assert.equal(t.db.get("SELECT alias FROM clients WHERE id=?", ["client"]).alias, "새 이름");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
   } finally {

@@ -6,6 +6,7 @@ const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
 // schema.sql의 CREATE TABLE IF NOT EXISTS는 예전 테이블에 컬럼을 더하지 못한다. 빠진 컬럼만 추가한다.
 const ADDED_COLUMNS = [
+  ["mobile_users", "nickname_set_at", "TEXT"],
   ["ut_groups", "can_browse_exhibitions", "INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1))"],
   ["ut_group_members", "catalog_access_override", "INTEGER CHECK(catalog_access_override IN (0,1))"],
   ["ut_sessions", "expires_at", "TEXT"],
@@ -38,6 +39,29 @@ function migrate(db) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
       if (column === "catalog_access_override" && cols.includes("can_browse_exhibitions"))
         db.exec("UPDATE ut_group_members SET catalog_access_override=1 WHERE can_browse_exhibitions=1");
+    }
+  }
+  const withdrawalMigration = "withdrawal-history-guards-v1";
+  if (!db.prepare("SELECT 1 FROM gw_auto_migrations WHERE name=?").get(withdrawalMigration)) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        DROP TRIGGER play_responses_no_delete;
+        CREATE TRIGGER play_responses_no_delete BEFORE DELETE ON play_responses
+        WHEN NOT EXISTS (SELECT 1 FROM clients c JOIN mobile_deletion_records d ON d.user_id=c.user_id WHERE c.id=OLD.client_id)
+        BEGIN SELECT RAISE(ABORT,'play_responses is append-only'); END;
+        DROP TRIGGER play_decisions_no_update;
+        CREATE TRIGGER play_decisions_no_update BEFORE UPDATE ON play_decisions
+        WHEN NOT EXISTS (SELECT 1 FROM mobile_deletion_records d WHERE d.user_id=OLD.created_by AND d.archive_id=NEW.created_by
+          AND NEW.reason='' AND NEW.id=OLD.id AND NEW.session_id=OLD.session_id AND NEW.round_id IS OLD.round_id
+          AND NEW.decision=OLD.decision AND NEW.event_id IS OLD.event_id AND NEW.created_at=OLD.created_at)
+        BEGIN SELECT RAISE(ABORT,'play_decisions is append-only'); END;
+      `);
+      db.prepare("INSERT INTO gw_auto_migrations(name) VALUES(?)").run(withdrawalMigration);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
     }
   }
   // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.

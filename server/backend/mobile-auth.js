@@ -4,11 +4,13 @@ const crypto = require("node:crypto");
 const { passwordHash, verifyPassword, validateSignupPassword } = require("./auth");
 const { httpError, readJson, sha256, newToken, nowIso } = require("./http");
 
+const { withdraw, retryKakaoUnlink } = require("./account-withdrawal");
+
 const SESSION_DAYS = 30;
 const ROLES = ["worker", "participant"];
 
 function createMobileAuth(db, { authLimit }) {
-  const publicUser = (u) => ({ id: u.id, username: u.username, nickname: u.nickname, role: u.role });
+  const publicUser = (u) => ({ id: u.id, username: u.username, nickname: u.nickname, role: u.role, socialLogin: u.password_hash === "oauth-only", needsNickname: u.username.startsWith("kakao-") && !u.nickname_set_at });
   const token = (req) => (req.headers.authorization || "").match(/^Bearer ([A-Za-z0-9_-]{30,})$/)?.[1];
 
   function user(req) {
@@ -44,6 +46,8 @@ function createMobileAuth(db, { authLimit }) {
         "SELECT u.* FROM mobile_users u JOIN mobile_social_accounts a ON a.user_id=u.id WHERE a.provider=? AND a.provider_id=?",
         [provider, providerId],
       );
+      if (provider === "kakao" && db.get("SELECT 1 FROM kakao_unlink_jobs WHERE provider_id=?", [providerId]))
+        throw httpError(409, "카카오 연결을 끊는 중이에요. 잠시 후 다시 이용해 주세요.");
       if (linked) return linked;
       if (!ROLES.includes(role)) return null;
       const id = crypto.randomUUID();
@@ -100,12 +104,52 @@ function createMobileAuth(db, { authLimit }) {
   }
 
   // /api/mobile/* 라우트. 처리했으면 true.
-  async function route({ req, u, send, ip }) {
+  async function route({ req, u, send, ip, sameOrigin }) {
     if (!u.pathname.startsWith("/api/mobile/")) return false;
     const action = u.pathname.slice("/api/mobile/".length);
     if (action === "me" && req.method === "GET") {
       const me = user(req);
       send(me ? { user: publicUser(me) } : { error: "로그인이 필요합니다." }, me ? 200 : 401);
+      return true;
+    }
+    if (action === "preferences" && req.method === "PUT") {
+      const me = requireUser(req, "participant");
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const input = await readJson(req, 1024);
+      if (typeof input.readAloud !== "boolean" || typeof input.alerts !== "boolean") throw httpError(400, "설정을 확인해 주세요.");
+      db.run("INSERT INTO mobile_preferences(user_id,read_aloud,alerts) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET read_aloud=excluded.read_aloud,alerts=excluded.alerts", [me.id,Number(input.readAloud),Number(input.alerts)]);
+      send({ preferences: input });
+      return true;
+    }
+    if (action === "profile" && req.method === "PUT") {
+      const me = requireUser(req);
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const input = await readJson(req, 1024);
+      const nickname = typeof input.nickname === "string" ? input.nickname.trim() : "";
+      if (nickname.length < 2 || nickname.length > 24) throw httpError(400, "이름은 2~24자로 적어 주세요.");
+      db.tx(() => {
+        db.run("UPDATE mobile_users SET nickname=?,nickname_set_at=? WHERE id=?", [nickname, nowIso(), me.id]);
+        db.run("UPDATE clients SET alias=? WHERE user_id=?", [nickname, me.id]);
+      });
+      send({ user: publicUser(db.get("SELECT * FROM mobile_users WHERE id=?", [me.id])) });
+      return true;
+    }
+    if (action === "withdraw" && req.method === "POST") {
+      const me = requireUser(req);
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      if (!authLimit(me.id + ":withdraw")) throw httpError(429, "잠시 후 다시 시도해 주세요.");
+      const input = await readJson(req, 4096);
+      if (input.confirm !== true) throw httpError(400, "회원탈퇴를 확인해 주세요.");
+      if (me.password_hash === "oauth-only") {
+        const session = db.get("SELECT expires_at FROM mobile_sessions WHERE token_hash=?", [sha256(token(req))]);
+        if (!session || Date.now() - (Date.parse(session.expires_at) - SESSION_DAYS * 86400000) > 10 * 60000)
+          throw httpError(403, "카카오로 다시 로그인한 뒤 10분 안에 탈퇴해 주세요.");
+      } else if (!(await verifyPassword(String(input.password || ""), me.password_hash))) {
+        throw httpError(403, "비밀번호가 올바르지 않아요.");
+      }
+      requireUser(req);
+      const id = withdraw(db,me,typeof input.successor === "string" ? input.successor.trim().toLowerCase() : "");
+      send({ ok: true, kakao: !id ? "not_linked" : await retryKakaoUnlink(db,id) ? "unlinked" : "pending" });
       return true;
     }
     if (action === "logout" && req.method === "POST") {

@@ -396,7 +396,9 @@ function createPlay(db, { events, cards, mobile }) {
     }
     messages.sort((a, b) => b.id - a.id);
     memories.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return { alias: v.alias, mode: v.kind, groups, canBrowseExhibitions: canBrowseExhibitions(db, v.userId), todo, done, visits, sharedRounds, messages: messages.slice(0, 30), memories };
+    const prefs = v.userId && db.get("SELECT read_aloud,alerts FROM mobile_preferences WHERE user_id=?", [v.userId]);
+    const preferences = { readAloud: prefs?.read_aloud !== 0, alerts: prefs?.alerts !== 0 };
+    return { alias: v.alias, mode: v.kind, groups, preferences, canBrowseExhibitions: canBrowseExhibitions(db, v.userId), todo, done, visits, sharedRounds, messages: messages.slice(0, 30), memories };
   }
 
   function updateMessages(viewer, ids, reply = null) {

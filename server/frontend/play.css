@@ -1254,3 +1254,31 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-top.pl-top-home { background: transparent; border: 0; padding: 0; }
 .pl-top-home .pl-avatar, .pl-top-home .pl-top-text strong, .pl-top-home .pl-nick { display: none; }
 .pl-top-home .pl-top-text small { display: inline-block; padding: 8px 12px; border-radius: 999px; background: #f1f6e7; color: #526b1e; font-weight: 700; }
+
+/* Reflow the participant view without changing browser zoom or the selected text size. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#play :is(.pl-top, .pl-top-text, .pl-top-user, .pl-todo-text) { min-width: 0; }
+#play :is(.pl-top-text, .pl-note, .pl-story, .pl-list, .pl-section) { overflow-wrap: anywhere; }
+#play :is(img, video) { max-width: 100%; }
+.pl-visit-card { overflow-wrap: anywhere; }
+
+.pl-account-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+.pl-account-actions .pl-logout { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; min-height:48px; margin:0; border-radius:999px; padding:8px; text-decoration:none; }
+.pl-account-actions .pl-withdraw { background:#fff; color:#aa3535; border-color:currentColor; }
+
+.pl-page:has(.pl-settings) { background:#f5f5f5; }
+.pl-page:has(.pl-settings) .pl-top { background:transparent; border:0; }
+.pl-settings h1 { text-align:center; font-size:1.1rem; }
+.pl-settings h2 { margin:22px 0 8px; font-size:.95rem; }
+.pl-settings-card { padding:5px 14px; border-radius:16px; background:#fff; }
+.pl-settings-card .gw-text-size { margin:0; border:0; background:transparent; padding:6px 0; }
+.pl-settings-card details { padding:12px 0; }
+.pl-setting-row { display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px; padding:10px 0; min-height:44px; text-align:left; border:0; color:inherit; background:transparent; text-decoration:none; }
+.pl-setting-row + .pl-setting-row { border-top:1px solid #e8e8e8; }
+.pl-setting-row i { color:#657e25; font-style:normal; }
+.pl-settings-group { overflow-wrap:anywhere; color:#4a601b; background:#f1f6e7; border-radius:999px; padding:4px 9px; }
+.pl-setting-switch { position:relative; flex:0 0 42px; height:24px; border-radius:999px; background:#8a8a86; }
+.pl-setting-switch::after { content:''; position:absolute; inset:3px auto 3px 3px; width:18px; border-radius:50%; background:white; }
+.pl-setting-row[aria-checked=true] .pl-setting-switch { background:#657e25; }
+.pl-setting-row[aria-checked=true] .pl-setting-switch::after { inset-inline-start:21px; }
+.pl-settings .pl-account-actions { margin-top:24px; }

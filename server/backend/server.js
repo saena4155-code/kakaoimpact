@@ -22,6 +22,7 @@ const { createSocial } = require("./social-oauth");
 const { startAccessibilityRefresh } = require("./accessibility-refresh");
 const { createEvents } = require("./events");
 const { createCards } = require("./cards");
+const { retryKakaoUnlink } = require("./account-withdrawal");
 const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
 const { createPlay } = require("./play");
@@ -44,6 +45,7 @@ function mobileOAuthReturn(flow, params) {
   const query = new URLSearchParams(params);
   if (flow.role) query.set("role", flow.role);
   if (flow.invite) query.set("join", flow.invite);
+  if (flow.qr) query.set("qr", flow.qr);
   return "/main?" + query;
 }
 const ADMIN_FRONTEND = path.resolve(config.root, "..", "admin", "frontend");
@@ -107,6 +109,7 @@ const MIME = {
   png: "image/png",
   webp: "image/webp",
   svg: "image/svg+xml",
+  mp4: "video/mp4",
 };
 // Expo 개발 서버(같은 와이파이)에서 오는 /api/mobile 요청만 CORS 허용
 const EXPO_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|(?:10|192\.168)\.\d+\.\d+):\d+$/;
@@ -152,6 +155,16 @@ function handler(
     if (req.headers["if-none-match"] === etag) {
       res.writeHead(304, extra);
       return res.end();
+    }
+    if (ext === "mp4") {
+      extra["Accept-Ranges"] = "bytes";
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+      if (range && (range[1] || range[2])) {
+        const start = range[1] ? Number(range[1]) : Math.max(0, content.length - Number(range[2]));
+        const end = range[1] && range[2] ? Math.min(Number(range[2]), content.length - 1) : content.length - 1;
+        if (start > end) return send("", 416, MIME[ext], { ...extra, "Content-Range": `bytes */${content.length}` });
+        return send(content.subarray(start, end + 1), 206, MIME[ext], { ...extra, "Content-Range": `bytes ${start}-${end}/${content.length}` });
+      }
     }
     send(content, 200, MIME[ext], extra);
   }
@@ -219,7 +232,8 @@ function handler(
         if (!callback) {
           const role = u.searchParams.get("role");
           const invite = u.searchParams.get("join") || "";
-          const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "" } : null;
+          const qr = u.searchParams.get("qr") || "";
+          const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "", qr: /^[A-Za-z0-9_-]{43}$/.test(qr) ? qr : "" } : null;
           if (flow && role !== null && !ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
           if (flow && !authLimit(ip + ":social")) throw httpError(429, "잠시 후 다시 시도하세요.");
           const started = social.begin(provider, origin, flow);
@@ -362,12 +376,25 @@ async function main() {
   cleanSessions();
   const sessionTimer = setInterval(cleanSessions, 6 * 60 * 60 * 1000).unref();
 
+  let unlinkRun;
+  const retryUnlinks = () => {
+    if (unlinkRun || !process.env.KAKAO_UNLINK_ADMIN_KEY?.trim()) return;
+    unlinkRun = (async () => {
+      for (const { provider_id } of db.all("SELECT provider_id FROM kakao_unlink_jobs ORDER BY rowid"))
+        await retryKakaoUnlink(db, provider_id);
+    })().catch(() => console.error("카카오 연결 해제 재시도 작업을 완료하지 못했습니다.")).finally(() => { unlinkRun = null; });
+  };
+  const unlinkTimer = setInterval(retryUnlinks, 60000).unref();
+  retryUnlinks();
+
   let stopAccessibility = null;
   let closing = false;
   async function shutdown() {
     if (closing) return;
     closing = true;
     clearInterval(sessionTimer);
+    clearInterval(unlinkTimer);
+    await unlinkRun;
     naverAuto.stop();
     await stopAccessibility?.();
     await worker.stop();

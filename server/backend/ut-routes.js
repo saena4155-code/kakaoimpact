@@ -217,7 +217,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
   // 참여자가 그룹 초대코드를 입력하면 그룹에 넣고, 그 그룹에서 진행 중인 투표에도 바로 초대한다.
   function joinGroup(group, user) {
     db.tx(() => {
-      const client = play.clientForUser(group.worker_id, user);
+      const member = db.get("SELECT client_id FROM ut_group_members WHERE group_id=? AND user_id=?", [group.id,user.id]);
+      const client = member ? { id: member.client_id } : play.clientForUser(group.worker_id, user);
       db.run("INSERT OR IGNORE INTO ut_group_members(group_id,user_id,client_id,joined_at) VALUES(?,?,?,?)", [
         group.id,
         user.id,
