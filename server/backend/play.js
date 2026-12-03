@@ -583,7 +583,7 @@ function createPlay(db, { events, cards, mobile }) {
         SELECT MAX(id) FROM play_decisions WHERE session_id=?
         GROUP BY round_id, decision, event_id, reason
       ) ORDER BY id DESC LIMIT 20`, [s.id]),
-      messageReplies: db.all(`SELECT m.id,m.client_id,c.alias,m.event_id,m.message,r.reply,r.replied_at,v.read_at
+      messageReplies: db.all(`SELECT m.id,m.client_id,c.alias,m.event_id,m.message,m.created_at,r.reply,r.replied_at,v.read_at
         FROM play_coordination_messages m LEFT JOIN play_coordination_receipts r ON r.message_id=m.id
         JOIN clients c ON c.id=m.client_id LEFT JOIN play_coordination_reply_reads v ON v.message_id=m.id
         WHERE m.session_id=? ORDER BY m.id DESC`, [s.id]),
@@ -646,10 +646,13 @@ function createPlay(db, { events, cards, mobile }) {
     if (reason.length > 500) throw httpError(400, "이유는 500자 이내로 적어 주세요.");
     if (decision !== "visit" && !reason) throw httpError(400, "보류하거나 가지 않는 이유를 짧게 적어 주세요.");
     let eventId = null;
+    const hasSchedule = input.date !== undefined || input.time !== undefined;
     if (decision === "visit") {
       eventId = String(input.eventId || "");
       if (!rounds(s).some((x) => x.eventIds.includes(eventId)))
         throw httpError(400, "방문할 전시를 후보 중에서 골라 주세요.");
+      if (hasSchedule && (!validDate(input.date) || input.date < todayKST()))
+        throw httpError(400, "오늘 이후의 방문 날짜를 골라 주세요.");
     }
     return db.tx(() => {
       const r = latestRound(s);
@@ -662,7 +665,15 @@ function createPlay(db, { events, cards, mobile }) {
         "INSERT INTO play_decisions(session_id,round_id,decision,event_id,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
         [s.id, r.id, decision, eventId, reason, workerId, nowIso()],
       );
-      return { ok: true, decision: latestDecision(s.id) };
+      const recorded = latestDecision(s.id);
+      if (decision === "visit" && hasSchedule) {
+        const attendees = db.all("SELECT c.* FROM clients c JOIN play_invites i ON i.client_id=c.id WHERE i.session_id=?", [s.id])
+          .filter((client) => canVoteInGroup(s, client))
+          .map((client) => ({ id: client.id, escort: "0", note: "" }));
+        saveVisitPlan(s, recorded, { date: input.date, time: input.time ?? "", status: "planned",
+          meeting: "", internal: "", instructions: "", supplies: "", attendees, checklist: [] });
+      }
+      return { ok: true, decision: recorded };
     });
   }
 

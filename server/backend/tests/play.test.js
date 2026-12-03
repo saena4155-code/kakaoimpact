@@ -677,7 +677,14 @@ test("통합 방문 준비와 보호자 공유는 일정만 연동하고 내부 
     const second = (await t.call("POST", base + "/participants", { token, body: { alias: "나래" } })).json;
     const cookie = await enter(t, first.link.url);
     const other = await enter(t, second.link.url);
-    assert.equal((await t.call("POST", base + "/decisions", { token, body: { decision: "visit", eventId: "ev-a" } })).status, 200);
+    const firstDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const decide = (date, time) => t.call("POST", base + "/decisions", { token, body: { decision: "visit", eventId: "ev-a", date, time } });
+    assert.equal((await decide(firstDate, "25:00")).status, 400);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.visits.length, 0);
+    assert.equal((await decide(firstDate, "14:00")).status, 200);
+    const scheduled = (await t.call("GET", "/api/play/me", { cookie })).json.visits[0].schedule;
+    assert.equal(scheduled.date, firstDate);
+    assert.equal(scheduled.time, "14:00");
     const prep = { section: "all", date: "2027-01-29", time: "10:00", meeting: "정문", status: "planned",
       internal: "내부 메모", instructions: "안내", supplies: "물", checklist: ["1:이동 방법"],
       attendees: [{ id: first.client.id, escort: "1", note: "비공개" }] };

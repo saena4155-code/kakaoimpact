@@ -983,8 +983,6 @@ function resultsDetailView() {
   const flow = typeof GWPlay !== "undefined" && GWPlay.screen(d);
   if (flow) return flow;
   const votes = d.votes || [];
-  const unique = [...new Set(votes.map((v) => v.nickname))];
-  const label = { like: "❤️ 좋아요", unsure: "❓ 모르겠어요", dislike: "❌ 싫어요" };
   const items = (d.events || []).map((e) => {
     const vs = votes.filter((v) => v.event_id === e.id);
     return {
@@ -1001,27 +999,21 @@ function resultsDetailView() {
     return `<button class="back" data-action="result-mode" data-value="exhibition">← 투표 결과</button><section class="panel"><h2>결과 함께 보기</h2>${items.map((item) =>
       `<article class="result-event"><div class="result-event-heading">${item.image ? `<img src="${h(item.image)}" alt="">` : ""}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
     ).join("")}</section>`;
-  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 결과</strong></div><section class="wire-results">${d.status === "closed" ? '<button class="btn outline" data-action="result-mode" data-value="shared">결과 함께 보기</button>' : ""}<div class="gw-session-header"><p class="sub">${d.groupName ? `👥 ${h(d.groupName)}${d.groupDeleted ? "(종료된 그룹)" : ""}` : `참여 코드 ${h(d.code)}`}${d.roundNo > 1 ? ` · ${d.roundNo}번째 고르기` : ""} · 응답자 ${unique.length}명 · ${d.status === "open" ? "진행 중" : "종료"}</p>${d.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(d.id)}">투표 끝내기</button>` : ""}</div><div class="result-mode"><button data-action="result-mode" data-value="exhibition" class="${S.resultMode === "exhibition" ? "active" : ""}">전체 응답</button><button data-action="result-mode" data-value="participant" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
+  return `<div class="wire-result-page"><div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 결과</strong></div><section class="wire-results"><div class="result-mode"><button data-action="result-mode" data-value="exhibition" aria-pressed="${S.resultMode === "exhibition"}" class="${S.resultMode === "exhibition" ? "active" : ""}">전체 응답</button><button data-action="result-mode" data-value="participant" aria-pressed="${S.resultMode === "participant"}" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
     S.resultMode === "exhibition"
       ? items
           .map((e) => {
             const n = e.votes.length;
-            return `<article class="result-event"><div class="result-event-heading">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : ""}<div><strong>${h(e.title || e.id)}</strong><small>응답 ${n}건</small></div></div><div class="result-bars">${[
-              ["like", "❤️"],
-              ["unsure", "❓"],
-              ["dislike", "❌"],
-            ]
-              .map(
-                ([k, em]) =>
-                  `<div><span>${em} ${e.counts[k]}명</span><progress class="result-meter ${k}" max="${n || 1}" value="${e.counts[k]}" aria-label="${em} ${e.counts[k]}명"></progress></div>`,
-              )
-              .join(
-                "",
-              )}</div><details><summary>참여자 응답 보기</summary>${e.votes.map((v) => `<div class="result-person">${h(v.nickname)} · ${label[v.vote]}</div>`).join("") || "<p>아직 응답이 없어요.</p>"}</details><button class="btn outline" data-action="result-event-detail" data-id="${h(e.id)}">상세 보기</button></article>`;
+            const metadata = [e.period, e.venue].filter(Boolean).join(" · ");
+            return `<article class="result-event"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
+              ["like", "♥", "좋아요"],
+              ["dislike", "×", "싫어요"],
+              ["unsure", "?", "모르겠어요"],
+            ].map(([key, icon, name]) => `<div><span><b class="wire-vote-symbol ${key}" aria-hidden="true">${icon}</b> ${e.counts[key]}명</span><progress class="result-meter ${key}" max="${n || 1}" value="${e.counts[key]}" aria-label="${name} ${e.counts[key]}명"></progress></div>`).join("")}</div></article>`;
           })
           .join("")
       : (typeof GWPlay !== "undefined" ? GWPlay.peopleView(d) : "")
-  }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
+  }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}</div>`;
 }
 function profileView() {
   if (!S.user.needsNickname) return `<section class="goruda-flow"><h1>내 정보</h1><p>내 이름은 <strong>${h(S.user.nickname)}</strong>이에요.</p></section>`;
