@@ -1492,7 +1492,8 @@ a {
 #worker-edit-form > textarea { box-sizing: border-box; width: 100%; }
 .wire-editor-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 10px;
   margin: 14px 0 10px;
 }
 .wire-editor-actions .btn {
@@ -2475,7 +2476,6 @@ a {
 .wire-card-edit { font-weight: 700; }
 .wire-card-edit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .candidate-remove { position: relative; z-index: 1; align-self: flex-start; border-radius: 50%; min-width: 38px; min-height: 38px; }
-.wire-editor .wire-editor-actions { grid-template-columns: minmax(0, 1fr); }
 .wire-results { max-width: 720px; margin-inline: auto; }
 .wire-results .result-event-heading small { display: block; }
 .wire-results .result-meter.like { accent-color: #d97a9f; }

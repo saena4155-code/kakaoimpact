@@ -798,10 +798,11 @@ function workerEditView() {
   return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="basic" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong></div>
     <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진">‹</button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
     <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea>
-    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
+    <div class="wire-editor-actions"><button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button>
+    <button class="btn wire-primary" type="submit" ${S.easyLoading || S.easySaving ? "disabled" : ""}>확인</button></div>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
     <details ${S.photoMessage ? "open" : ""}><summary>전시 사진 관리</summary>${photoEditor(e)}</details>
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
-    </dl>${officialExhibitionIntro(e)}</section><div class="wire-editor-actions"><button class="btn wire-primary" type="submit" form="worker-edit-form" ${S.easyLoading || S.easySaving ? "disabled" : ""}>확인</button></div></section>`;
+    </dl>${officialExhibitionIntro(e)}</section></section>`;
 }
 async function loadWorkerText() {
   if (S.user?.role !== "worker" || !S.current) return;
