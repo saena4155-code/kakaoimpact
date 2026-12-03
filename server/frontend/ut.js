@@ -1034,6 +1034,7 @@ function openWithdrawal() {
 }
 function render() {
   window.GWTextSize?.apply(S.user?.role === "participant");
+  if (S.user?.needsNickname && S.page !== "withdraw") S.page = "profile";
   if (S.user?.role === "participant" && S.page === "home") {
     location.replace("/play");
     return;
@@ -1061,7 +1062,7 @@ function render() {
     : authView();
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
-  const showNav = S.user && !["groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
+  const showNav = S.user && !S.user.needsNickname && !["groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
     typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",

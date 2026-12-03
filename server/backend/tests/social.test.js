@@ -140,6 +140,9 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     assert.equal(participant.user.role, "participant");
     assert.equal(participant.user.needsNickname, true);
     const headers = { Authorization: "Bearer " + participant.token };
+    const blocked = await request("/api/play/me", headers);
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).code, "NICKNAME_REQUIRED");
     t.db.run("INSERT INTO clients(id,worker_id,alias,user_id,created_at) VALUES(?,?,?,?,?)", ["client",worker.user.id,"카카오 사용자",participant.user.id,new Date().toISOString()]);
     assert.equal((await request("/api/mobile/profile", { ...headers, Origin: "https://other.example" }, "PUT", { nickname: "새 이름" })).status, 403);
     const profile = await request("/api/mobile/profile", headers, "PUT", { nickname: "새 이름" });
@@ -147,6 +150,7 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     const updated = (await profile.json()).user;
     assert.equal(updated.id, participant.user.id);
     assert.equal(updated.needsNickname, false);
+    assert.equal((await request("/api/play/me", headers)).status, 200);
     assert.equal((await request("/api/mobile/profile", headers, "PUT", { nickname: "다른 이름" })).status, 409);
     assert.equal(t.db.get("SELECT alias FROM clients WHERE id=?", ["client"]).alias, "새 이름");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);

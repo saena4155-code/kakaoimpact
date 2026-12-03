@@ -178,7 +178,7 @@ async function api(path, opts = {}) {
   }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(Error(d.error || `잠시 후 다시 해 주세요. (${r.status})`),
-    { status: r.status, sharedRoundId: d.sharedRoundId });
+    { status: r.status, sharedRoundId: d.sharedRoundId, code: d.code });
   return d;
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
@@ -1160,6 +1160,10 @@ async function route() {
     render();
     window.scrollTo(0, 0);
   } catch (e) {
+    if (e.code === "NICKNAME_REQUIRED") {
+      location.replace("/main#profile");
+      return;
+    }
     if (e.status === 403 && /^[0-9a-f-]{36}$/.test(e.sharedRoundId || "")) {
       location.replace("/play?shared=1#round=" + e.sharedRoundId);
       return;

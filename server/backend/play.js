@@ -734,6 +734,13 @@ function createPlay(db, { events, cards, mobile }) {
     }
     if (!p.startsWith("/api/play/")) return false;
     const parts = p.slice("/api/play/".length).split("/");
+    if (parts[0] !== "visit-info") {
+      const user = mobile.user(req);
+      if (user?.role === "participant" && mobile.publicUser(user).needsNickname) {
+        send({ error: "고루다에서 사용할 이름을 먼저 정해 주세요.", code: "NICKNAME_REQUIRED" }, 403);
+        return true;
+      }
+    }
     const method = req.method;
     const body = async (limit = 4096) => readJson(req, limit);
 
