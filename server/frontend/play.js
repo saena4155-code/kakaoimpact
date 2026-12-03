@@ -55,12 +55,11 @@ const COPY = {
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
-  finishHint: "모든 카드에 스티커를 붙이면 누를 수 있어요.",
   detailRows: { period: "기간", hours: "시간", venue: "장소" },
-  detailModes: { all: "한 페이지에 다 보기", pages: "페이지 나눠서 보기" },
+  detailModes: { all: "한번에 보기", pages: "하나씩 보기" },
   detailModeLabel: "설명 보는 방식",
-  sectionPhoto: "전시 그림",
-  sectionStory: "전시 소개글",
+  sectionPhoto: "전시 포스터",
+  sectionStory: "전시 설명",
   pagePrev: "‹ 이전",
   pageNext: "다음 ›",
   noInfo: "정보 없음",
@@ -450,11 +449,66 @@ function tabsView() {
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
+function openStickerNotice(empty) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "pl-sticker-notice";
+  dialog.setAttribute("aria-labelledby", "pl-sticker-notice-title");
+  dialog.innerHTML = `<h2 id="pl-sticker-notice-title">${empty ? "전시를 선택하지 않았습니다." : "스티커를 모두 붙여주세요."}</h2>${empty ? "<p>아래 스티커를 클릭해서<br>가고 싶은 전시를 선택해주세요.</p>" : ""}<form method="dialog"><button class="pl-primary pl-wide" autofocus>확인</button></form>`;
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function openStickerHelp() {
+  const steps = [
+    { target: ".pl-bar .pl-tray", text: "스티커를 누른 후 전시 사진을 눌러 스티커를 붙여요." },
+    { target: ".pl-grid .pl-card-photo", text: "스티커를 고르기 전에 전시 사진을 누르면 전시 설명을 볼 수 있어요." },
+    { target: ".pl-done-btn", text: "모든 전시에 스티커를 붙였으면 선택 완료를 눌러요." },
+  ];
+  const dialog = document.createElement("dialog");
+  dialog.className = "pl-sticker-help";
+  dialog.setAttribute("aria-label", "스티커 사용법");
+  dialog.innerHTML = `<div class="pl-help-spotlight" aria-hidden="true"></div><form method="dialog"><button class="pl-help-close" aria-label="사용법 닫기" autofocus>×</button></form><section class="pl-help-copy"><p aria-live="polite"></p><div><button type="button" data-step="-1">‹ 이전</button><span></span><button type="button" data-step="1">다음 ›</button></div></section>`;
+  const copy = dialog.querySelector(".pl-help-copy");
+  const spotlight = dialog.querySelector(".pl-help-spotlight");
+  const previous = dialog.querySelector("[data-step=\"-1\"]");
+  const next = dialog.querySelector("[data-step=\"1\"]");
+  let step = 0;
+  function position() {
+    const rect = app.querySelector(steps[step].target)?.getBoundingClientRect();
+    spotlight.hidden = !rect;
+    if (!rect) return;
+    Object.assign(spotlight.style, { left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px" });
+    copy.classList.toggle("is-at-bottom", rect.top < window.innerHeight / 2);
+  }
+  function showStep() {
+    const target = app.querySelector(steps[step].target);
+    if (target && target.getBoundingClientRect().bottom > window.innerHeight) target.scrollIntoView({ block: "center" });
+    if (target && target.getBoundingClientRect().top < 0) target.scrollIntoView({ block: "center" });
+    copy.querySelector("p").textContent = steps[step].text;
+    copy.querySelector("span").textContent = (step + 1) + " / " + steps.length;
+    previous.disabled = step === 0;
+    next.textContent = step === steps.length - 1 ? "확인" : "다음 ›";
+    position();
+  }
+  previous.addEventListener("click", () => { step--; showStep(); });
+  next.addEventListener("click", () => { if (step === steps.length - 1) dialog.close(); else { step++; showStep(); } });
+  window.addEventListener("resize", position);
+  window.addEventListener("scroll", position, {passive:true});
+  dialog.addEventListener("close", () => {
+    window.removeEventListener("resize", position);
+    window.removeEventListener("scroll", position);
+    dialog.remove();
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  showStep();
+}
+
 function roundView() {
   const r = P.round;
   const total = r.cards.length;
   const done = r.cards.filter((c) => P.draft[c.id]).length;
-  const ready = done === total && !P.sending;
   const cards = r.cards
     .map((c) => {
       const s = P.draft[c.id];
@@ -469,7 +523,7 @@ function roundView() {
       `<button class="pl-tray-btn ${P.active === s.key ? "is-on" : ""}" data-act="tray" data-id="${s.key}" aria-pressed="${P.active === s.key}" aria-label="${s.label}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
   ).join("");
   return `<div class="pl-round-layout"><div class="pl-page pl-round-content">
-    <button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button>
+    <div class="pl-round-header"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button><button type="button" class="pl-round-help" data-act="sticker-help" aria-label="스티커 사용법">ⓘ</button></div>
     <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
     <p class="pl-howto">${h(COPY.howTo)}</p>
     ${P.notice ? `<p class="pl-note" role="status">${h(P.notice)}</p>` : ""}
@@ -478,19 +532,11 @@ function roundView() {
   <div class="pl-bar" role="region" aria-label="스티커와 선택 완료">
     ${P.error ? `<p class="pl-error pl-vote-error" role="alert">${h(P.error)}</p>` : ""}
     <div class="pl-tray" role="group" aria-label="${h(COPY.trayLabel)}">${tray}</div>
-    <button class="pl-done-btn" data-act="finish" ${ready ? "" : 'disabled aria-describedby="pl-finish-hint"'}><span aria-hidden="true">✓</span>${P.sending ? "저장 중…" : h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
-    ${ready ? "" : `<span id="pl-finish-hint" class="pl-sr">${h(COPY.finishHint)}</span>`}
+    <button class="pl-done-btn" data-act="finish" ${P.sending ? "disabled" : ""}><span aria-hidden="true">✓</span>${P.sending ? "저장 중…" : h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
   </div></div>
   ${P.detail ? detailView() : ""}`;
 }
 
-// 쉬운 설명은 한 줄에 한 문장이다. 줄바꿈이 없으면 문장 끝에서 나눈다.
-function storySentences(text) {
-  const rows = String(text || "").split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
-  return (rows.length > 1 ? rows : rows.flatMap((row) => row.split(/(?<=[.!?。])\s+/u))).filter(Boolean);
-}
-
-// 카드를 누르면 열리는 설명 카드(뒤집히는 연출)
 const cardOf = (id) => (P.detailCard?.id === id ? P.detailCard : P.round?.cards.find((x) => x.id === id));
 function detailView() {
   const c = cardOf(P.detail);
@@ -507,22 +553,17 @@ function detailView() {
   const modes = Object.entries(COPY.detailModes)
     .map(([key, label]) => `<button class="pl-mode-btn ${P.detailMode === key ? "is-on" : ""}" data-act="detail-mode" data-id="${key}" aria-pressed="${P.detailMode === key}">${h(label)}</button>`)
     .join("");
-  let content;
-  if (P.detailMode === "pages") {
-    // 1쪽은 전시 그림, 그다음부터 전시 소개글을 한 줄(한 문장)씩 보여 준다.
-    const sentences = storySentences(c.easyExplanation || COPY.noStory);
-    const total = 1 + sentences.length;
-    const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, total - 1) : 0;
-    const body = page === 0
-      ? section(COPY.sectionPhoto, photo)
-      : section(COPY.sectionStory, `<p class="pl-story pl-story-page">${h(sentences[page - 1])}</p>`);
-    content = `${body}<div class="pl-pager"><button class="pl-secondary" data-act="detail-page" data-id="-1" ${page === 0 ? "disabled" : ""}>${h(COPY.pagePrev)}</button><span aria-live="polite">${page + 1} / ${total}</span><button class="pl-secondary" data-act="detail-page" data-id="1" ${page === total - 1 ? "disabled" : ""}>${h(COPY.pageNext)}</button></div>`;
-  } else {
-    content = section(COPY.sectionPhoto, photo) + section(COPY.sectionStory, `<p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>`);
-  }
-  return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><section class="pl-detail" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
-    <h2 id="pl-detail-title">${h(c.title)}</h2>
+  const story = `<p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>`;
+  const info = `<div class="pl-info">${rows}</div>`;
+  const pages = [section(COPY.sectionPhoto, photo), section(COPY.sectionStory, story), section("기본 정보", info)];
+  const paged = P.detailMode === "pages";
+  const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, pages.length - 1) : 0;
+  const pagerButton = (direction, label) => `<button class="pl-secondary" data-act="detail-page" data-id="${direction}">${h(label)}</button>`;
+  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : photo + story;
+  return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
+    <section class="pl-detail ${paged ? "is-paged" : "is-all"}">
+    <header class="pl-detail-heading"><h2 id="pl-detail-title">${h(c.title)}</h2><button type="button" data-act="detail-close" aria-label="전시 설명 닫기">×</button></header>
     ${content}
     ${pickable ? `<div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
       <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
@@ -531,12 +572,12 @@ function detailView() {
           `<button class="pl-tray-btn ${P.draft[c.id] === s.key ? "is-on" : ""}" data-act="pick" data-id="${h(c.id)}" data-sticker="${s.key}" aria-pressed="${P.draft[c.id] === s.key}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
       ).join("")}</div>
     </div>` : ""}
-    <div class="pl-info">${rows}</div>
+    ${paged ? "" : info}
     <div class="pl-detail-actions">
       ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
-  </section></div>`;
+  </section></div></div>`;
 }
 
 // ── 완료 화면 ───────────────────────────────────────────────────────────────
@@ -980,8 +1021,16 @@ async function act(name, el, event) {
         render();
         break;
       }
+      case "sticker-help":
+        openStickerHelp();
+        break;
       case "finish": {
-        if (P.sending || !P.round.cards.every((c) => P.draft[c.id])) break;
+        if (P.sending || !P.round) break;
+        const count = P.round.cards.filter((card) => P.draft[card.id]).length;
+        if (count < P.round.cards.length) {
+          openStickerNotice(count === 0);
+          break;
+        }
         P.sending = true;
         render();
         try {

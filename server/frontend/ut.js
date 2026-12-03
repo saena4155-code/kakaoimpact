@@ -176,7 +176,7 @@ function nav() {
       ? [
           ["home", "⌂ 홈"],
           ["search", "⌕ 전시"],
-          ["choose", "☑ 투표"],
+          ["sessions", "☑ 투표"],
           ["groups", "⚙ 설정"],
         ]
       : [
@@ -195,8 +195,8 @@ function nav() {
         return `<button data-action="page" data-value="${k}" class="${S.page === k ? "active" : ""}">${inner}</button>`;
       })
       .join("")}</nav>`;
-  const active = { sessions:"choose", detail: S.returnToChoose ? "choose" : S.detailFromResults ? "choose" : "search",
-    inviteReady: "choose", resultDetail: "choose" }[S.page] || S.page;
+  const active = { choose:"sessions", detail: S.returnToChoose || S.detailFromResults ? "sessions" : "search",
+    inviteReady: "sessions", resultDetail: "sessions" }[S.page] || S.page;
   return `<nav class="nav gw-worker-nav" aria-label="지원자 메뉴">${tabs.map(([k, t]) => `<button data-action="page" data-value="${k}" ${active === k ? 'class="active" aria-current="page"' : ""}><span aria-hidden="true">${t.split(" ")[0]}</span><span>${t.split(" ").slice(1).join(" ")}</span></button>`).join("")}</nav>`;
 }
 function header() {
@@ -771,10 +771,10 @@ function workerEditView() {
   const official = e.descriptionText || val(e, "description");
   const back = typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "gwp-round-return" : S.returnToChoose ? "back-to-choose" : "tab";
   const photos = S.photoGallery[e.id] || [];
-  return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="easy" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong></div>
+  return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="easy" aria-label="뒤로">‹</button><strong>쉬운 소개 만들기</strong><button class="wire-save" type="submit" form="worker-edit-form" aria-label="저장" ${S.easyLoading || S.easySaving ? "disabled" : ""}>✓</button></div>
     <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진">‹</button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
     <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea></label>
-    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button><button class="btn wire-confirm" type="submit" ${S.easyLoading || S.easySaving ? "disabled" : ""}>${S.easySaving ? "저장 중…" : "✓ 확인"}</button></div>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
+    <button class="btn wire-primary" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI 생성하기"}</button></div>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
     ${official ? `<dt>소개</dt><dd class="wire-intro"><p id="wire-intro-text" class="wire-intro-preview">${h(official.trim())}</p><button type="button" class="wire-intro-toggle" aria-controls="wire-intro-text" aria-expanded="false" hidden>더보기</button></dd>` : ""}</dl></section></section>`;
 }
@@ -888,6 +888,9 @@ async function openExplanationEditor(id) {
     }).catch(() => {}),
   ]);
 }
+function workerVoteCharacter(animated = false) {
+  return animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? `<video class="wire-vote-character" src="/icons/goruda-notification.webm" poster="/icons/goruda-character.png" autoplay muted playsinline aria-hidden="true"></video>` : `<img class="wire-vote-character" src="/icons/goruda-character.png" alt="">`;
+}
 function chooseView() {
   const recipientIds = S.recipientIds || [];
   const members = S.groups.find((group) => group.id === S.groupId)?.members || [];
@@ -898,10 +901,10 @@ function chooseView() {
     .map((id) => {
       const e = S.details[id] || S.events.find((x) => x.id === id);
       const suggested = proposalCount(id);
-      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><b>${h(val(e, "title") || id)}</b>${explanationState(id).text ? `<button class="gw-edit-inline" data-action="edit-candidate" data-id="${h(id)}">설명 수정</button>` : ""}</div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id)}${!explanationState(id).text ? `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ 쉬운 설명 작성</button>` : ""}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
+      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><button class="goruda-event-title wire-card-edit" data-action="edit-candidate" data-id="${h(id)}">${h(val(e, "title") || id)}</button></div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id)}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
     })
     .join("");
-  return `<div class="wire-title wire-candidate-title"><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><button class="btn outline" data-action="open-proposals">참여자가 제안한 전시</button><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
+  return `<div class="wire-title wire-candidate-title"><button class="back wire-list-return" data-action="sessions" aria-label="뒤로">‹</button><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><button class="btn outline" data-action="open-proposals">참여자가 제안한 전시</button><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
     S.inviteOpen
       ? `<div class="sheet-backdrop"><section class="wire-sheet wire-recipient-sheet" role="dialog" aria-modal="true" aria-labelledby="wire-sheet-title"><div class="sheet-handle"></div><button class="back wire-sheet-close" data-action="close-invite" aria-label="닫기">×</button><h3 id="wire-sheet-title">보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
           .map((id) => {
@@ -938,14 +941,12 @@ function chooseView() {
 }
 function inviteReadyView() {
   if (!S.session?.code) return chooseView();
-  return `<div class="wire-title"><strong>투표 개설 완료</strong></div>${sessionSentPanel(S.session)}<div class="wire-bottom"><button class="btn" data-action="sessions">투표 결과 확인하기</button><button class="btn outline" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
+  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 개설 완료</strong></div><div class="wire-vote-success">${workerVoteCharacter(true)}${sessionSentPanel(S.session)}</div><div class="wire-bottom"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
-  return `${title("선택 결과 📊", "진행 중인 투표와 종료된 투표를 나누어 보관해요.")}
-   <section class="panel"><div class="gw-visit-heading"><h3>방문할 전시</h3><button type="button" class="gw-visit-history-toggle" data-action="toggle-visit-history" aria-expanded="false" aria-controls="visit-history" hidden>지난 방문 기록</button></div>
+  return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div><details class="wire-visit-archive"><summary>방문 기록</summary><section class="panel"><div class="gw-visit-heading"><h3>방문할 전시</h3><button type="button" class="gw-visit-history-toggle" data-action="toggle-visit-history" aria-expanded="false" aria-controls="visit-history" hidden>지난 방문 기록</button></div>
    <p class="sub">방문을 결정한 전시의 질문에 답할 수 있어요.</p>
-   <div id="latest-visit"><p class="sub">방문 기록을 불러오는 중이에요.</p></div><div id="visit-history" hidden></div></section>
-   <div class="gw-session-tabs"><button data-action="session-filter" data-value="open" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중인 투표</button><button data-action="session-filter" data-value="closed" class="${S.sessionFilter === "closed" ? "active" : ""}">종료된 투표</button></div><div id="sessions-list"><p class="sub">세션을 불러오는 중...</p></div>`;
+   <div id="latest-visit"><p class="sub">방문 기록을 불러오는 중이에요.</p></div><div id="visit-history" hidden></div></section></details></section>`;
 }
 function joinView() {
   if (S.joinPreview) return `<section class="goruda-flow goruda-code goruda-join-confirm"><header><button class="back" data-action="join-cancel" aria-label="뒤로">‹</button><h2>그룹 참여</h2></header><div class="goruda-join-confirm-body"><h3>이 그룹이 맞나요?</h3><p>그룹을 확인해 주세요.</p><div class="goruda-group-mark"><img src="/icons/goruda-character.png" alt=""></div><p class="pill">${h(S.joinPreview.name)}</p></div><div class="goruda-join-decisions">${btn("아니에요","join-cancel","outline")}${btn("맞아요","join-confirm")}</div></section>`;
@@ -978,7 +979,7 @@ function resultsDetailView() {
     return `<button class="back" data-action="result-mode" data-value="exhibition">← 투표 결과</button><section class="panel"><h2>결과 함께 보기</h2>${items.map((item) =>
       `<article class="result-event"><div class="result-event-heading">${item.image ? `<img src="${h(item.image)}" alt="">` : ""}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
     ).join("")}</section>`;
-  return `<button class="back" data-action="sessions">← 세션 목록</button><section class="panel"><div class="gw-result-heading"><h2>투표 결과</h2></div>${d.status === "closed" ? '<button class="btn outline" data-action="result-mode" data-value="shared">결과 함께 보기</button>' : ""}<div class="gw-session-header"><p class="sub">${d.groupName ? `👥 ${h(d.groupName)}${d.groupDeleted ? "(종료된 그룹)" : ""}` : `참여 코드 ${h(d.code)}`}${d.roundNo > 1 ? ` · ${d.roundNo}번째 고르기` : ""} · 응답자 ${unique.length}명 · ${d.status === "open" ? "진행 중" : "종료"}</p>${d.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(d.id)}">투표 끝내기</button>` : ""}</div><div class="result-mode"><button data-action="result-mode" data-value="exhibition" class="${S.resultMode === "exhibition" ? "active" : ""}">전시별 결과</button><button data-action="result-mode" data-value="participant" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
+  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 결과</strong></div><section class="wire-results">${d.status === "closed" ? '<button class="btn outline" data-action="result-mode" data-value="shared">결과 함께 보기</button>' : ""}<div class="gw-session-header"><p class="sub">${d.groupName ? `👥 ${h(d.groupName)}${d.groupDeleted ? "(종료된 그룹)" : ""}` : `참여 코드 ${h(d.code)}`}${d.roundNo > 1 ? ` · ${d.roundNo}번째 고르기` : ""} · 응답자 ${unique.length}명 · ${d.status === "open" ? "진행 중" : "종료"}</p>${d.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(d.id)}">투표 끝내기</button>` : ""}</div><div class="result-mode"><button data-action="result-mode" data-value="exhibition" class="${S.resultMode === "exhibition" ? "active" : ""}">전체 응답</button><button data-action="result-mode" data-value="participant" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
     S.resultMode === "exhibition"
       ? items
           .map((e) => {
@@ -997,20 +998,7 @@ function resultsDetailView() {
               )}</div><details><summary>참여자 응답 보기</summary>${e.votes.map((v) => `<div class="result-person">${h(v.nickname)} · ${label[v.vote]}</div>`).join("") || "<p>아직 응답이 없어요.</p>"}</details><button class="btn outline" data-action="result-event-detail" data-id="${h(e.id)}">상세 보기</button></article>`;
           })
           .join("")
-      : `${
-          unique
-            .map(
-              (name) =>
-                `<article class="result-event"><h3>${h(name)}</h3>${votes
-                  .filter((v) => v.nickname === name)
-                  .map(
-                    (v) =>
-                      `<div class="result-person">${h(items.find((e) => e.id === v.event_id)?.title || v.event_id)} · ${label[v.vote]}</div>`,
-                  )
-                  .join("")}</article>`,
-            )
-            .join("") || "<p>아직 응답이 없어요.</p>"
-        }`
+      : (typeof GWPlay !== "undefined" ? GWPlay.peopleView(d) : "")
   }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}`;
 }
 const wireIntroObserver = new ResizeObserver(([entry]) => {
@@ -1073,7 +1061,7 @@ function render() {
     : authView();
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
-  const showNav = S.user && !["groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && (worker ? S.page !== "detail" : S.page !== "home");
+  const showNav = S.user && !["groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
     typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
@@ -1085,7 +1073,7 @@ function render() {
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   wireIntroObserver.disconnect();
   app.innerHTML =
-    (S.user && !["choose","groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
+    (S.user && !["choose","sessions","inviteReady","resultDetail","groupCreate","groupCode","join","searchEntry","withdraw"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
@@ -1135,11 +1123,11 @@ async function loadSessions() {
         .filter((x) => x.status === S.sessionFilter)
         .map(
           (x) =>
-            `<div class="panel"><div class="gw-code-line"><h3>${x.groupName ? `👥 ${h(x.groupName)}${x.groupDeleted ? '<small class="sub">(종료된 그룹)</small>' : ""}` : `참여 코드: ${h(x.code)}`}</h3>${x.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(x.id)}">투표 끝내기</button>` : ""}</div><p class="sub">${h(x.createdAt.slice(0, 10))} · 전시 ${x.eventIds.length}개 · ${x.status === "open" ? "🟢 진행 중" : "🔒 종료"}${x.expiresAt ? " · 마감 " + h(new Date(x.expiresAt).toLocaleString("ko-KR")) : ""}</p><button class="btn outline" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button>${x.groupName ? "" : `<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>링크 복사</button></div>`}</div>`,
+            `<article class="wire-vote-item"><div class="gw-code-line"><h3>${x.groupName ? `${h(x.groupName)}${x.groupDeleted ? '<small class="sub">(종료된 그룹)</small>' : ""}` : `참여 코드: ${h(x.code)}`}</h3>${x.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(x.id)}">투표 끝내기</button>` : ""}</div><p class="sub">${h(x.createdAt.slice(0, 10))} · 전시 ${x.eventIds.length}개</p>${x.status === "open" && x.expiresAt ? `<p class="sub">마감 ${h(new Date(x.expiresAt).toLocaleString("ko-KR"))}</p>` : ""}<button class="btn ${x.status === "open" ? "wire-add" : "outline"}" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button>${x.groupName ? "" : `<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>링크 복사</button></div>`}</article>`,
         )
         .join("") ||
       (S.sessionFilter === "open"
-        ? '<div class="panel">진행 중인 투표가 없어요.</div>'
+        ? `<div class="wire-vote-empty">${workerVoteCharacter()}<h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
         : '<div class="panel">종료된 투표가 없어요. 종료된 투표의 결과는 여기에 보관돼요.</div>');
   } catch (e) {
     const target = $("#sessions-list");

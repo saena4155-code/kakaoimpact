@@ -98,6 +98,7 @@ const STATIC = {
   "/icons/apple-touch-icon.png": "icons/apple-touch-icon.png",
   "/icons/kakao-sign-in.svg": "icons/kakao-sign-in.svg",
   "/icons/goruda-character.png": "icons/goruda-character.png",
+  "/icons/goruda-notification.webm": "icons/goruda-notification.webm",
   "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
@@ -109,6 +110,7 @@ const MIME = {
   webmanifest: "application/manifest+json; charset=utf-8",
   png: "image/png",
   webp: "image/webp",
+  webm: "video/webm",
   svg: "image/svg+xml",
   mp4: "video/mp4",
 };

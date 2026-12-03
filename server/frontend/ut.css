@@ -2551,3 +2551,50 @@ a {
 .gw-withdraw-dialog .gw-account-actions > button { min-width:0; white-space:normal; }
 #app[data-goruda-page="withdraw"] { background: #f5f5f5; box-shadow: none; }
 .gw-withdraw-dialog::backdrop { background: #f5f5f5; }
+
+/* 지원자 투표 홈, 후보, 결과, 방문 결정 */
+.wire-vote-home { display: flex; flex-direction: column; min-height: calc(100svh - var(--gw-status-dead-zone) - 92px); max-width: 680px; margin-inline: auto; }
+.wire-vote-home h1 { margin: 0 0 12px; font-size: 1.25rem; }
+.wire-vote-home #sessions-list { flex: 1; }
+.wire-vote-home .gw-session-tabs, .wire-results .result-mode { padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-bottom: 1px solid #e4e5dd; background: transparent; }
+.wire-vote-home .gw-session-tabs button, .wire-results .result-mode button { min-height: 44px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #252525; background: transparent; font-weight: 600; }
+.wire-vote-home .gw-session-tabs button.active, .wire-results .result-mode button.active { border-color: #87a33d; background: transparent; color: #34491a; }
+.wire-vote-item, .wire-results .result-event { margin: 12px 0; padding: 14px; border: 1px solid #dce7bc; border-radius: 12px; background: #fff; }
+.wire-vote-item h3 { margin: 0; font-size: 1rem; }
+.wire-vote-item p { margin: 6px 0; font-size: .83rem; }
+.wire-vote-item .btn { margin: 8px 0 0; }
+.wire-vote-add { margin-top: auto; }
+.wire-visit-archive { margin: 0 0 10px; font-size: .88rem; }
+.wire-vote-empty, .wire-vote-success { text-align: center; padding: clamp(24px, 8vh, 80px) 0; }
+.wire-vote-empty h2, .wire-vote-success h3 { font-size: 1rem; margin: 8px 0; }
+.wire-vote-empty p, .wire-vote-success p { margin: 0; }
+.wire-vote-character { display: block; width: min(58%, 205px); aspect-ratio: 1; object-fit: contain; margin: 0 auto; }
+.wire-vote-success .invite-panel { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.wire-candidate-title .wire-list-return { inset-inline: 0 auto; }
+.candidate-card { position: relative; border-radius: 22px; }
+.wire-card-edit { font-weight: 700; }
+.wire-card-edit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.candidate-remove { position: relative; z-index: 1; align-self: flex-start; border-radius: 50%; min-width: 38px; min-height: 38px; }
+.wire-editor .wire-editor-actions { grid-template-columns: minmax(0, 1fr); }
+.wire-results { max-width: 720px; margin-inline: auto; }
+.wire-results .result-event-heading small { display: block; }
+.wire-results .result-meter.like { accent-color: #d97a9f; }
+.wire-results .result-meter.dislike { accent-color: #bc4146; }
+.wire-results .result-meter.unsure { accent-color: #657e25; }
+.wire-person-result > summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.wire-response-state { margin-left: auto; padding: 3px 8px; border-radius: 999px; background: #f1e0a5; font-size: .72rem; }
+.wire-coordinate, .wire-visit-flow { max-width: 600px; margin-inline: auto; }
+.wire-coordinate .gwp-guide { padding: 12px 22px; border-radius: 12px; background: #f3dfa0; }
+.wire-visit-flow { display: flex; flex-direction: column; min-height: calc(100svh - var(--gw-status-dead-zone) - 32px); }
+.wire-visit-flow .wire-vote-success { flex: 1; display: grid; align-content: center; }
+.wire-visit-flow form { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.wire-visit-flow form > button { margin-top: auto; }
+.wire-visit-choices { margin: 0; padding: 0; border: 0; }
+.wire-visit-choice { display: flex; align-items: center; gap: 12px; padding: 10px; min-height: 54px; border: 1px solid #dce7bc; border-radius: 12px; background: #fff; cursor: pointer; }
+.wire-visit-choices .wire-visit-choice + .wire-visit-choice { margin-top: 8px; }
+.wire-visit-choice img, .wire-visit-thumb { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: #f1f2eb; }
+.wire-visit-choice strong, .wire-visit-choice small { display: block; overflow-wrap: anywhere; }
+.wire-visit-choice input { flex: 0 0 auto; width: 20px; height: 20px; margin-left: auto; accent-color: #657e25; }
+.wire-result-person { width: 100%; text-align: left; margin-block: 8px; }
+.wire-response-state.is-waiting { background: #e8e8e8; }
+.wire-flow-bottom { margin-top: auto; }

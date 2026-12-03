@@ -133,7 +133,10 @@ function createCards(db, events) {
       sessionId,
       eventId,
     ])?.image_data;
-    return { id: eventId, title: e.fields.title?.value || eventId, image: single || imageOf(e.fields) };
+    return {
+      id: eventId, title: e.fields.title?.value || eventId, image: single || imageOf(e.fields),
+      venue: e.fields.venue?.value || "", period: [e.fields.start?.value, e.fields.end?.value].filter(Boolean).join(" ~ "),
+    };
   }
 
   return { workerExplanation, requireExplanations, snapshot, card, legacyCard, thumb };

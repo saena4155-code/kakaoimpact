@@ -579,7 +579,7 @@ function createPlay(db, { events, cards, mobile }) {
         SELECT MAX(id) FROM play_decisions WHERE session_id=?
         GROUP BY round_id, decision, event_id, reason
       ) ORDER BY id DESC LIMIT 20`, [s.id]),
-      messageReplies: db.all(`SELECT m.id,c.alias,m.event_id,m.message,r.reply,r.replied_at,v.read_at
+      messageReplies: db.all(`SELECT m.id,m.client_id,c.alias,m.event_id,m.message,r.reply,r.replied_at,v.read_at
         FROM play_coordination_messages m LEFT JOIN play_coordination_receipts r ON r.message_id=m.id
         JOIN clients c ON c.id=m.client_id LEFT JOIN play_coordination_reply_reads v ON v.message_id=m.id
         WHERE m.session_id=? ORDER BY m.id DESC`, [s.id]),
