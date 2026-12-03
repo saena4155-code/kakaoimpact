@@ -115,16 +115,13 @@ function eventLinks(e) {
 }
 const btn = (txt, fn, kind = "") => `<button class="btn ${kind}" data-action="${fn}">${txt}</button>`;
 const title = (t, sub = "") => `<h2>${t}</h2>${sub ? `<p class="sub">${sub}</p>` : ""}`;
-function socialOptions(role, standalone = false) {
-  const query = new URLSearchParams({ app: "ut" });
-  if (role) query.set("role", role);
+function kakaoStartLink() {
+  const query = new URLSearchParams({ app: "ut", start: "1" });
   if (S.pendingInvite) query.set("join", S.pendingInvite);
   if (S.pendingQr) query.set("qr", S.pendingQr);
-  const action = role ? "카카오로 가입하기" : standalone ? "카카오톡으로 시작하기" : "카카오로 로그인";
-  const kakao = `<a class="social-button social-button-kakao" href="/api/oauth/kakao?${h(query.toString())}">
-      <img src="/icons/kakao-sign-in.svg" alt="" width="18" height="18">${action}
+  return `<a class="social-button social-button-kakao" href="/api/oauth/kakao?${h(query.toString())}">
+      <img src="/icons/kakao-sign-in.svg" alt="" width="18" height="18">카카오톡으로 시작하기
     </a>`;
-  return standalone ? kakao : `<div class="social-options">${kakao}</div>`;
 }
 async function api(path, opts = {}) {
   let r;
@@ -327,16 +324,21 @@ function card(e) {
 function authView() {
   if (S.page === "login") {
     return `<section class="goruda-welcome"><div><h1>고루다</h1><p>문화활동을 함께 고르려면<br>로그인해 주세요.</p></div>
-    <div class="goruda-actions">${socialOptions(undefined, true)}${btn("다른 방법으로 로그인","page-login","outline")}${btn("회원가입","signup","ghost")}</div></section>`;
+    <div class="goruda-actions">${kakaoStartLink()}${btn("다른 방법으로 로그인","page-login","outline")}${btn("회원가입","signup","ghost")}</div></section>`;
   }
   if (S.page === "login-form") return `<section class="gw-auth-screen">
       <button class="back" aria-label="뒤로" data-action="page" data-value="login">‹</button><div class="brand"><h1>로그인</h1></div>
       <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>
-      <div class="gw-auth-actions">${btn("회원가입", "signup", "outline")}<details><summary>로그인 도움</summary><p class="sub">소셜 계정으로 가입했다면 아래에서 같은 계정을 선택해 주세요. 아이디와 비밀번호가 기억나지 않으면 함께 활동하는 지원자에게 도움을 요청해 주세요.</p></details></div>
-      ${socialOptions()}</section>`;
+      <div class="gw-auth-actions"><details><summary>로그인 도움</summary><p class="sub">카카오로 가입했다면 첫 화면에서 카카오톡으로 시작하기를 눌러 주세요. 아이디와 비밀번호가 기억나지 않으면 함께 활동하는 지원자에게 도움을 요청해 주세요.</p></details></div></section>`;
+  if (S.page === "kakao-nickname")
+    return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="cancel-kakao-role">‹</button>
+      <div class="brand"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p></div>
+      <form id="kakao-nickname-form"><fieldset><legend>고루다를 어떻게 이용하시나요?</legend><label><input type="radio" name="role" value="participant" checked> 참여자</label><label><input type="radio" name="role" value="worker"> 지원자</label></fieldset>
+      <label class="field">사용할 이름<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
+      <div class="goruda-register-submit"><button class="btn" type="submit">시작하기</button></div></form></section>`;
   if (S.page === "signup-role")
     return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login">‹</button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant"><span aria-hidden="true">♥</span>참여자<small>참여하고 싶은 활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker"><span aria-hidden="true">◆</span>지원자<small>활동 후보를 준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
-  return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role">‹</button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form>${socialOptions(S.role)}</section>`;
+  return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role">‹</button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="영문 소문자·숫자·_ 3자 이상"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form></section>`;
 }
 // 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
 function home() {
@@ -1373,6 +1375,14 @@ async function run(action, el) {
         S.page = "signup-role";
         render();
         break;
+      case "cancel-kakao-role": {
+        const url = new URL(location.href);
+        url.searchParams.delete("oauth");
+        history.replaceState(null, "", url);
+        S.page = "login";
+        render();
+        break;
+      }
       case "signup-form":
         S.page = "signup-form";
         render();
@@ -1839,6 +1849,33 @@ app.addEventListener("submit", async (e) => {
         message.textContent = error.message;
         message.hidden = false;
       } finally { submit.disabled = false; }
+    } else if (f.id === "kakao-nickname-form") {
+      const submit = f.querySelector("button[type=submit]");
+      if (submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const result = await post("/api/oauth/mobile-session", { role: d.role, nickname: d.nickname });
+        S.token = result.token;
+        S.user = result.user;
+        sessionStorage.setItem("gw_token", S.token);
+        const url = new URL(location.href);
+        url.searchParams.delete("oauth");
+        history.replaceState(null, "", url);
+        if (S.user.needsNickname) {
+          S.page = "profile";
+          render();
+        } else if (S.user.role === "participant" && (S.pendingInvite || S.pendingQr)) {
+          S.page = "join";
+          await joinPendingInvite();
+        } else {
+          S.page = "home";
+          if (S.user.role === "worker") {
+            await loadGroups();
+            await loadHomeActivity();
+          }
+          render();
+        }
+      } finally { submit.disabled = false; }
     } else if (f.id === "profile-form") {
       const submit = f.querySelector("button");
       submit.disabled = true;
@@ -2020,6 +2057,13 @@ async function joinPendingInvite() {
     } else {
       try {
         const result = await post("/api/oauth/mobile-session", {});
+        if (result.needsRole) {
+          S.page = "kakao-nickname";
+          clean.searchParams.set("oauth", "complete");
+          history.replaceState(null, "", clean);
+          render();
+          return;
+        }
         S.token = result.token;
         S.user = result.user;
         sessionStorage.setItem("gw_token", S.token);

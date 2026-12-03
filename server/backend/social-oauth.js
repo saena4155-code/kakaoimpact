@@ -86,6 +86,7 @@ function createSocial(db, auth, mobile) {
     if (!providerId) throw Error("소셜 계정 식별자를 확인할 수 없습니다.");
     if (req.mobileFlow) {
       const mobileUser = mobile.socialUser(provider, providerId, p.nickname(profile), req.mobileFlow.role);
+      if (!mobileUser && req.mobileFlow.chooseRole) return { pendingSignup: { provider, providerId } };
       return { mobileUser };
     }
     const linked = db.get("SELECT user_id FROM auth_social_accounts WHERE provider=? AND provider_id=?", [

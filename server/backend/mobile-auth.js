@@ -40,7 +40,7 @@ function createMobileAuth(db, { authLimit }) {
     return { token: t, user: publicUser(u) };
   }
 
-  function socialUser(provider, providerId, nickname, role) {
+  function socialUser(provider, providerId, nickname, role, nicknameChosen = false) {
     return db.tx(() => {
       const linked = db.get(
         "SELECT u.* FROM mobile_users u JOIN mobile_social_accounts a ON a.user_id=u.id WHERE a.provider=? AND a.provider_id=?",
@@ -53,9 +53,11 @@ function createMobileAuth(db, { authLimit }) {
       const id = crypto.randomUUID();
       // The hyphen keeps generated usernames outside the local signup namespace.
       const username = provider + "-" + id;
-      const user = { id, username, nickname: String(nickname).trim().slice(0, 24) || "고루다 사용자", role };
-      db.run("INSERT INTO mobile_users(id,username,nickname,password_hash,role,created_at) VALUES(?,?,?,?,?,?)", [
-        id, username, user.nickname, "oauth-only", role, nowIso(),
+      const createdAt = nowIso();
+      const user = { id, username, nickname: String(nickname).trim().slice(0, 24) || "고루다 사용자", role,
+        password_hash: "oauth-only", nickname_set_at: nicknameChosen ? createdAt : null };
+      db.run("INSERT INTO mobile_users(id,username,nickname,password_hash,role,created_at,nickname_set_at) VALUES(?,?,?,?,?,?,?)", [
+        id, username, user.nickname, user.password_hash, role, createdAt, user.nickname_set_at,
       ]);
       db.run("INSERT INTO mobile_social_accounts(provider,provider_id,user_id) VALUES(?,?,?)", [provider, providerId, id]);
       return user;

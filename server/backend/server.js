@@ -222,10 +222,25 @@ function handler(
         if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
         const receipt = cookies(req).gw_mobile_oauth;
         const grant = mobileGrants.get(receipt);
-        mobileGrants.delete(receipt);
         const headers = { "Set-Cookie": grantCookie("", 0) };
-        if (!grant || grant.expires <= Date.now())
+        if (!grant || grant.expires <= Date.now()) {
+          mobileGrants.delete(receipt);
           return send({ error: "소셜 로그인 요청이 만료되었습니다. 다시 시도해 주세요." }, 401, undefined, headers);
+        }
+        if (grant.pendingSignup) {
+          const { role, nickname: inputName } = await readJson(req, 1024);
+          if (role === undefined) return send({ needsRole: true });
+          if (!ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
+          const nickname = typeof inputName === "string" ? inputName.trim() : "";
+          if (nickname.length < 2 || nickname.length > 24) throw httpError(400, "이름은 2~24자로 적어 주세요.");
+          if (mobileGrants.get(receipt) !== grant || grant.expires <= Date.now())
+            return send({ error: "소셜 로그인 요청이 만료되었습니다. 다시 시도해 주세요." }, 401, undefined, headers);
+          const { provider, providerId } = grant.pendingSignup;
+          const user = mobile.socialUser(provider, providerId, nickname, role, true);
+          mobileGrants.delete(receipt);
+          return send(mobile.startSession(user), 200, undefined, headers);
+        }
+        mobileGrants.delete(receipt);
         return send(mobile.startSession(grant.user), 200, undefined, headers);
       }
       const oauth = /^\/api\/oauth\/(kakao)(\/callback)?$/.exec(u.pathname);
@@ -237,6 +252,7 @@ function handler(
           const invite = u.searchParams.get("join") || "";
           const qr = u.searchParams.get("qr") || "";
           const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "", qr: /^[A-Za-z0-9_-]{43}$/.test(qr) ? qr : "", withdraw: role === null && u.searchParams.get("withdraw") === "1" } : null;
+          if (flow) flow.chooseRole = !flow.withdraw && role === null && u.searchParams.get("start") === "1";
           if (flow && role !== null && !ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
           if (flow && !authLimit(ip + ":social")) throw httpError(429, "잠시 후 다시 시도하세요.");
           const started = social.begin(provider, origin, flow);
@@ -258,13 +274,14 @@ function handler(
         try {
           const result = await social.complete(provider, u.searchParams.get("code"), state);
           if (flow) {
-            if (!result.mobileUser) return failTo("signup_required");
+            if (!result.mobileUser && !result.pendingSignup) return failTo("signup_required");
             const now = Date.now();
             for (const [receipt, grant] of mobileGrants) if (grant.expires <= now) mobileGrants.delete(receipt);
             const receipt = newToken();
-            mobileGrants.set(receipt, { user: result.mobileUser, expires: now + MOBILE_OAUTH_TTL * 1000 });
+            const ttl = result.pendingSignup ? 300 : MOBILE_OAUTH_TTL;
+            mobileGrants.set(receipt, { user: result.mobileUser, pendingSignup: result.pendingSignup, expires: now + ttl * 1000 });
             return redirect(mobileOAuthReturn(flow, { oauth: "complete" }), [
-              stateCookie("", 0), grantCookie(receipt, MOBILE_OAUTH_TTL),
+              stateCookie("", 0), grantCookie(receipt, ttl),
             ]);
           }
           return redirect(afterLogin(result.user), [stateCookie("", 0), sessionCookie(result.token, result.expiresAt)]);

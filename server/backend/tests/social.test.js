@@ -101,8 +101,8 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
       req.end(payload);
     });
   const qr = "Q".repeat(43);
-  async function authorize(provider, role = "") {
-    const start = await request(`/api/oauth/${provider}?app=ut${role ? "&role=" + role : ""}&join=ABC123&qr=${qr}`);
+  async function authorize(provider, role = "", chooseRole = false) {
+    const start = await request(`/api/oauth/${provider}?app=ut${role ? "&role=" + role : ""}${chooseRole ? "&start=1" : ""}&join=ABC123&qr=${qr}`);
     assert.equal(start.status, 302);
     const state = new URL(start.headers.get("location")).searchParams.get("state");
     const stateCookie = start.headers.getSetCookie()[0].split(";")[0];
@@ -136,23 +136,29 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     const me = await request("/api/mobile/me", { Authorization: "Bearer " + worker.token });
     assert.equal((await me.json()).user.role, "worker");
     global.fetch = fakeProvider({ id: 12345, properties: { nickname: "참여자" } });
-    const participant = await exchange(await authorize("kakao", "participant"));
+    const pending = await authorize("kakao", "", true);
+    const destination = new URL(pending.headers.get("location"), origin);
+    assert.equal(destination.searchParams.get("oauth"), "complete");
+    assert.equal(destination.searchParams.get("join"), "ABC123");
+    assert.equal(destination.searchParams.get("qr"), qr);
+    const pendingCookie = pending.headers.getSetCookie().find((entry) => entry.startsWith("gw_mobile_oauth="));
+    const pendingHeaders = { Cookie: pendingCookie.split(";")[0] };
+    const check = await request("/api/oauth/mobile-session", pendingHeaders, "POST", {});
+    assert.deepEqual(await check.json(), { needsRole: true });
+    assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 1);
+    assert.equal((await request("/api/oauth/mobile-session", pendingHeaders, "POST", { role: "admin" })).status, 400);
+    assert.equal((await request("/api/oauth/mobile-session", pendingHeaders, "POST", { role: "participant" })).status, 400);
+    const completed = await request("/api/oauth/mobile-session", pendingHeaders, "POST", { role: "participant", nickname: "새 이름" });
+    assert.equal(completed.status, 200);
+    const participant = await completed.json();
+    assert.equal((await request("/api/oauth/mobile-session", pendingHeaders, "POST", { role: "worker" })).status, 401);
     assert.equal(participant.user.role, "participant");
-    assert.equal(participant.user.needsNickname, true);
+    assert.equal(participant.user.needsNickname, false);
+    assert.equal(participant.user.nickname, "새 이름");
     const headers = { Authorization: "Bearer " + participant.token };
-    const blocked = await request("/api/play/me", headers);
-    assert.equal(blocked.status, 403);
-    assert.equal((await blocked.json()).code, "NICKNAME_REQUIRED");
-    t.db.run("INSERT INTO clients(id,worker_id,alias,user_id,created_at) VALUES(?,?,?,?,?)", ["client",worker.user.id,"카카오 사용자",participant.user.id,new Date().toISOString()]);
     assert.equal((await request("/api/mobile/profile", { ...headers, Origin: "https://other.example" }, "PUT", { nickname: "새 이름" })).status, 403);
-    const profile = await request("/api/mobile/profile", headers, "PUT", { nickname: "새 이름" });
-    assert.equal(profile.status, 200);
-    const updated = (await profile.json()).user;
-    assert.equal(updated.id, participant.user.id);
-    assert.equal(updated.needsNickname, false);
     assert.equal((await request("/api/play/me", headers)).status, 200);
     assert.equal((await request("/api/mobile/profile", headers, "PUT", { nickname: "다른 이름" })).status, 409);
-    assert.equal(t.db.get("SELECT alias FROM clients WHERE id=?", ["client"]).alias, "새 이름");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
   } finally {
