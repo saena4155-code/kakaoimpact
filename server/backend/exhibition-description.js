@@ -83,4 +83,4 @@ function cleanExhibitionDescription(value) {
   return description.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-module.exports = { cleanExhibitionDescription, stripExhibitionAppendix, logisticsHeading, admissionLabels, contactLabels };
+module.exports = { cleanExhibitionDescription, logisticsHeading, admissionLabels, contactLabels };

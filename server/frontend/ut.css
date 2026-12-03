@@ -691,9 +691,6 @@ a {
   place-items: center;
   font-size: 40px;
 }
-.gw-brand-symbol {
-  font-size: 30px;
-}
 .gw-text-left {
   text-align: left;
 }
@@ -707,9 +704,6 @@ a {
   font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", Dotum, Gulim, sans-serif;
   font-size: 19px;
   line-height: 1.9;
-}
-.gw-pre-line {
-  white-space: pre-line;
 }
 
 /* v10: supplied wireframes - supporter candidates and participant voting */
@@ -1334,25 +1328,6 @@ a {
 }
 
 /* v17: 전시 상세 사진과 스티커 선택 시 재애니메이션 방지 */
-.gw-vote-detail-photo {
-  margin: 12px 0 18px;
-}
-.gw-vote-detail-image {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 220px;
-  object-fit: contain;
-  border-radius: 12px;
-  background: #eef0ea;
-}
-.gw-vote-detail-photo .gw-poster-empty {
-  display: grid;
-  place-items: center;
-  min-height: 140px;
-  background: #eef0ea;
-  border-radius: 12px;
-}
 
 /* v18 투표 시간·종료·지원자 사진 등록 */
 .gw-session-header {
@@ -1382,16 +1357,6 @@ a {
 }
 
 /* v19: gallery + compact session close action */
-.gw-result-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.gw-result-heading h2 {
-  margin: 0;
-}
 .gw-end-vote-mini {
   width: auto !important;
   min-width: 0 !important;
@@ -1419,28 +1384,6 @@ a {
   border-radius: 9px;
   flex-shrink: 0;
 }
-.gw-gallery-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 8px;
-}
-.gw-gallery-controls button {
-  width: 42px;
-  height: 38px;
-  border: 1px solid #ccd7c9;
-  border-radius: 10px;
-  background: #fff;
-  font-size: 25px;
-  color: #385d3b;
-}
-.gw-gallery-controls span {
-  font-size: 13px;
-}
-.gw-photo-carousel {
-  width: 100%;
-}
 
 .gw-candidate-heading {
   display: flex;
@@ -1453,24 +1396,7 @@ a {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.gw-edit-inline {
-  flex-shrink: 0;
-  border: 1px solid #557554;
-  border-radius: 7px;
-  background: #fff;
-  color: #365b3a;
-  padding: 6px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  min-height: 32px;
-  white-space: nowrap;
-}
 @media (max-width: 370px) {
-  .gw-edit-inline {
-    font-size: 10px;
-    padding: 5px;
-  }
 }
 
 /* v20 photo editor & compact session controls */
@@ -2191,14 +2117,6 @@ a {
   color: #365940;
   background: #e8efe3;
 }
-.gw-dday-upcoming {
-  color: #6a4d16;
-  background: #f5ebd3;
-}
-.gw-dday-ended {
-  color: #56574e;
-  background: #eeede8;
-}
 .gwp-replies {
   max-height: 260px;
   overflow-y: auto;
@@ -2222,15 +2140,6 @@ a {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.gw-logout {
-  border: 1px solid #cfdcc4;
-  background: #fff;
-  color: #527159;
-  border-radius: 30px;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 700;
 }
 
 .gw-qr-image { display: block; width: min(100%, 300px); height: auto; margin: 12px auto; }
@@ -2581,7 +2490,6 @@ a {
 .wire-results .result-meter.like { accent-color: #d97a9f; }
 .wire-results .result-meter.dislike { accent-color: #bc4146; }
 .wire-results .result-meter.unsure { accent-color: #657e25; }
-.wire-person-result > summary { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .wire-response-state { margin-left: auto; padding: 3px 8px; border-radius: 999px; background: #f1e0a5; font-size: .72rem; }
 .wire-coordinate, .wire-visit-flow { max-width: 600px; margin-inline: auto; }
 .wire-coordinate .gwp-guide { padding: 12px 22px; border-radius: 12px; background: #f3dfa0; }

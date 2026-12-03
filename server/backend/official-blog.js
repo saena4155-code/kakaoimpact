@@ -159,4 +159,4 @@ function createBlogDiscovery({request=network.request,cache=new Map()}={}) {
   };
 }
 
-module.exports={setup,scan,readPost,createBlogDiscovery,platforms};
+module.exports={ setup, scan, createBlogDiscovery };

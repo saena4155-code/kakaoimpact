@@ -236,4 +236,4 @@ function createDiscovery({request=network.request}={}) {
   };
 }
 
-module.exports={instagram,splitChannels,register,accountForFacility,recordPost,recordApproval,profilePosts,metadata,unavailable,publicLoader,inspectPost,createDiscovery,cleanInstagramIntroduction};
+module.exports={ instagram, splitChannels, register, accountForFacility, recordPost, recordApproval, metadata, unavailable, inspectPost, createDiscovery, cleanInstagramIntroduction };

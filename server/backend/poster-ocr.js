@@ -78,4 +78,4 @@ function createPosterReview(core,{prepare=preparePoster,read=createAI(core).read
   };
 }
 
-module.exports={evidence,preparePoster,createPosterReview};
+module.exports={ evidence, createPosterReview };

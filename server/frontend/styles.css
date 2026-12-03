@@ -1729,31 +1729,8 @@ html.interest-start main:not(.welcome-screen) {
 
 /* 2. 카드 내 배리어프리 정보 요약 */
 
-.facility-summary {
-  margin-top: auto;
-  padding: 10px 11px;
-  border: 1px solid #e9e3d8;
-  border-radius: 10px;
-  background: #f7f3ea;
-  color: #3c543c;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-}
 
-.facility-summary small {
-  color: #7a756b;
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.45;
-}
 
-.facility-summary.is-unknown {
-  color: #665f53;
-  background: #f7f6f3;
-}
 
 .event-card .cardfoot {
   margin-top: 12px;

@@ -94,21 +94,6 @@ const NOT_LISTED = {
 const PENDING_NOTE = "배리어프리 데이터를 아직 불러오지 못했습니다. 서버가 데이터를 받으면 자동으로 표시됩니다.";
 const badge = (cls, text) => `<span class="badge ${cls}">${esc(text)}</span>`;
 
-// 목록 카드에서는 배리어프리 정보를 간결하게 요약한다.
-function renderAccessibilityBadges(acc) {
-  const state = acc?.state || "pending";
-  if (state === "pending")
-    return '<div class="facility-summary is-unknown"><span>ⓘ 시설 및 길찾기</span><small>배리어프리 정보 확인 중</small></div>';
-  if (state === "not_listed")
-    return '<div class="facility-summary is-unknown"><span>ⓘ 시설 및 길찾기</span><small>배리어프리 정보 미확인</small></div>';
-  const known = accessItems(acc).filter((item) => item.status === "AVAILABLE");
-  return (
-    '<div class="facility-summary"><span>♿ 시설 및 길찾기</span><small>배리어프리 이용 가능 ' +
-    known.length +
-    "개 항목</small></div>"
-  );
-}
-
 function renderEasyDescription(e) {
   const aiSummary = e.easySummary || e.aiSummary || "";
   const original = v(e, "description");

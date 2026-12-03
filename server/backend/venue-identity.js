@@ -65,4 +65,4 @@ function resolveVenue(fields, venues) {
     reason:best.evidence+(best.corroborated?" · 주소 일치":"")};
 }
 
-module.exports = { classify, resolveVenue, candidates };
+module.exports = { resolveVenue, candidates };
