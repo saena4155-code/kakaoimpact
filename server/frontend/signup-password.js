@@ -14,6 +14,7 @@ function showSignupPasswordChecks(input) {
     const status = item.querySelector("strong");
     const label = !input.value ? "" : met ? " · 충족" : " · 미충족";
     if (status.textContent !== label) status.textContent = label;
+    item.classList.toggle("is-met", met);
     valid = valid && met;
   }
   return valid;

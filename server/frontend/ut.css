@@ -2407,6 +2407,34 @@ a {
 .goruda-auth .gw-auth-screen form > .btn, .goruda-auth-role > .btn { margin-top: auto; min-height: 48px; border-radius: 999px; }
 .goruda-auth-role > .btn { margin-bottom: 10px; }
 .goruda-auth .gw-auth-actions { margin-top: 8px; }
+#app.goruda-auth[data-goruda-page="signup-form"] { background:linear-gradient(#dceabf, #fff 210px); }
+.goruda-auth .goruda-auth-register {
+  min-height:calc(100dvh - var(--gw-status-dead-zone) - max(16px, env(safe-area-inset-bottom)));
+  padding-bottom:clamp(10px, 4svh, 32px);
+  box-sizing:border-box;
+  color:#242424;
+}
+.goruda-auth .goruda-auth-register > .back { padding:0 4px; color:#242424; }
+.goruda-auth-register .goruda-auth-steps { margin-top:8px; }
+.goruda-auth .goruda-auth-register .brand { padding:clamp(36px, 8svh, 68px) 0 24px; }
+.goruda-auth .goruda-auth-register .brand h1 { font-size:1.35rem; font-weight:800; }
+.goruda-auth-register .field { margin:0 0 18px; color:#242424; font-size:.92rem; font-weight:500; }
+.goruda-auth .goruda-auth-register input:not([type=checkbox]) {
+  min-height:52px;
+  margin-top:8px;
+  padding-inline:16px;
+  border-radius:8px;
+  background:#f5f5f5;
+  font-size:1rem;
+}
+.goruda-auth-register input::placeholder { color:#666; opacity:1; }
+.goruda-auth-register #signupPasswordRules { margin:0; padding:0; list-style:none; display:grid; gap:7px; color:#595959; font-size:.85rem; }
+.goruda-auth-register #signupPasswordRules li::before { content:"✓"; display:inline-block; width:1.5em; color:#777; font-weight:800; }
+.goruda-auth-register #signupPasswordRules .is-met,
+.goruda-auth-register #signupPasswordRules .is-met::before { color:#32783a; }
+.goruda-auth-register .signup-password-toggle { margin:4px 0 0; min-height:44px; color:#595959; font-size:.85rem; }
+.goruda-register-submit { margin-top:auto; padding-top:clamp(22px, 5svh, 48px); }
+.goruda-auth .goruda-register-submit .btn { min-height:54px; margin:0; background:#657e25; color:#fff; font-weight:700; }
 
 .goruda-card-meta { display: flex; justify-content: space-between; gap: 6px; margin-top: 6px; color: #565656; font-size: .75rem; }
 .goruda-card-meta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
