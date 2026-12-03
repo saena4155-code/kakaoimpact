@@ -267,23 +267,24 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     }
     const ids = input.eventIds;
     const members = group ? groupMembers(group.id) : [];
-    const restricted = input.recipientIds !== undefined;
-    const recipients = restricted ? input.recipientIds : members.map((member) => member.client_id);
-    if (restricted && (!group || !Array.isArray(recipients) || !recipients.length ||
+    const hasRecipientList = input.recipientIds !== undefined;
+    const recipients = hasRecipientList ? input.recipientIds : members.map((member) => member.client_id);
+    if (hasRecipientList && (!group || !Array.isArray(recipients) || !recipients.length ||
         new Set(recipients).size !== recipients.length ||
         recipients.some((id) => !members.some((member) => member.client_id === id))))
       throw httpError(400, "그룹에서 받을 사람을 선택해 주세요.");
+    const restricted = hasRecipientList && recipients.length < members.length;
     const minutes = Number(input.durationMinutes);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 43200)
       throw httpError(400, "투표 시간은 5분부터 30일까지 설정할 수 있어요.");
     if (
       !Array.isArray(ids) ||
       ids.length < 2 ||
-      ids.length > (restricted ? 4 : 10) ||
+      ids.length > (hasRecipientList ? 4 : 10) ||
       new Set(ids).size !== ids.length ||
       ids.some((x) => typeof x !== "string" || x.length > 200)
     )
-      throw httpError(400, restricted ? "전시는 2~4개 선택해 주세요." : "전시는 2~10개 선택해 주세요.");
+      throw httpError(400, hasRecipientList ? "전시는 2~4개 선택해 주세요." : "전시는 2~10개 선택해 주세요.");
     for (const id of ids) if (!events.exists(id)) throw httpError(400, "목록에 없는 전시가 포함되어 있어요.");
     cards.requireExplanations(user.id, ids);
     const id = crypto.randomUUID();
