@@ -102,6 +102,17 @@ const STATIC = {
   "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
+  // 당사자 홈(Figma '당사자 - 홈') 배경·머리 버튼·아래 탭 아이콘
+  "/icons/home-landscape.png": "icons/home-landscape.png",
+  "/icons/bubble-tail.svg": "icons/bubble-tail.svg",
+  "/icons/nav-search.svg": "icons/nav-search.svg",
+  "/icons/nav-bell.svg": "icons/nav-bell.svg",
+  "/icons/nav-home.svg": "icons/nav-home.svg",
+  "/icons/nav-home-off.svg": "icons/nav-home-off.svg",
+  "/icons/nav-records.svg": "icons/nav-records.svg",
+  "/icons/nav-records-on.svg": "icons/nav-records-on.svg",
+  "/icons/nav-settings.svg": "icons/nav-settings.svg",
+  "/icons/nav-settings-on.svg": "icons/nav-settings-on.svg",
 };
 const MIME = {
   html: "text/html; charset=utf-8",

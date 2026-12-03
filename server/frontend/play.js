@@ -21,8 +21,8 @@ const COPY = {
   withFriend: (name) => `${name}와 함께`,
   space: "나만의 공간",
   tabs: { home: "홈", records: "내 기록", messages: "받은 메시지", visits: "갈 곳" },
-  joinGroup: "👥 그룹 가입하기",
-  addGroup: "👥 그룹 추가하기",
+  joinGroup: "그룹 참여하기",
+  addGroup: "그룹 추가하기",
   logout: "로그아웃",
   logoutConfirm: "로그아웃할까요?",
   leaveShort: "나가기",
@@ -193,9 +193,17 @@ function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
   const shared = sharedDevice;
-  const onHome = P.tab === "home";
-  const showCatalog = onHome && P.home?.canBrowseExhibitions;
+  const unread = unreadMessages().length || newRounds().length || unreadVisits().length;
   if (P.tab === "messages") return `<header class="pl-inbox-header"><button type="button" data-act="nav" data-id="home" aria-label="홈으로 돌아가기">‹</button><h1>알림</h1></header>`;
+  // 홈: Figma '당사자 - 홈' 머리 — 왼쪽 '전시 찾기', 오른쪽 '알림' 알약 버튼
+  if (P.tab === "home")
+    return `<header class="pl-home-head">
+    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}${
+      P.home?.canBrowseExhibitions
+        ? `<a class="pl-home-pill" href="/main#exhibitions"><span class="pl-home-pill-icon" aria-hidden="true"><img src="/icons/nav-search.svg" alt="" width="19.8486" height="19.8486"></span>전시 찾기</a>`
+        : `<span></span>`
+    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="pl-home-pill-icon" aria-hidden="true"><img src="/icons/nav-bell.svg" alt="" width="19" height="22"></span>알림${unread ? `<i aria-hidden="true"></i><span class="pl-sr">새 알림 있음</span>` : ""}</button>
+  </header>`;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
     P.tab !== "settings"
@@ -203,11 +211,10 @@ function headerView() {
       : P.home?.mode === "account"
       ? ""
       : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
-  return `<header class="pl-top${P.tab === "home" ? " pl-top-home" : ""}">
+  return `<header class="pl-top">
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
-    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}
-    ${showCatalog ? `<a class="pl-home-pill pl-home-catalog" href="/main#exhibitions"><span aria-hidden="true"></span>전시 찾기</a>` : `<div class="pl-top-text"><small>${h(groups.length ? groups.join(" · ") : "고루다")}</small><strong>${h(COPY.space)}</strong></div>`}
-    <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span><button type="button" class="pl-home-bell${onHome ? " pl-home-pill" : ""}" data-act="nav" data-id="messages" aria-label="받은 알림"><span aria-hidden="true">🔔</span>${onHome ? "알림" : ""}${unreadMessages().length || newRounds().length || unreadVisits().length ? `<i aria-hidden="true"></i>` : ""}</button>${out}</div>
+    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}<div class="pl-top-text"><small>${h(groups.length ? groups.join(" · ") : "고루다")}</small><strong>${h(COPY.space)}</strong></div>
+    <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span><button type="button" class="pl-home-bell" data-act="nav" data-id="messages" aria-label="받은 알림"><span aria-hidden="true">🔔</span>${unread ? `<i aria-hidden="true"></i>` : ""}</button>${out}</div>
   </header>`;
 }
 
@@ -232,7 +239,7 @@ function homeTab() {
   if (!activities.length && messageHero) return `<section class="pl-character-home pl-empty-state">${messageHero}${joinPrompt}</section>`;
   if (!activities.length && upcomingHomeVisit()) return `<section class="pl-visit-character"><p class="goruda-bubble">함께 갈 전시가 정해졌어요!</p>${waveCharacter("고루다 캐릭터")}</section>`;
   if (!activities.length)
-    return `<section class="pl-empty-state pl-character-home"><div class="goruda-bubble"><h1>${h(d.groups?.length ? COPY.emptyTitle : "그룹에 참여해 주세요.")}</h1>${d.groups?.length ? `<p>${lines(COPY.emptyBody)}</p>` : ""}</div>${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
+    return `<section class="pl-empty-state pl-character-home"><div class="goruda-bubble pl-home-bubble"><h1>${h(d.groups?.length ? COPY.emptyTitle : "그룹에 참여해 주세요.")}</h1>${d.groups?.length ? `<p>${lines(COPY.emptyBody)}</p>` : ""}</div>${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
   return `<section class="pl-section goruda-ready">${messageHero || `<h1 class="goruda-bubble" aria-live="polite">${h(COPY.todoTitle)}</h1><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
     <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
@@ -356,12 +363,18 @@ function visitsTab() {
 
 // 아래 바: 홈 · 내 기록 · 받은 메시지 · 갈 곳
 function navView() {
-  const icons = { home: "⌂", records: "▰", settings: "⚙" };
+  // Figma 네비게이션바 아이콘: [켜짐, 꺼짐] — 각 SVG의 원래 크기 그대로 24×24 칸 가운데에 둔다
+  const icons = {
+    home: [["nav-home.svg", "nav-home-off.svg"], 21.3887, 20.6055],
+    records: [["nav-records-on.svg", "nav-records.svg"], 19.04, 15.0898],
+    settings: [["nav-settings-on.svg", "nav-settings.svg"], 24, 24],
+  };
   const tabs = { home: COPY.tabs.home, records: COPY.tabs.records, settings: "설정" };
   return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(tabs)
     .map(([k, t]) => {
       const on = P.tab === k || (k === "settings" && P.tab === "visits");
-      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span aria-hidden="true">${icons[k]}</span>${h(t)}</button>`;
+      const [files, w, ht] = icons[k];
+      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="pl-nav-icon" aria-hidden="true"><img src="/icons/${files[on ? 0 : 1]}" alt="" width="${w}" height="${ht}"></span>${h(t)}</button>`;
     })
     .join("")}</nav>`;
 }

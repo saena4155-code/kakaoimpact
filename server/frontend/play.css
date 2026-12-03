@@ -1210,15 +1210,17 @@ body:has(.pl-sheet-backdrop.is-center) {
 }
 
 /* Participant home scenery. Character sources and motion settings live in play.js. */
+/* Figma '당사자 - 홈' image 46: 360px 화면에서 x0 y-146, 445×965, 불투명도 90%(흰 바탕 위).
+   화면 폭(최대 402px) 기준으로 같은 비율을 유지하고, 사진보다 긴 페이지는 모래색으로 잇는다. */
+#play:has(> .pl-page.goruda-landscape) {
+  --gw-home-w: min(100vw, var(--gw-design-width, 402px));
+  background:
+    linear-gradient(#ffffff1a, #ffffff1a),
+    url("/icons/home-landscape.png") left 0 top calc(var(--gw-home-w) * -0.4056) / 123.61% auto no-repeat,
+    #efc896;
+}
 .pl-page.goruda-landscape {
   min-height:100dvh;
-  background:
-    radial-gradient(ellipse 95% 16% at 94% 65%, #789254 0 49%, transparent 51%),
-    radial-gradient(ellipse 108% 17% at 8% 65%, #a0af72 0 49%, transparent 51%),
-    radial-gradient(ellipse 95% 13% at 8% 81%, #f1d4a7 0 48%, transparent 50%),
-    linear-gradient(164deg, transparent 55%, #bddae0 55% 64%, #8fb9bf 64% 71%, #e8c99b 71%),
-    linear-gradient(#a9c9ef,#dceafb 62%,#e8c99b);
-  background-attachment:local;
 }
 .goruda-landscape .pl-character-home, .goruda-landscape .goruda-ready { padding-top:clamp(20px,8vh,92px); }
 .goruda-landscape .goruda-ready { text-align:center; }
@@ -1259,44 +1261,6 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-visit-card li { display: flex; align-items: center; gap: 10px; color: #526b1e; }
 .pl-visit-card li span:last-child { padding: 5px 12px; border-radius: 999px; background: #f0f5e5; }
 
-.pl-top.pl-top-home { background: transparent; border: 0; padding: 0; }
-.pl-top-home .pl-avatar, .pl-top-home .pl-top-text strong, .pl-top-home .pl-nick { display: none; }
-.pl-top-home .pl-top-text small { display: inline-block; padding: 8px 12px; border-radius: 999px; background: #f1f6e7; color: #526b1e; font-weight: 700; }
-.pl-top-home .pl-top-user { margin-inline-start: auto; }
-.pl-top-home .pl-home-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: #fff;
-  color: #292c26;
-  font: inherit;
-  font-weight: 700;
-  text-decoration: none;
-  box-shadow: 0 2px 8px #38506a19;
-}
-.pl-home-catalog span {
-  position: relative;
-  box-sizing: border-box;
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  border: 2px solid #657e25;
-  border-radius: 50%;
-  background: #e1edc7;
-}
-.pl-home-catalog span::after {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 2px;
-  inset: auto -5px -2px auto;
-  background: #657e25;
-  transform: rotate(45deg);
-}
 .pl-message-hero {
   display: grid;
   justify-items: center;
@@ -1448,3 +1412,45 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-detail-shell .pl-detail-actions .pl-secondary { flex: 2; }
 .pl-detail-shell .pl-detail-actions .pl-primary { flex: 1; background: #4b6119; }
 .pl-detail-shell .pl-detail-actions button { min-width: 0; min-height: 44px; border-radius: 9px; padding: 4px 6px; font-size: .9rem; }
+
+/* ── Figma '[민선] 당사자 - 홈'(360×800) 그대로 ─────────────────────────────
+   머리 64px(y 62~126) · 말풍선 y245 · 캐릭터 320×320 y303 · 버튼 168×60 y608 · 아래 탭 220×66 바닥에서 30px */
+.pl-home-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 64px; }
+.pl-home-pill {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 16px;
+  border: 0; border-radius: 999px; background: #fff; filter: drop-shadow(0 0 3px rgb(0 0 0 / 10%));
+  color: #262626; font-size: 0.8889rem; font-weight: 600; line-height: 1.5; letter-spacing: -0.3px; text-decoration: none;
+}
+.pl-home-pill-icon { display: grid; flex: none; place-items: center; width: 24px; height: 24px; }
+.pl-home-pill-icon img { display: block; }
+.pl-home-alert i { position: absolute; top: 6px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: #c04570; }
+
+.goruda-landscape .pl-empty-state.pl-character-home:has(> .pl-home-bubble) { padding: 119px 0 0; }
+.pl-home-bubble.goruda-bubble {
+  display: flex; flex-direction: column; align-items: center; width: fit-content; max-width: 100%; margin: 0 auto;
+  padding: 0; border-radius: 0; background: none; box-shadow: none; filter: drop-shadow(0 0 3px rgb(0 0 0 / 10%));
+  color: #393939; font-size: 0.8889rem; font-weight: 600; line-height: 1.5; letter-spacing: -0.3px;
+}
+.pl-home-bubble h1, .pl-home-bubble p { padding-inline: 16px; color: inherit; font-weight: inherit; }
+.pl-home-bubble h1 { padding-top: 10px; }
+.pl-home-bubble > :last-child { padding-bottom: 10px; }
+.goruda-landscape .pl-home-bubble.goruda-bubble::after {
+  position: static; display: block; width: 12.5327px; height: 10.3944px; margin: 0 auto 1.6056px; border: 0;
+  background: url("/icons/bubble-tail.svg") center / 100% 100% no-repeat;
+}
+.pl-character-home .pl-wave-character img { width: 320px; max-width: 100%; margin-top: 2px; transform: translateX(3px); }
+.pl-character-home .pl-join-prompt {
+  position: relative; display: flex; width: fit-content; min-width: 168px; min-height: 60px; margin: -15px auto 0; padding: 0 20px;
+  border-radius: 999px; background: #5d8203; font-size: 1rem; font-weight: 700; line-height: 1.5556; letter-spacing: -0.3px;
+}
+
+.pl-nav {
+  bottom: calc(30px + env(safe-area-inset-bottom, 0px)); width: 220px; min-height: 66px; gap: 0; padding: 3px;
+  border: 1px solid rgb(255 255 255 / 40%); border-radius: 33px; background: rgb(247 247 247 / 80%);
+  box-shadow: 0 0 4px rgb(0 0 0 / 20%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+}
+.pl-nav button { min-height: 58px; gap: 0; padding: 0 2px; border: 1px solid transparent; border-radius: 29.5px; color: #5d5d5d; font-size: 0.6667rem; font-weight: 400; line-height: 1.5; letter-spacing: -0.3px; }
+.pl-nav button.is-on { border-color: #fff; background: rgb(255 255 255 / 90%); box-shadow: 0 0 4px #e1e1e1; color: #393939; font-weight: 400; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.pl-nav-icon { display: grid; place-items: center; width: 24px; height: 24px; }
+.pl-nav-icon img { display: block; }
+.gw-large-text .pl-nav { width: min(calc(100vw - 40px), 300px); }
