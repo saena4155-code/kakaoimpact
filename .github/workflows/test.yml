@@ -1,0 +1,27 @@
+name: 프로젝트 테스트
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      # 관리자 계정 파일은 깃에 없어서(.gitignore) 테스트 전에 일회용으로 만든다. 비밀번호는 매번 무작위, 실행이 끝나면 사라짐
+      - name: 테스트용 관리자 계정 파일
+        working-directory: .
+        run: node -e "require('./server/backend/auth').passwordHash(process.argv[2]).then(h=>require('fs').writeFileSync('admin/backend/admin-credentials.json',JSON.stringify({username:process.argv[1],password_hash:h},null,2)+'\n'))" ci-admin "$(openssl rand -hex 16)"
+      - run: npm run check
+      - run: npm test
