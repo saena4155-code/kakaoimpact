@@ -26,7 +26,6 @@ const COPY = {
   logout: "로그아웃",
   logoutConfirm: "로그아웃할까요?",
   leaveShort: "나가기",
-  teacher: "지원자 선생님",
   toastMessage: "새 메시지가 왔어요",
   toastRound: "다시 고를 전시가 왔어요",
   toastVisit: "갈 곳이 정해졌어요",
@@ -196,6 +195,7 @@ function headerView() {
   const shared = sharedDevice;
   const onHome = P.tab === "home";
   const showCatalog = onHome && P.home?.canBrowseExhibitions;
+  if (P.tab === "messages") return `<header class="pl-inbox-header"><button type="button" data-act="nav" data-id="home" aria-label="홈으로 돌아가기">‹</button><h1>알림</h1></header>`;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
     P.tab !== "settings"
@@ -397,19 +397,19 @@ function messagesTab() {
   const list = (P.home?.messages || [])
     .map(
       (m) => `<li class="pl-inbox-message${m.readAt ? "" : " is-new"}">
-      <div class="pl-message-bubble"><small>${h(COPY.teacher)} · ${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</small>
-      ${m.event ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}">${photoOrEmpty(m.event.image)}<span><strong>${h(m.event.title)}</strong><small>${h(COPY.seeEvent)} ›</small></span></button>` : ""}
-      <p>${h(m.text)}</p></div>
+      <time class="pl-inbox-date" datetime="${h(m.createdAt)}">${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</time>
+      <div class="pl-message-bubble"><div class="pl-message-copy"><small><span class="pl-message-envelope" aria-hidden="true">✉</span> 지원자님이 메시지를 보냈어요</small><p>${h(m.text)}</p></div>
+      ${m.event && m.card ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}">${photoOrEmpty(m.event.image)}<strong>${h(m.event.title)}</strong><span class="pl-arrow" aria-hidden="true">›</span></button>` : ""}</div>
       ${
         m.reply
           ? `<div class="pl-message-bubble is-sent"><small>보낸 답장</small><p class="pl-reply-sent">${replyIcon[m.reply]}${h(REPLIES[m.reply])}</p></div>`
-          : `<div class="pl-reply" role="group" aria-label="${h(COPY.replyTitle)}"><p>${h(COPY.replyTitle)}</p><div class="pl-reply-btns">${Object.entries(REPLIES)
+          : `<div class="pl-reply" role="group" aria-label="${h(COPY.replyTitle)}"><div class="pl-reply-btns">${Object.entries(REPLIES)
               .map(([key, text]) => `<button class="pl-reply-btn" data-act="reply" data-id="${h(m.id)}" data-reply="${key}">${replyIcon[key]}<small>${h(text)}</small></button>`)
               .join("")}</div></div>`
       }</li>`,
     )
     .join("");
-  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.messagesTitle)}</h1>${rounds}${visits}
+  return `<section class="pl-section pl-inbox">${rounds}${visits}
     ${list ? `<ul class="pl-list">${list}</ul>` : `<p class="pl-sub">${lines(COPY.messagesEmpty)}</p>`}</section>`;
 }
 
@@ -427,10 +427,13 @@ function openVisitBanner(visit) {
   if (!visit) return;
   const card = visit.card || visit.event;
   const info = [["▦", visit.schedule?.date ? [visit.schedule.date, visit.schedule.time].filter(Boolean).join(" ") : "날짜를 정하고 있어요"], ["⌖", card.venue], ["●", visit.groupName || (P.home.groups?.length === 1 ? P.home.groups[0] : "")]];
+  openExhibitionNotice(card, visit.event.image, info);
+}
+function openExhibitionNotice(card, image, info) {
   const dialog = document.createElement("dialog");
   dialog.className = "pl-visit-card";
   dialog.setAttribute("aria-labelledby", "pl-visit-card-title");
-  dialog.innerHTML = `<form method="dialog"><button aria-label="닫기" autofocus>×</button></form><div class="pl-visit-card-photo">${photoOrEmpty(card.photos?.[0] || card.image || visit.event.image)}</div><h2 id="pl-visit-card-title">${h(card.title)}</h2><p>${lines(card.easyExplanation || COPY.noStory)}</p><ul>${info.filter(([,value]) => value).map(([icon,value]) => `<li><span aria-hidden="true">${icon}</span><span>${h(value)}</span></li>`).join("")}</ul>`;
+  dialog.innerHTML = `<form method="dialog"><button aria-label="닫기" autofocus>×</button></form><div class="pl-visit-card-photo">${photoOrEmpty(card.photos?.[0] || card.image || image)}</div><h2 id="pl-visit-card-title">${h(card.title)}</h2><p>${lines(card.easyExplanation || COPY.noStory)}</p><ul>${info.filter(([,value]) => value).map(([icon,value]) => `<li><span aria-hidden="true">${icon}</span><span>${h(value)}</span></li>`).join("")}</ul>`;
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
@@ -439,14 +442,14 @@ function openVisitBanner(visit) {
 function settingsTab() {
   const account = P.home?.mode === "account";
   const prefs = P.home?.preferences || { readAloud: true, alerts: true };
-  const toggle = (key,label,icon) => `<button class="pl-setting-row" type="button" role="switch" aria-checked="${prefs[key]}" data-act="preference" data-id="${key}"><span><i aria-hidden="true">${icon}</i> ${label}</span><span class="pl-setting-switch" aria-hidden="true"></span></button>`;
+  const toggle = (key, label, icon) => `<button class="pl-setting-row" type="button" role="switch" aria-checked="${prefs[key]}" data-act="preference" data-id="${key}"><span class="pl-setting-label"><i class="pl-setting-icon ${icon}" aria-hidden="true"></i>${label}</span><span class="pl-setting-switch" aria-hidden="true"></span></button>`;
   return `<section class="pl-settings"><h1 class="pl-h1">설정</h1>
     <h2>화면</h2><div class="pl-settings-card">${window.GWTextSize?.control() || ""}</div>
-    ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud","읽어 주기","◖")}${toggle("alerts","알림 받기","♟")}</div>` : ""}
-    <h2>그룹</h2><div class="pl-settings-card"><div class="pl-setting-row"><span><i aria-hidden="true">●</i> 내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
+    ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud", "읽어 주기", "is-speaker")}${toggle("alerts", "알림 받기", "is-bell")}</div>` : ""}
+    <h2>그룹</h2><div class="pl-settings-card pl-settings-group-card"><div class="pl-setting-row"><span class="pl-setting-label"><i class="pl-setting-icon is-person" aria-hidden="true"></i>내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
     ${account ? `<a class="pl-primary pl-wide" href="/main#join">새 그룹 참여하기</a>` : ""}</div>
-    <h2>도움</h2><div class="pl-settings-card"><details><summary>사용 방법</summary><p>홈에서 함께 고를 전시를 열어요. 내 기록에서 내가 고른 전시를 다시 볼 수 있어요.</p></details>
-      <button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${account ? `<a class="pl-setting-row" href="/main#profile">내 정보</a>` : ""}</div>
+    <h2>도움</h2><div class="pl-settings-card"><details><summary class="pl-setting-label"><i class="pl-setting-icon is-help" aria-hidden="true">?</i>사용 방법</summary><p>홈에서 함께 고를 전시를 열어요. 내 기록에서 내가 고른 전시를 다시 볼 수 있어요.</p>
+      <button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${account ? `<a class="pl-setting-row" href="/main#profile">내 정보</a>` : ""}</details></div>
     ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
@@ -454,7 +457,9 @@ function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav ${P.tab === "home" ? "goruda-landscape" : ""}">${headerView()}${flash}${schedule}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  const showHeader = P.tab !== "settings" || sharedDevice || P.home?.mode !== "account";
+  const inbox = P.tab === "messages";
+  return `<div class="pl-page ${inbox ? "pl-inbox-page" : "with-nav"} ${P.tab === "home" ? "goruda-landscape" : ""}">${showHeader ? headerView() : ""}${flash}${schedule}${body}</div>${inbox ? "" : navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -914,10 +919,11 @@ async function act(name, el, event) {
       case "message-detail": {
         const message = P.home.messages.find((m) => String(m.id) === id);
         if (!message?.card) break;
-        P.detailCard = message.card;
-        P.detail = message.card.id;
-        render();
-        app.querySelector(".pl-detail .pl-primary")?.focus();
+        const visit = P.home.visits?.find((v) => v.sessionId === message.sessionId && v.event.id === message.card.id);
+        const when = visit?.schedule?.date
+          ? [visit.schedule.date, visit.schedule.time].filter(Boolean).join(" ")
+          : message.card.period;
+        openExhibitionNotice(message.card, message.event?.image, [["▦", when], ["⌖", message.card.venue], ["●", message.groupName]]);
         break;
       }
       case "reply": {

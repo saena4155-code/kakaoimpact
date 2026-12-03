@@ -384,9 +384,13 @@ function createPlay(db, { events, cards, mobile }) {
       : [];
     const messages = [], memories = [];
     for (const id of ids) {
-      for (const row of db.all(`SELECT m.*,r.read_at,r.reply FROM play_coordination_messages m
-        LEFT JOIN play_coordination_receipts r ON r.message_id=m.id WHERE m.client_id=? ORDER BY m.id DESC LIMIT 30`, [id])) {
+      for (const row of db.all(`SELECT m.*,r.read_at,r.reply,g.name AS group_name FROM play_coordination_messages m
+        LEFT JOIN play_coordination_receipts r ON r.message_id=m.id
+        LEFT JOIN ut_sessions s ON s.id=m.session_id
+        LEFT JOIN ut_groups g ON g.id=s.group_id
+        WHERE m.client_id=? ORDER BY m.id DESC LIMIT 30`, [id])) {
         messages.push({ id: row.id, text: row.message, createdAt: row.created_at, readAt: row.read_at, reply: row.reply,
+          sessionId: row.session_id, groupName: row.group_name || "",
           event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null,
           card: row.event_id ? cards.card(row.session_id, row.event_id) : null });
       }
