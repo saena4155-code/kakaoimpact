@@ -468,7 +468,7 @@ function roundView() {
     (s) =>
       `<button class="pl-tray-btn ${P.active === s.key ? "is-on" : ""}" data-act="tray" data-id="${s.key}" aria-pressed="${P.active === s.key}" aria-label="${s.label}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
   ).join("");
-  return `<div class="pl-page with-bar">
+  return `<div class="pl-round-layout"><div class="pl-page pl-round-content">
     <button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button>
     <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
     <p class="pl-howto">${h(COPY.howTo)}</p>
@@ -480,7 +480,7 @@ function roundView() {
     <div class="pl-tray" role="group" aria-label="${h(COPY.trayLabel)}">${tray}</div>
     <button class="pl-done-btn" data-act="finish" ${ready ? "" : 'disabled aria-describedby="pl-finish-hint"'}><span aria-hidden="true">✓</span>${P.sending ? "저장 중…" : h(COPY.finish)}<small>${h(COPY.progress(done, total))}</small></button>
     ${ready ? "" : `<span id="pl-finish-hint" class="pl-sr">${h(COPY.finishHint)}</span>`}
-  </div>
+  </div></div>
   ${P.detail ? detailView() : ""}`;
 }
 

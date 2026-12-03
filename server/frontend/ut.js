@@ -1055,7 +1055,7 @@ function render() {
         {
           home: home,
           profile: profileView,
-          withdraw: () => `<section class="goruda-flow gw-withdraw-screen"><header><h2>설정</h2></header><button class="btn outline gw-withdraw" data-action="withdraw-open">회원탈퇴</button></section>`,
+          withdraw: () => "",
           search: searchView,
           searchEntry: searchEntryView,
           detail: detailView,
@@ -1373,6 +1373,8 @@ async function run(action, el) {
         render();
         break;
       case "withdraw-open":
+        S.page = "withdraw";
+        render();
         openWithdrawal();
         break;
       case "withdraw-reauth":
@@ -2063,7 +2065,10 @@ async function joinPendingInvite() {
     history.replaceState(null, "", location.pathname + location.search);
     render();
     if (!withdrawalReturn || (!oauthError && priorWithdrawalUser === S.user.id)) openWithdrawal();
-    else if (!oauthError) { S.error = "탈퇴하려는 카카오 계정으로 로그인했는지 확인해 주세요."; render(); }
+    else {
+      sessionStorage.setItem("gw_withdraw_notice", oauthError ? S.error : "탈퇴하려는 카카오 계정으로 로그인했는지 확인해 주세요.");
+      location.replace("/main");
+    }
     return;
   }
   if (S.user?.needsNickname || (S.user && location.hash === "#profile")) {

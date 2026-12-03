@@ -55,9 +55,8 @@ button:disabled {
 .pl-page.with-nav {
   padding: 0 0 110px;
 }
-.pl-page.with-bar {
-  padding-bottom: 150px;
-}
+.pl-round-layout { display: flex; flex-direction: column; min-height: calc(100svh - var(--gw-status-dead-zone)); }
+.pl-round-content { flex: 1; min-width: 0; }
 .pl-sr {
   position: absolute;
   width: 1px;
@@ -398,10 +397,12 @@ button:disabled {
 }
 .pl-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 .pl-card {
+  min-width: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -413,16 +414,17 @@ button:disabled {
 .pl-card-photo {
   position: relative;
   display: block;
+  width: 100%;
   aspect-ratio: 3 / 4;
   border-radius: 18px;
   background: var(--pl-soft);
   border: 3px solid transparent;
-  transition:
-    border-color 0.15s,
-    transform 0.15s;
+  transition: border-color 0.15s;
 }
 .pl-card-photo img,
 .pl-card-photo .pl-img-empty {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -435,9 +437,6 @@ button:disabled {
 .pl-card.is-target .pl-card-photo {
   border-color: var(--pl-green-2);
   border-style: dashed;
-}
-.pl-card:active .pl-card-photo {
-  transform: scale(0.97);
 }
 .pl-card-title {
   font-weight: 700;
@@ -484,28 +483,25 @@ button:disabled {
 
 /* 아래 고정 바: 스티커 트레이 + 선택 완료 */
 .pl-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
+  position: sticky;
   bottom: 0;
-  width: var(--gw-content-width);
-  margin: auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
   background: #fffdf6;
   border-top: 1px solid var(--pl-line);
   box-shadow: 0 -8px 20px #1b40190f;
 }
 .pl-bar .pl-vote-error {
-  flex: 1 0 100%;
+  grid-column: 1 / -1;
   margin: 0;
 }
 .pl-tray {
-  flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
   background: var(--pl-soft);
@@ -517,7 +513,10 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 74px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
   border: 3px solid transparent;
   background: #fff;
   border-radius: 16px;
@@ -536,8 +535,10 @@ button:disabled {
   box-shadow: 0 6px 12px #1b401926;
 }
 .pl-done-btn {
-  width: 96px;
-  flex: none;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -585,7 +586,6 @@ body:has(.pl-sheet-backdrop.is-center) {
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  touch-action: manipulation;
   background: #fff;
   border-radius: 26px;
   padding: 20px 18px;
@@ -658,7 +658,7 @@ body:has(.pl-sheet-backdrop.is-center) {
 /* 설명 보는 방식: 한 페이지에 다 보기 / 페이지 나눠서 보기 */
 .pl-mode {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 4px;
   margin-bottom: 14px;
@@ -1282,3 +1282,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-setting-row[aria-checked=true] .pl-setting-switch { background:#657e25; }
 .pl-setting-row[aria-checked=true] .pl-setting-switch::after { inset-inline-start:21px; }
 .pl-settings .pl-account-actions { margin-top:24px; }
+
+.pl-detail :is(h2, .pl-story, .pl-info) { overflow-wrap: anywhere; }
+.pl-detail .pl-tray { width: 100%; }
+@media (max-width: 360px) {
+  .pl-bar { grid-template-columns: minmax(0, 1fr); }
+  .pl-done-btn { flex-direction: row; gap: 6px; }
+}

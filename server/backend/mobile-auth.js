@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const { passwordHash, verifyPassword, validateSignupPassword } = require("./auth");
 const { httpError, readJson, sha256, newToken, nowIso } = require("./http");
 
-const { withdraw, retryKakaoUnlink } = require("./account-withdrawal");
+const { withdraw } = require("./account-withdrawal");
 
 const SESSION_DAYS = 30;
 const ROLES = ["worker", "participant"];
@@ -151,7 +151,7 @@ function createMobileAuth(db, { authLimit }) {
       }
       requireUser(req);
       const id = withdraw(db,me,typeof input.successor === "string" ? input.successor.trim().toLowerCase() : "");
-      send({ ok: true, kakao: !id ? "not_linked" : await retryKakaoUnlink(db,id) ? "unlinked" : "pending" });
+      send({ ok: true, kakao: id ? "pending" : "not_linked" });
       return true;
     }
     if (action === "logout" && req.method === "POST") {
