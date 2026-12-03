@@ -40,8 +40,8 @@ const COPY = {
   visitDetailHint: "사진을 누르면 전시를 자세히 볼 수 있어요.",
   emptyTitle: "아직 함께 고를 전시가 없어요!",
   emptyBody: "조금만 기다려요!\n곧 재미있는 활동이 찾아올 거예요.",
-  todoTitle: "함께 고를 전시가 왔어요",
-  todoItem: (n) => `전시 ${n}개 중에서 골라요`,
+  todoTitle: "함께 고를 전시가 왔어요!",
+  todoItem: (n) => `${n}가지를 준비했어요`,
   recordsTitle: "내가 고른 것",
   recordsEmpty: "아직 고른 것이 없어요.",
   visitsTitle: "가기로 한 곳",
@@ -240,20 +240,19 @@ function homeTab() {
   if (!activities.length && upcomingHomeVisit()) return `<section class="pl-visit-character"><p class="goruda-bubble">함께 갈 전시가 정해졌어요!</p>${waveCharacter("고루다 캐릭터")}</section>`;
   if (!activities.length)
     return `<section class="pl-empty-state pl-character-home"><div class="goruda-bubble pl-home-bubble"><h1>${h(d.groups?.length ? COPY.emptyTitle : "그룹에 참여해 주세요.")}</h1>${d.groups?.length ? `<p>${lines(COPY.emptyBody)}</p>` : ""}</div>${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
-  return `<section class="pl-section goruda-ready">${messageHero || `<h1 class="goruda-bubble" aria-live="polite">${h(COPY.todoTitle)}</h1><picture class="pl-ready-character">
+  // Figma '당사자 - 홈'(전시 선택): 말풍선 → 손짓하는 캐릭터(좌우 반전, 카드 뒤) → 반투명 알약 카드. 그룹 추가 버튼은 없다
+  return `<section class="pl-section goruda-ready pl-ready-home">${messageHero || `<div class="goruda-bubble pl-home-bubble" aria-live="polite"><h1>${h(COPY.todoTitle)}</h1></div><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
     <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
-    <img src="/icons/goruda-lets-go.png" width="320" height="320" alt="가자고 손짓하는 고루다 캐릭터">
-  </picture>`}${activities
+    <img src="/icons/goruda-lets-go.png" width="375" height="375" alt="가자고 손짓하는 고루다 캐릭터">
+  </picture>`}<div class="pl-ready-cards">${activities
     .map(
-      (t) => `<button class="pl-todo" data-act="open-round" data-id="${h(t.roundId)}">
-        <span class="pl-todo-thumbs">${t.events
-          .slice(0, 4)
-          .map((e) => photoOrEmpty(e.image))
-          .join("")}</span>
-        <span class="pl-todo-text"><strong>전시 고르러 가기</strong><br><small>${h(COPY.todoItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
+      (t) => `<button class="pl-ready-card" data-act="open-round" data-id="${h(t.roundId)}">
+        <span class="pl-ready-thumb"><span class="pl-ready-photo">${photoOrEmpty(t.events[0]?.image)}</span><span class="pl-ready-badge" aria-hidden="true">${h(String(t.count))}</span></span>
+        <span class="pl-ready-text"><strong>전시 고르러 가기</strong><small>${h(COPY.todoItem(t.count))}</small></span>
+        <span class="pl-ready-arrow" aria-hidden="true"><img src="/icons/icon-right.svg" alt="" width="24" height="24"></span></button>`,
     )
-    .join("")}${joinPrompt}</section>`;
+    .join("")}</div></section>`;
 }
 
 function recordsTab() {

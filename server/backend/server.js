@@ -113,6 +113,8 @@ const STATIC = {
   "/icons/nav-records-on.svg": "icons/nav-records-on.svg",
   "/icons/nav-settings.svg": "icons/nav-settings.svg",
   "/icons/nav-settings-on.svg": "icons/nav-settings-on.svg",
+  "/icons/icon-right.svg": "icons/icon-right.svg",
+  "/icons/badge-dot.svg": "icons/badge-dot.svg",
 };
 const MIME = {
   html: "text/html; charset=utf-8",
