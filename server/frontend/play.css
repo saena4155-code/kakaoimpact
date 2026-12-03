@@ -1221,8 +1221,15 @@ body:has(.pl-sheet-backdrop.is-center) {
 }
 .goruda-landscape .pl-character-home, .goruda-landscape .goruda-ready { padding-top:clamp(20px,8vh,92px); }
 .goruda-landscape .goruda-ready { text-align:center; }
-.goruda-landscape .goruda-bubble { position:relative; display:table; width:fit-content; max-width:100%; margin:0 auto 16px; padding:12px 18px; border-radius:22px; background:white; color:#292c26; box-shadow:0 3px 10px #38506a23; font-size:1rem; }
-.goruda-bubble::after { content:""; position:absolute; top:calc(100% - 1px); left:calc(50% - 8px); border:8px solid transparent; border-top:11px solid white; }
+.goruda-landscape .goruda-bubble {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 10px;
+  color: #292c26;
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
+}
 .goruda-bubble h1, .goruda-bubble p { margin:0; font-size:inherit; }
 .goruda-bubble p { margin-top:5px; }
 .gw-large-text .goruda-bubble { font-size:1.3rem; }
@@ -1302,13 +1309,13 @@ body:has(.pl-sheet-backdrop.is-center) {
   font: inherit;
   font-weight: 700;
 }
-.pl-message-hero span::after {
+.goruda-landscape :is(.goruda-bubble, .pl-message-hero > span)::after {
   content: "";
   display: block;
   width: 0;
   margin: 10px auto 0;
   border: 6px solid transparent;
-  border-top: 9px solid currentColor;
+  border-top: 9px solid #48494a;
   border-bottom: 0;
 }
 .pl-message-hero :is(img, video) {
