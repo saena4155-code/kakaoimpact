@@ -1972,6 +1972,7 @@ a {
   accent-color: var(--button-green);
 }
 .gw-alert-button {
+  position: relative;
   min-height: 44px;
   min-width: 44px;
   border: 1px solid #dce4d5;
@@ -1980,13 +1981,24 @@ a {
   color: #365940;
 }
 #gw-proposal-count:not([hidden]) {
-  display: inline-block;
-  padding: 2px 6px;
-  margin-left: 4px;
-  border-radius: 12px;
-  background: var(--button-green);
-  color: #fff;
+  position:absolute;
+  top:-5px;
+  right:-4px;
+  border:2px solid #fff;
 }
+.gw-unread-count, #gw-proposal-count:not([hidden]) { display:inline-grid; place-items:center; min-width:20px; min-height:20px; padding:1px 5px; border-radius:999px; background:#b63c37; color:#fff; font-size:.74rem; font-weight:700; }
+.gw-reply-home-card, .gw-worker-alert-row { width:100%; min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; padding:13px; border:1px solid #e0e8d2; border-radius:16px; background:#fff; color:#243b2b; text-align:left; }
+.gw-reply-home-card { margin:14px 0; background:#eff4e2; }
+.gw-reply-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:#99b653; color:#fff; }
+.gw-reply-home-card small, .gw-worker-alert-row small { display:block; margin-top:4px; color:#505a49; overflow-wrap:anywhere; }
+.gw-worker-alert-list { display:grid; gap:10px; }
+.gw-worker-alert-row.is-unread { background:#eff4e2; }
+.gw-worker-alert-row.is-unread .gw-reply-icon { position:relative; }
+.gw-worker-alert-row.is-unread .gw-reply-icon::after { content:""; position:absolute; top:-3px; right:-3px; width:8px; height:8px; border-radius:50%; background:#b63c37; }
+.gw-worker-alert-row img { display:block; width:52px; height:52px; border-radius:8px; object-fit:cover; }
+.gw-worker-alert-row time { display:block; font-size:.75rem; color:#555; }
+.gw-worker-alert-row strong { word-break:keep-all; overflow-wrap:anywhere; }
+.gw-worker-alert-row .gw-unread-count { margin-top:6px; }
 .gw-proposal-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2494,10 +2506,47 @@ a {
 .wire-vote-character { display: block; width: min(58%, 205px); aspect-ratio: 1; object-fit: contain; margin: 0 auto; }
 .wire-vote-success .invite-panel { padding: 0; border: 0; box-shadow: none; background: transparent; }
 .wire-candidate-title .wire-list-return { inset-inline: 0 auto; }
-.candidate-card { position: relative; border-radius: 22px; }
+.wire-candidate-page {
+  width:min(100%, 520px);
+  min-height:calc(100dvh - var(--gw-status-dead-zone) - max(24px, env(safe-area-inset-bottom)));
+  display:flex;
+  flex-direction:column;
+  margin-inline:auto;
+}
+#app.gw-worker[data-goruda-page="choose"] { background:#fcfbf7; }
+.wire-candidate-page .wire-title { margin-bottom:24px; color:#262626; }
+.wire-candidate-page h2 { margin:0; font-size:1.3rem; line-height:1.45; color:#262626; }
+.wire-candidate-page > .sub { margin:6px 0 0; color:#666; }
+.wire-candidate-page .candidate-list { gap:14px; margin:18px 0 14px; }
+.candidate-card { position:relative; border-radius:30px; border-color:#d3e4ae; padding:12px 14px; gap:14px; }
+.wire-candidate-page :is(.candidate-image, .candidate-thumb .gw-poster-empty) {
+  display:grid;
+  place-items:center;
+  width:clamp(42px, 15vw, 64px);
+  height:clamp(60px, 20vw, 84px);
+  border-radius:8px;
+  object-fit:cover;
+}
 .wire-card-edit { font-weight: 700; }
 .wire-card-edit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.candidate-remove { position: relative; z-index: 1; align-self: flex-start; border-radius: 50%; min-width: 38px; min-height: 38px; }
+.candidate-remove {
+  position:relative;
+  z-index:1;
+  align-self:flex-start;
+  flex:0 0 44px;
+  min-height:44px;
+  padding:0;
+  background:radial-gradient(circle at center, #e1e1e1 0 12px, transparent 13px);
+  color:#555;
+  font-size:1.2rem;
+}
+.wire-candidate-page .candidate-body :is(.gw-explain-ok,.gw-explain-missing,.gw-explain-pending) { margin:0; padding:0; border:0; background:none; }
+.wire-candidate-page .candidate-body .gw-explain-ok { color:#547322; }
+.candidate-card .candidate-body .gw-explain-missing { color:#a93646; }
+.wire-candidate-page > .wire-add { margin:0; min-height:50px; border-radius:20px; background:#f3d7e1; color:#861b4b; }
+.wire-candidate-proposals { align-self:center; margin-top:6px; min-height:44px; font-size:.85rem; text-decoration:underline; }
+.wire-candidate-page > .wire-bottom { margin-top:auto; padding:24px 0 max(12px, env(safe-area-inset-bottom)); }
+.wire-candidate-page > .wire-bottom .btn { margin:0; min-height:50px; border-radius:20px; background:#657e25; color:#fff; }
 .wire-results { max-width: 720px; margin-inline: auto; }
 .wire-results .result-event-heading small { display: block; }
 .wire-results .result-meter.like { accent-color: #d97a9f; }

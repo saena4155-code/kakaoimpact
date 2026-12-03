@@ -40,7 +40,117 @@ const GWPlay = (() => {
     retry: "다시 불러오기",
   };
   const STICKER = { like: "♥", unsure: "?", dislike: "×" };
-  const G = { summary: {}, loading: {}, failed: {}, seen: null };
+  const G = { summary: {}, loading: {}, failed: {}, seen: null, replies: [], reads: new Set() };
+  const replyLabels = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
+  const replyOrder = (a, b) => Date.parse(b.replied_at || b.created_at) - Date.parse(a.replied_at || a.created_at) || b.id - a.id;
+  const unreadReplies = () => G.replies.filter((reply) => reply.reply && !reply.read_at && !G.reads.has(reply.id));
+  const unreadCount = () => unreadReplies().length;
+  const conversationKey = (reply) => JSON.stringify([reply.sessionId, reply.client_id, reply.event_id || ""]);
+
+  async function refreshReplies(worker) {
+    if (G.replyOwner !== worker.id) {
+      G.replyOwner = worker.id;
+      G.replies = [];
+      G.reads.clear();
+    }
+    const { items } = await api("/api/ut/sessions");
+    const active = items.filter((item) => !item.groupDeleted);
+    const rows = new Map();
+    for (let i = 0; i < active.length; i += 4) {
+      const summaries = await Promise.all(active.slice(i, i + 4).map(async ({ id }) => {
+        try { return await api("/api/play/sessions/" + encodeURIComponent(id)); }
+        catch (error) {
+          if (error.status && [403, 404].includes(error.status)) return null;
+          throw error;
+        }
+      }));
+      if (S.user?.id !== worker.id) return;
+      for (const summary of summaries) {
+        if (!summary || summary.session.groupDeleted) continue;
+        const list = document.getElementById("gw-coordinate-threads");
+        if (list && G.screen?.name === "threads" && G.screen.sessionId === summary.session.id) {
+          G.summary[summary.session.id] = summary;
+          const html = threadList(summary);
+          if (list.innerHTML !== html) list.innerHTML = html;
+        }
+        for (const reply of summary.messageReplies || []) {
+          rows.set(reply.id, { ...reply, sessionId: summary.session.id, event: summary.events[reply.event_id] });
+        }
+      }
+    }
+    if (S.user?.id === worker.id) G.replies = [...rows.values()].sort(replyOrder).map((reply) =>
+      G.reads.has(reply.id) && !reply.read_at ? { ...reply, read_at: reply.replied_at } : reply);
+  }
+
+  async function openThread(sessionId, messageId, returnPage) {
+    const workerId = S.user?.id;
+    const fromPage = S.page;
+    const [summary, results] = await Promise.all([
+      api("/api/play/sessions/" + encodeURIComponent(sessionId)),
+      api("/api/ut/results/" + encodeURIComponent(sessionId)),
+    ]);
+    if (S.user?.id !== workerId || S.page !== fromPage) return;
+    const item = summary.messageReplies?.find((reply) => String(reply.id) === messageId);
+    if (summary.session.groupDeleted || !item) throw Error("이 조율 메시지를 열 수 없어요.");
+    const shown = { sessionId, name: "thread", clientId: item.client_id, eventId: item.event_id || "", returnPage };
+    G.summary[sessionId] = summary;
+    G.seen = results;
+    G.screen = shown;
+    S.results = results;
+    S.page = "resultDetail";
+    render();
+    window.scrollTo(0, 0);
+    if (document.hidden || !app.querySelector(".wire-result-subpage")) return;
+    const unread = summary.messageReplies.filter((reply) => reply.reply && !reply.read_at &&
+      reply.client_id === shown.clientId && (reply.event_id || "") === shown.eventId);
+    const receipts = await Promise.allSettled(unread.map(async (reply) => {
+      await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/replies/${encodeURIComponent(reply.id)}/read`, {});
+      if (S.user?.id !== workerId) return;
+      G.reads.add(reply.id);
+      reply.read_at = reply.replied_at;
+    }));
+    if (S.user?.id !== workerId) return;
+    updateWorkerAlerts();
+    if (G.screen === shown && receipts.some(({ status }) => status === "rejected"))
+      alertError(Error("일부 답장을 읽음으로 표시하지 못했어요. 대화를 다시 열어 주세요."));
+  }
+
+  function homeReplyCard() {
+    const replies = unreadReplies();
+    if (!replies.length) return "";
+    const latest = replies[0];
+    const multiple = new Set(replies.map(conversationKey)).size > 1;
+    return `<button class="gw-reply-home-card" data-action="${multiple ? "open-worker-alerts" : "gwp-open-reply"}" data-id="${h(latest.id)}">
+      <span class="gw-reply-icon" aria-hidden="true">✉</span><span><strong>조율하기에 새 답장이 도착했어요!</strong>
+      <small>${multiple ? `읽지 않은 답장 ${replies.length}개` : `${h(latest.alias)}님이 메시지를 보냈어요.`}</small></span><span aria-hidden="true">›</span></button>`;
+  }
+
+  function replyNotifications() {
+    return G.replies.filter((item) => item.reply).map((item) => ({
+      time: item.replied_at,
+      html: `<button class="gw-worker-alert-row${item.read_at || G.reads.has(item.id) ? "" : " is-unread"}" data-action="gwp-open-reply" data-id="${h(item.id)}">
+        <span class="gw-reply-icon" aria-hidden="true">✉</span><span><strong>${h(item.alias)}님의 조율하기 답장</strong><small>${h(replyLabels[item.reply])}</small></span>
+        <time datetime="${h(item.replied_at)}">${h(notificationTime(item.replied_at))}</time></button>`,
+    }));
+  }
+
+  function threadList(s) {
+    const conversations = new Map();
+    const rows = (s.messageReplies || []).map((item) => ({ ...item, sessionId: s.session.id })).sort(replyOrder);
+    for (const item of rows) {
+      const key = conversationKey(item);
+      if (!conversations.has(key)) conversations.set(key, { item, unread: 0 });
+      if (item.reply && !item.read_at && !G.reads.has(item.id)) conversations.get(key).unread++;
+    }
+    return `<div class="gw-worker-alert-list">${[...conversations.values()].map(({ item, unread }) => {
+      const event = s.events[item.event_id];
+      return `<button class="gw-worker-alert-row${unread ? " is-unread" : ""}" data-action="gwp-open-thread" data-id="${h(item.id)}">
+        ${event?.image ? `<img src="${h(event.image)}" alt="">` : '<span class="gw-reply-icon" aria-hidden="true">✉</span>'}
+        <span><strong>${h(item.alias)}</strong><small>${h(event?.title || "전시를 지정하지 않은 대화")}</small><small>${h(replyLabels[item.reply] || item.message)}</small></span>
+        <span><time>${h(notificationTime(item.replied_at || item.created_at))}</time>${unread ? `<span class="gw-unread-count" aria-label="읽지 않은 답장 ${unread}개">${unread}</span>` : ""}</span></button>`;
+    }).join("") || '<p class="sub">아직 주고받은 메시지가 없어요.</p>'}</div>`;
+  }
+
 
   const timeText = (iso) =>
     iso
@@ -125,19 +235,20 @@ const GWPlay = (() => {
     const { name } = G.screen;
     const button = (target, label) => `<button class="btn outline" data-action="gwp-screen" data-id="${target}">${label}</button>`;
     let content;
+    if (name === "threads") return `<section class="wire-visit-flow"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="coordinate" aria-label="뒤로">‹</button><strong>조율하기</strong></div><div id="gw-coordinate-threads">${threadList(s)}</div></section>`;
     if (name === "person" || name === "thread") {
       const person = s.participants.find((entry) => entry.clientId === G.screen.clientId);
       if (!person) return "";
       const current = s.rounds.at(-1);
-      const threads = (s.messageReplies || []).filter((item) => item.client_id === person.clientId);
-      const replies = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
+      const threads = (s.messageReplies || []).filter((item) => item.client_id === person.clientId && (item.event_id || "") === G.screen.eventId);
       const clock = (value) => value ? new Date(value).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
       const thread = threads.slice().reverse().map((item) => {
         const event = s.events[item.event_id];
         return `<li class="gwp-message-thread"><div class="wire-chat-row is-sent"><small>${h(clock(item.created_at))}</small><div class="gwp-message-bubble is-sent">${event ? `<button class="wire-chat-event" data-action="result-event-detail" data-id="${h(item.event_id)}">${event.image ? `<img src="${h(event.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span><strong>${h(titleOf(s,item.event_id))}</strong><small>전시 자세히 보기</small></span></button>` : ""}<p>${h(item.message)}</p></div></div>
-          ${item.reply ? `<div class="wire-chat-row"><div class="gwp-message-bubble"><p><span class="wire-vote-symbol ${item.reply === "think" ? "unsure" : h(item.reply)}" aria-hidden="true">${STICKER[item.reply === "think" ? "unsure" : item.reply] || ""}</span> ${h(replies[item.reply])}</p></div><small>${h(clock(item.replied_at))}</small></div>` : '<p class="sub">답장을 기다리고 있어요.</p>'}</li>`;
+          ${item.reply ? `<div class="wire-chat-row"><div class="gwp-message-bubble"><p><span class="wire-vote-symbol ${item.reply === "think" ? "unsure" : h(item.reply)}" aria-hidden="true">${STICKER[item.reply === "think" ? "unsure" : item.reply] || ""}</span> ${h(replyLabels[item.reply])}</p></div><small>${h(clock(item.replied_at))}</small></div>` : '<p class="sub">답장을 기다리고 있어요.</p>'}</li>`;
       }).join("");
-      return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="${name === "thread" ? "coordinate" : ""}" aria-label="뒤로">‹</button><strong>${name === "person" ? "참여자별 응답" : h(person.alias)}</strong><button class="back wire-result-close" data-action="gwp-screen" data-id="" aria-label="닫기">×</button></div>
+      const exit = name === "thread" ? "gwp-thread-exit" : "gwp-screen";
+      return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="${exit}" data-id="" aria-label="뒤로">‹</button><strong>${name === "person" ? "참여자별 응답" : h(person.alias)}</strong><button class="back wire-result-close" data-action="${exit}" data-id="${name === "thread" ? "close" : ""}" aria-label="닫기">×</button></div>
         ${name === "person" ? `<div class="wire-visit-choice wire-person-identity"><span class="wire-result-avatar" aria-hidden="true"></span><strong>${h(person.alias)}</strong></div><h3>선택한 전시</h3>${person.current ? answerChips(s,current.eventIds,person.current.answers) : `<p class="sub">${COPY.notYet}</p>`}<button class="btn wire-add wire-flow-bottom" data-action="gwp-coordinate-person" data-id="${h(person.clientId)}">조율하기</button>` : `<ul class="gwp-replies">${thread || "<li>메시지가 없어요.</li>"}</ul><button class="btn wire-primary wire-flow-bottom" data-action="gwp-screen" data-id="${s.decision?.decision === "visit" ? "prep" : "visit-select"}">${s.decision?.decision === "visit" ? "방문 준비하기" : "방문 결정하기"}</button>`}</section>`;
     }
     if (name === "visit-select" || name === "visit-ready") {
@@ -149,23 +260,13 @@ const GWPlay = (() => {
         <label class="field">방문 시간 (선택)<input type="time" name="time"></label>
       </fieldset><button class="btn wire-primary">${COPY.saveDecision}</button></form></section>`;
     }
-    if (name === "message-ready") return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="coordinate" aria-label="뒤로">‹</button><strong>조율하기</strong><button class="back wire-result-close" data-action="gwp-screen" data-id="" aria-label="닫기">×</button></div><div class="wire-vote-success">${workerVoteCharacter(true)}<h3>메시지를 보냈어요!</h3><p class="sub">참여자의 응답을 기다려보세요.</p></div><button class="btn wire-add" data-action="gwp-thread" data-id="${h(G.screen.clientId)}">메시지 확인하기</button><button class="btn wire-primary" data-action="page" data-value="home">홈으로 돌아가기</button></section>`;
+    if (name === "message-ready") return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="coordinate" aria-label="뒤로">‹</button><strong>조율하기</strong><button class="back wire-result-close" data-action="gwp-screen" data-id="" aria-label="닫기">×</button></div><div class="wire-vote-success">${workerVoteCharacter(true)}<h3>메시지를 보냈어요!</h3><p class="sub">참여자의 응답을 기다려보세요.</p></div><button class="btn wire-add" data-action="gwp-screen" data-id="threads">메시지 확인하기</button><button class="btn wire-primary" data-action="page" data-value="home">홈으로 돌아가기</button></section>`;
     if (name === "round-ready") {
       return `<section class="panel gwp gwp-flow"><h2 role="status">새로 고르기가 시작됐어요</h2>
         <p>${G.screen.roundNo}번째 고르기 · 전시 ${G.screen.count}개${G.screen.people ? ` · 받는 사람 ${G.screen.people}명` : ""}</p>
         <p>고른 참여자 화면에만 새 후보가 표시돼요.</p>${button("", "새 투표 결과 보기")}</section>`;
     } else if (name === "coordinate") {
       const lines = guideLines(s);
-      const replyLabels = { like: "좋아요", dislike: "싫어요", think: "생각해 볼게요" };
-      const replies = s.messageReplies || [];
-      const unread = replies.filter((reply) => reply.reply && !reply.read_at);
-      const read = replies.filter((reply) => reply.reply && reply.read_at);
-      const waiting = replies.filter((reply) => !reply.reply);
-      const replyRow = (reply) => `<li class="gwp-message-thread"><strong>${h(reply.alias)}</strong>
-        <div class="gwp-message-bubble is-sent"><small>보낸 메시지</small>
-        ${reply.event_id ? `<strong>${h(titleOf(s, reply.event_id))}</strong>` : ""}<p>${h(reply.message)}</p></div>
-        ${reply.reply ? `<div class="gwp-message-bubble"><small>받은 답장</small><p>${h(replyLabels[reply.reply])}</p></div>` : '<p class="sub">답장을 기다리고 있어요.</p>'}
-        ${reply.reply && !reply.read_at ? `<button class="btn outline" data-action="gwp-reply-read" data-id="${h(reply.id)}">읽음으로 표시</button>` : ""}</li>`;
       content = `<h3>확인이 필요한 사항</h3>
         ${lines.length ? `<ul class="gwp-guide">${lines.map((line) => `<li>${h(line)}</li>`).join("")}</ul>` : '<p>투표에서 확인된 조율 사항이 없어요.</p>'}
         <ul id="gwp-coordinate-access" class="gwp-guide" ${G.accessNotes?.length ? "" : "hidden"}>${(G.accessNotes || []).map((line) => `<li>${h(line)}</li>`).join("")}</ul>
@@ -178,12 +279,7 @@ const GWPlay = (() => {
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="제안할 전시와 이유를 적어 주세요."></textarea></label>
           <button class="btn wire-primary">보내기</button>
         </form>` : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
-        <details class="wire-coordinate-history"><summary>주고받은 메시지</summary>
-        ${unread.length ? `<p class="sub">안 읽은 답장 ${unread.length}건</p><ul class="gwp-guide gwp-replies">${unread.map(replyRow).join("")}</ul>`
-          : `<p class="sub">${read.length ? "안 읽은 답장이 없어요." : "아직 받은 답장이 없어요."}</p>`}
-        ${read.length ? `<details class="gwp-read-replies"><summary>읽은 답장 ${read.length}건</summary><ul class="gwp-guide gwp-replies">${read.map(replyRow).join("")}</ul></details>` : ""}
-        ${waiting.length ? `<details open><summary>답장 대기 ${waiting.length}건</summary><ul class="gwp-replies">${waiting.map(replyRow).join("")}</ul></details>` : ""}
-        <button class="btn outline" data-action="gwp-reload" data-id="${h(s.session.id)}">답장 새로고침</button></details>`;
+        <button class="btn outline" data-action="gwp-screen" data-id="threads">메시지 확인하기${(s.messageReplies || []).some((item) => item.reply && !item.read_at && !G.reads.has(item.id)) ? " · 새 답장" : ""}</button>`;
     } else if (name === "prep") {
       content = integratedPrep(s);
     } else if (name === "contact") {
@@ -397,6 +493,23 @@ const GWPlay = (() => {
   async function run(action, el) {
     const sessionId = S.results?.id;
     switch (action) {
+      case "gwp-open-reply": {
+        const row = G.replies.find((reply) => String(reply.id) === el.dataset.id);
+        if (!row) throw Error("이 알림을 다시 확인해 주세요.");
+        await openThread(row.sessionId, el.dataset.id, S.page);
+        return true;
+      }
+      case "gwp-open-thread":
+        await openThread(sessionId, el.dataset.id, "threads");
+        return true;
+      case "gwp-thread-exit": {
+        const { returnPage } = G.screen;
+        G.screen = returnPage === "threads" && el.dataset.id !== "close" ? { sessionId, name: "threads" } : null;
+        if (returnPage !== "threads") S.page = returnPage;
+        render();
+        window.scrollTo(0, 0);
+        return true;
+      }
       case "gwp-round-browse": {
         rememberRound(el.form, G.summary[sessionId]);
         S.page = "search";
@@ -436,16 +549,17 @@ const GWPlay = (() => {
         return true;
       }
       case "gwp-person":
-      case "gwp-thread":
       case "gwp-coordinate-person":
-        G.screen = { sessionId, name: action === "gwp-person" ? "person" : action === "gwp-thread" ? "thread" : "coordinate", clientId: el.dataset.id };
+        G.screen = { sessionId, name: action === "gwp-person" ? "person" : "coordinate", clientId: el.dataset.id };
         render();
         window.scrollTo(0,0);
         return true;
       case "gwp-screen":
         G.screen = el.dataset.id ? { sessionId, name: el.dataset.id } : null;
         G.accessNotes = null;
-        if (G.screen?.name === "coordinate") {
+        if (G.screen?.name === "threads") {
+          await reload(sessionId);
+        } else if (G.screen?.name === "coordinate") {
           const shown = G.screen;
           await reload(sessionId);
           if (G.screen !== shown || S.results?.id !== sessionId) return true;
@@ -474,15 +588,6 @@ const GWPlay = (() => {
         return true;
       case "gwp-reload":
         await reload(el.dataset.id);
-        return true;
-      case "gwp-reply-read":
-        el.disabled = true;
-        try {
-          await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/replies/${encodeURIComponent(el.dataset.id)}/read`, {});
-          await reload(sessionId);
-        } finally {
-          el.disabled = false;
-        }
         return true;
     }
     return false;
@@ -534,7 +639,7 @@ const GWPlay = (() => {
         await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/message`, {
           clientId: fd.get("clientId"), message: fd.get("message"), eventId: fd.get("eventId") || undefined,
         });
-        G.screen = { name: "message-ready", sessionId, clientId: fd.get("clientId") };
+        G.screen = { name: "message-ready", sessionId };
         await reload(sessionId);
       } finally {
         button.disabled = false;
@@ -626,5 +731,5 @@ const GWPlay = (() => {
     }
   });
 
-  return { panel, peopleView, screen, run, submit, browsingRound, returnToRound };
+  return { panel, peopleView, screen, run, submit, browsingRound, returnToRound, refreshReplies, unreadCount, homeReplyCard, replyNotifications };
 })();

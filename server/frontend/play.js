@@ -371,7 +371,7 @@ function navView() {
   const tabs = { home: COPY.tabs.home, records: COPY.tabs.records, settings: "설정" };
   return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(tabs)
     .map(([k, t]) => {
-      const on = P.tab === k || (k === "settings" && P.tab === "visits");
+      const on = P.tab === k || (k === "settings" && ["visits", "help"].includes(P.tab));
       const [files, w, ht] = icons[k];
       return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="pl-nav-icon" aria-hidden="true"><img src="/icons/${files[on ? 0 : 1]}" alt="" width="${w}" height="${ht}"></span>${h(t)}</button>`;
     })
@@ -464,16 +464,30 @@ function settingsTab() {
     ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud", "읽어 주기", "is-speaker")}${toggle("alerts", "알림 받기", "is-bell")}</div>` : ""}
     <h2>그룹</h2><div class="pl-settings-card pl-settings-group-card"><div class="pl-setting-row"><span class="pl-setting-label"><i class="pl-setting-icon is-person" aria-hidden="true"></i>내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
     ${account ? `<a class="pl-primary pl-wide" href="/main#join">새 그룹 참여하기</a>` : ""}</div>
-    <h2>도움</h2><div class="pl-settings-card"><details><summary class="pl-setting-label"><i class="pl-setting-icon is-help" aria-hidden="true">?</i>사용 방법</summary><p>홈에서 함께 고를 전시를 열어요. 내 기록에서 내가 고른 전시를 다시 볼 수 있어요.</p>
-      <button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${account ? `<a class="pl-setting-row" href="/main#profile">내 정보</a>` : ""}</details></div>
+    <h2>도움</h2><div class="pl-settings-card"><button class="pl-setting-row" data-act="nav" data-id="help"><span class="pl-setting-label"><i class="pl-setting-icon is-help" aria-hidden="true">?</i>사용 방법</span></button></div>
     ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
+const helpSteps = [
+  ["그룹에 참여해요", "지원자가 보낸 참여 코드를 넣어요.", "⌨"],
+  ["함께 고를 전시를 봐요", "지원자가 준비한 전시를 봐요.", "▤"],
+  ["마음에 드는 전시를 골라요", "가고 싶은 전시에 스티커를 붙여요.", ICONS.like],
+  ["갈 곳이 정해져요", "달쏭이가 가는 날을 알려 줘요.", '<img src="/icons/goruda-character.png" alt="">'],
+  ["다녀와서 기록해요", "본 전시를 기록으로 남겨요.", '<img src="/icons/nav-records-on.svg" alt="">'],
+];
+
+function helpTab() {
+  return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기">‹</button><h1>사용 방법</h1></header>
+    ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="pl-setting-icon is-speaker" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
+    <h2>이렇게 하면 돼요</h2><ol>${helpSteps.map(([title, description, visual], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><div class="pl-help-visual" aria-hidden="true">${visual}</div><p>${h(description)}</p></li>`).join("")}</ol>
+    <div class="pl-settings-card"><button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${P.home?.mode === "account" ? '<a class="pl-setting-row" href="/main#profile">내 정보</a>' : ""}</div></section>`;
+}
+
 function tabsView() {
-  const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab }[P.tab]();
+  const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab, help: helpTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  const showHeader = !["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account";
+  const showHeader = P.tab !== "help" && (!["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account");
   const inbox = P.tab === "messages";
   return `<div class="pl-page ${inbox ? "pl-inbox-page" : "with-nav"} ${P.tab === "home" ? "goruda-landscape" : ""}">${showHeader ? headerView() : ""}${flash}${schedule}${body}</div>${inbox ? "" : navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
@@ -911,6 +925,24 @@ async function act(name, el, event) {
       case "nav":
         await openTab(id);
         break;
+      case "listen-help": {
+        const speaking = P.speaking === "help";
+        stopSpeaking();
+        if (!speaking) {
+          const utterance = new SpeechSynthesisUtterance(helpSteps.map(([title, description]) => `${title}. ${description}`).join(" "));
+          utterance.lang = "ko-KR";
+          utterance.rate = 0.9;
+          utterance.onend = utterance.onerror = () => {
+            if (P.speaking !== "help") return;
+            P.speaking = null;
+            render();
+          };
+          P.speaking = "help";
+          speechSynthesis.speak(utterance);
+        }
+        render();
+        break;
+      }
       case "shared-device-return":
         await api("/api/play/logout", { method: "POST" });
         location.replace("/main#groups");
@@ -1174,7 +1206,7 @@ async function route() {
     else {
       await loadHome();
       const tab = location.hash.slice(1);
-      if (["records", "messages", "visits", "settings"].includes(tab)) {
+      if (["records", "messages", "visits", "settings", "help"].includes(tab)) {
         P.tab = tab;
         history.replaceState(history.state, "", location.pathname + location.search);
         if (tab === "visits") markVisitsRead();

@@ -1334,7 +1334,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-settings .pl-account-actions { grid-template-columns:1fr; margin-top:32px; }
 .pl-settings .pl-account-actions button.pl-logout { color:#fff; background:#5d5d5d; border-color:#5d5d5d; }
 .pl-settings .pl-account-actions a.pl-withdraw { width:fit-content; justify-self:center; padding-inline:15px; background:transparent; border-color:transparent; }
-#play:has(.pl-settings) .pl-nav { background:#f5f5f5; border-color:#e3e3e3; }
+#play:has(:is(.pl-settings,.pl-help-guide)) .pl-nav { background:#f5f5f5; border-color:#e3e3e3; }
+#play:has(.pl-help-guide) { background:#f5f5f5; }
+.pl-help-guide .pl-inbox-header { margin-bottom:14px; }
+.pl-help-guide > h2 { margin:8px 0 16px; font-size:1.15rem; }
+.pl-help-listen { display:flex; align-items:center; gap:8px; margin-inline-start:auto; min-height:44px; padding:6px 14px; border:0; border-radius:999px; background:#fff; color:#252525; box-shadow:0 2px 7px #2221; }
+.pl-help-guide ol { display:grid; gap:14px; list-style:none; padding:0; margin:0 0 16px; }
+.pl-help-guide li { padding:14px; border-radius:19px; background:#fff; box-shadow:0 2px 8px #2221; }
+.pl-help-guide h3 { display:flex; align-items:center; gap:10px; margin:0 0 10px; font-size:.98rem; }
+.pl-help-guide h3 span { display:grid; place-items:center; min-width:32px; height:32px; border-radius:50%; background:#657e25; color:#fff; }
+.pl-help-guide li p { margin:12px 0 0; }
+.pl-help-visual { display:grid; place-items:center; aspect-ratio:2; border-radius:10px; background:#e6ebdc; color:#657e25; font-size:2.75rem; }
+.pl-help-visual :is(img,svg) { width:auto; max-width:55%; height:72px; max-height:100%; object-fit:contain; }
 #play:has(.pl-settings) .pl-nav button.is-on span { color:#829f3a; }
 
 .pl-detail :is(h2, .pl-story, .pl-info) { overflow-wrap: anywhere; }

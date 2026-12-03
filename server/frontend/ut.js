@@ -157,7 +157,7 @@ async function api(path, opts = {}) {
     }
     if (r.status === 502)
       throw Error((d.error || "외부 서비스 연결에 실패했습니다.") + " (502: 서버 로그에서 원인을 확인해 주세요.)");
-    throw Error(d.error || `요청 실패 (${r.status})`);
+    throw Object.assign(Error(d.error || `요청 실패 (${r.status})`), { status: r.status });
   }
   return d;
 }
@@ -205,23 +205,66 @@ function header() {
   return `<header class="header"><strong>🌼 고루다</strong><span class="gw-header-user"><span class="pill">${h(S.user.nickname)} · ${S.user.role === "worker" ? "지원자" : "참여자"}</span>${proposals}</span></header>${groupLine}`;
 }
 function proposalAlert() {
-  return `<button class="gw-alert-button" data-action="open-proposals" aria-label="전시 제안 알림">
-    <span aria-hidden="true">🔔</span><span id="gw-proposal-count" ${S.proposalUnread ? "" : "hidden"}>${S.proposalUnread}</span></button>`;
+  const count = S.proposalUnread + (typeof GWPlay !== "undefined" ? GWPlay.unreadCount() : 0);
+  return `<button class="gw-alert-button" data-action="open-worker-alerts" aria-label="${count ? `알림 ${count}개` : "알림"}">
+    <span aria-hidden="true">🔔</span><span id="gw-proposal-count" ${count ? "" : "hidden"}>${count}</span></button>`;
 }
+let refreshingAlerts = false;
 async function refreshProposalBadge() {
-  if (S.user?.role !== "worker" || document.hidden) return;
+  if (S.user?.role !== "worker" || document.hidden || refreshingAlerts || typeof GWPlay === "undefined") return;
   const worker = S.user;
+  refreshingAlerts = true;
   try {
-    const { unread } = await api("/api/ut/proposals/unread");
+    const [proposals] = await Promise.allSettled([
+      api(S.page === "workerAlerts" ? "/api/ut/proposals" : "/api/ut/proposals/unread"),
+      GWPlay.refreshReplies(worker),
+    ]);
     if (S.user !== worker) return;
-    S.proposalUnread = unread;
-    const badge = document.getElementById("gw-proposal-count");
-    if (badge) {
-      badge.textContent = unread;
-      badge.hidden = !unread;
-      badge.parentElement.setAttribute("aria-label", unread ? `전시 제안 알림 ${unread}개` : "전시 제안 알림");
+    if (proposals.status === "fulfilled") {
+      S.proposalUnread = proposals.value.unread;
+      if (proposals.value.items) S.proposals = proposals.value.items;
     }
-  } catch {}
+    updateWorkerAlerts();
+  } finally { refreshingAlerts = false; }
+}
+function notificationTime(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("ko-KR", { timeZone:"Asia/Seoul", month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit", hour12:false });
+}
+function workerAlertList() {
+  const replies = typeof GWPlay !== "undefined" ? GWPlay.replyNotifications() : [];
+  const proposals = S.proposals.flatMap(({ event, proposals }) => proposals.map((proposal) => ({
+    time: proposal.createdAt,
+    html: `<button class="gw-worker-alert-row${proposal.readAt ? "" : " is-unread"}" data-action="open-proposals">
+      <span class="gw-reply-icon" aria-hidden="true">♥</span><span><strong>전시 제안이 도착했어요</strong><small>${h(proposal.nickname)}님 · ${h(val(event, "title"))}</small></span>
+      <time datetime="${h(proposal.createdAt)}">${h(notificationTime(proposal.createdAt))}</time></button>`,
+  })));
+  return [...replies, ...proposals].sort((a,b) => Date.parse(b.time) - Date.parse(a.time)).map(({ html }) => html).join("") ||
+    '<p class="sub">아직 받은 알림이 없어요.</p>';
+}
+function workerAlertsView() {
+  return `<section class="wire-visit-flow"><div class="wire-title"><button class="back" data-action="worker-alert-back" aria-label="뒤로">‹</button><strong>알림</strong></div><div id="gw-worker-alert-list" class="gw-worker-alert-list">${workerAlertList()}</div></section>`;
+}
+function updateWorkerAlerts() {
+  if (S.user?.role !== "worker" || typeof GWPlay === "undefined") return;
+  const count = S.proposalUnread + GWPlay.unreadCount();
+  const badge = $("#gw-proposal-count");
+  if (badge) {
+    badge.textContent = count;
+    badge.hidden = !count;
+    badge.parentElement.setAttribute("aria-label", count ? `알림 ${count}개` : "알림");
+  }
+  const homeCard = $("#gw-home-reply");
+  if (homeCard) {
+    const content = GWPlay.homeReplyCard();
+    if (homeCard.innerHTML !== content) homeCard.innerHTML = content;
+  }
+  const list = $("#gw-worker-alert-list");
+  if (list) {
+    const content = workerAlertList();
+    if (list.innerHTML !== content) list.innerHTML = content;
+  }
 }
 function proposalButton(event) {
   return `<button type="button" class="btn ${event.proposed ? "outline" : ""}" data-action="propose"
@@ -349,7 +392,8 @@ function home() {
   const visitMessage = vote?.days > 0 ? `${vote.days}일 후 방문 예정이에요.` : vote?.days === 0 ? "오늘 방문 예정이에요." : vote?.date ? `${vote.date} 방문 예정이에요.` : "방문할 곳이 정해졌어요.";
   const art = '<picture><source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-character.png"><source type="image/webp" srcset="/icons/goruda-wave.webp"><img src="/icons/goruda-character.png" alt=""></picture>';
   const browse = `<button class="goruda-row goruda-home-browse" data-action="page" data-value="search">${group ? "전시 구경하기" : "전시 먼저 구경하기"} <span aria-hidden="true">›</span></button>`;
-  if (!group) return `<section class="goruda-home goruda-home-empty"><header class="goruda-home-heading"><h1>고루다</h1>${proposalAlert()}</header>${art}<div class="panel"><h2>그룹을 만들어 주세요!</h2><p>그룹을 만들고 방문할 곳을 함께 골라봐요.</p>${btn("그룹 만들기 ›","group-create")}</div>${browse}</section>`;
+  const replyCard = `<div id="gw-home-reply">${typeof GWPlay !== "undefined" ? GWPlay.homeReplyCard() : ""}</div>`;
+  if (!group) return `<section class="goruda-home goruda-home-empty"><header class="goruda-home-heading"><h1>고루다</h1>${proposalAlert()}</header>${art}<div class="panel"><h2>그룹을 만들어 주세요!</h2><p>그룹을 만들고 방문할 곳을 함께 골라봐요.</p>${btn("그룹 만들기 ›","group-create")}</div>${replyCard}${browse}</section>`;
   const qr = S.groupQr?.id === group.id ? S.groupQr : null;
   const hasMembers = group.memberCount > 0;
   return `<section class="goruda-home">${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}<div class="goruda-hero${cover ? " goruda-hero-exhibition" : ""}"><div class="goruda-hero-alert">${proposalAlert()}</div>${cover ? `<img class="goruda-cover" src="${h(cover)}" alt="">` : art}
@@ -357,6 +401,7 @@ function home() {
     ${vote ? `<h3>투표 안내</h3><div class="panel goruda-status"><h4>${vote.visit ? "방문할 곳이 정해졌어요" : "투표를 받고 있어요!"}</h4>${vote.visit ? "" : `<p>${vote.invited}명 중 ${vote.responded}명 참여</p><progress max="${Math.max(1,vote.invited)}" value="${vote.responded}"></progress>`}
     ${vote.visit ? "" : `<button type="button" class="btn outline goruda-reminder" disabled>참여 독려하기 ↗</button>`}<button class="btn" data-action="result" data-id="${h(vote.id)}">결과 보기 ›</button></div>` : ""}
     ${!hasMembers ? `<h3>그룹 초대</h3><div class="panel goruda-status goruda-home-invite"><h4>참여자를 초대해 주세요!</h4><div class="goruda-home-qr">${qr?.image && !qr.error ? `<img class="gw-qr-image" src="${h(qr.image)}" alt="${h(group.name)} 참여 QR코드">` : `<p class="sub" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button class="back" data-action="group-qr" data-id="${h(group.id)}">QR코드 다시 불러오기</button>`}<strong>${h(group.code)}</strong><span class="goruda-home-invite-url" title="${h(qr?.url || inviteUrl(group.code))}">${h(qr?.url || inviteUrl(group.code))}</span></div>${qr?.image && !qr.error ? `<button class="back goruda-qr-link" data-action="zoom-qr">QR코드 확대하기</button>` : ""}<button class="btn" data-action="share-invite" data-code="${h(group.code)}">링크 공유하기 ↗</button></div>` : ""}
+    ${replyCard}
     <h3>그룹 관리</h3><div class="panel goruda-menu"><button class="goruda-row" data-action="page" data-value="groupMembers"><span><i aria-hidden="true">●</i> 멤버</span><span class="goruda-member-count">${group.memberCount}명 <b aria-hidden="true">›</b></span></button>
     <button class="goruda-row" data-action="page" data-value="groupSettings"><span><i aria-hidden="true">☷</i> 그룹 설정</span><span aria-hidden="true">›</span></button></div>${hasMembers && !vote ? browse : ""}</section>`;
 }
@@ -863,12 +908,12 @@ function detailView() {
 function explanationState(id) {
   return S.explanationStatus[id] || { loaded: false, text: "" };
 }
-function explanationBadge(id) {
+function explanationBadge(id, compact = false) {
   const st = explanationState(id);
   return st.loaded
     ? st.text
-      ? '<span class="gw-explain-ok">✓ 쉬운 설명 작성 완료</span>'
-      : '<span class="gw-explain-missing">⚠ 쉬운 설명 필요</span>'
+      ? `<span class="gw-explain-ok">${compact ? "소개 작성 완료" : "✓ 쉬운 설명 작성 완료"}</span>`
+      : `<span class="gw-explain-missing">${compact ? "소개 작성 필요" : "⚠ 쉬운 설명 필요"}</span>`
     : '<span class="gw-explain-pending">설명 확인 중…</span>';
 }
 async function refreshExplanationStatus() {
@@ -923,10 +968,10 @@ function chooseView() {
     .map((id) => {
       const e = S.details[id] || S.events.find((x) => x.id === id);
       const suggested = proposalCount(id);
-      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><button class="goruda-event-title wire-card-edit" data-action="edit-candidate" data-id="${h(id)}">${h(val(e, "title") || id)}</button></div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id)}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
+      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><button class="goruda-event-title wire-card-edit" data-action="edit-candidate" data-id="${h(id)}">${h(val(e, "title") || id)}</button></div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id, true)}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
     })
     .join("");
-  return `<div class="wire-title wire-candidate-title"><button class="back wire-list-return" data-action="sessions" aria-label="뒤로">‹</button><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><button class="btn outline" data-action="open-proposals">참여자가 제안한 전시</button><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div>${
+  return `<section class="wire-candidate-page"><div class="wire-title wire-candidate-title"><button class="back wire-list-return" data-action="sessions" aria-label="뒤로">‹</button><strong>콘텐츠 후보</strong><button class="back" data-action="page" data-value="search" aria-label="닫기">×</button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><button class="back wire-candidate-proposals" data-action="open-proposals">참여자가 제안한 전시</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div></section>${
     S.inviteOpen
       ? `<div class="sheet-backdrop"><section class="wire-sheet wire-recipient-sheet" role="dialog" aria-modal="true" aria-labelledby="wire-sheet-title"><div class="sheet-handle"></div><button class="back wire-sheet-close" data-action="close-invite" aria-label="닫기">×</button><h3 id="wire-sheet-title">보내는 콘텐츠 후보</h3><p class="sub">투표가 시작되면 후보의 쉬운 설명을 수정할 수 없어요.</p><div class="sheet-grid">${S.selected
           .map((id) => {
@@ -1064,15 +1109,16 @@ function render() {
           groupSettings: () => groupManageView(false),
           groupMembers: () => groupManageView(true),
           proposals: proposalView,
+          workerAlerts: workerAlertsView,
         }[S.page] || home
       )()
     : authView();
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
   const groupScreen = worker && ["groupCreate", "groupCode", "groupSettings", "groupMembers"].includes(S.page);
-  const showNav = S.user && !S.user.needsNickname && !groupScreen && !["join","searchEntry","withdraw"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
+  const showNav = S.user && !S.user.needsNickname && !groupScreen && !["join","searchEntry","withdraw","workerAlerts"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
-    typeof GWPlay !== "undefined" && GWPlay.browsingRound() ? "＋ 다시 고르기 후보에 추가" : S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
+    S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
   )}</div>` : "";
   app.dataset.gorudaPage = S.page;
@@ -1082,7 +1128,7 @@ function render() {
   app.classList.toggle("gw-worker-detail", worker && S.page === "detail");
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   app.innerHTML =
-    (S.user && !groupScreen && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
+    (S.user && !groupScreen && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw","workerAlerts"].includes(S.page) && !(worker && S.page === "detail") && !(worker && ["home", "search"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
@@ -1443,6 +1489,18 @@ async function run(action, el) {
         if (el.isConnected) el.focus();
         break;
       }
+      case "open-worker-alerts":
+        if (S.user?.role !== "worker") break;
+        S.workerAlertReturn = S.page;
+        S.page = "workerAlerts";
+        render();
+        window.scrollTo(0, 0);
+        void refreshProposalBadge();
+        break;
+      case "worker-alert-back":
+        S.page = S.workerAlertReturn || "home";
+        render();
+        break;
       case "open-proposals": {
         await loadProposals();
         const throughId = S.proposals.reduce((latest, { proposals }) =>
