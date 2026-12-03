@@ -1254,6 +1254,69 @@ body:has(.pl-sheet-backdrop.is-center) {
 .pl-top.pl-top-home { background: transparent; border: 0; padding: 0; }
 .pl-top-home .pl-avatar, .pl-top-home .pl-top-text strong, .pl-top-home .pl-nick { display: none; }
 .pl-top-home .pl-top-text small { display: inline-block; padding: 8px 12px; border-radius: 999px; background: #f1f6e7; color: #526b1e; font-weight: 700; }
+.pl-top-home .pl-top-user { margin-inline-start: auto; }
+.pl-top-home .pl-home-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #fff;
+  color: #292c26;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 2px 8px #38506a19;
+}
+.pl-home-catalog span {
+  position: relative;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  border: 2px solid #657e25;
+  border-radius: 50%;
+  background: #e1edc7;
+}
+.pl-home-catalog span::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 2px;
+  inset: auto -5px -2px auto;
+  background: #657e25;
+  transform: rotate(45deg);
+}
+.pl-message-hero {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(100%, 320px);
+  margin: clamp(18px, 8svh, 88px) auto 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #292c26;
+  font: inherit;
+  font-weight: 700;
+}
+.pl-message-hero span::after {
+  content: "";
+  display: block;
+  width: 0;
+  margin: 10px auto 0;
+  border: 6px solid transparent;
+  border-top: 9px solid currentColor;
+  border-bottom: 0;
+}
+.pl-message-hero :is(img, video) {
+  display: block;
+  width: min(100%, 280px);
+  aspect-ratio: 1;
+  object-fit: contain;
+}
 
 /* Reflow the participant view without changing browser zoom or the selected text size. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }

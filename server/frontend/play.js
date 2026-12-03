@@ -194,6 +194,8 @@ function headerView() {
   const alias = P.home?.alias || "";
   const groups = P.home?.groups || [];
   const shared = sharedDevice;
+  const onHome = P.tab === "home";
+  const showCatalog = onHome && P.home?.canBrowseExhibitions;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
     P.tab !== "settings"
@@ -203,8 +205,9 @@ function headerView() {
       : `<button class="pl-logout" data-act="leave">${h(COPY.leaveShort)}</button>`;
   return `<header class="pl-top${P.tab === "home" ? " pl-top-home" : ""}">
     <span class="pl-avatar" aria-hidden="true">${h(alias.slice(0, 1))}</span>
-    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}<div class="pl-top-text"><small>${h(groups.length ? groups.join(" · ") : "고루다")}</small><strong>${h(COPY.space)}</strong></div>
-    <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span><button type="button" class="pl-home-bell" data-act="nav" data-id="messages" aria-label="받은 알림"><span aria-hidden="true">🔔</span>${unreadMessages().length || newRounds().length || unreadVisits().length ? `<i aria-hidden="true"></i>` : ""}</button>${out}</div>
+    ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}
+    ${showCatalog ? `<a class="pl-home-pill pl-home-catalog" href="/main#exhibitions"><span aria-hidden="true"></span>전시 찾기</a>` : `<div class="pl-top-text"><small>${h(groups.length ? groups.join(" · ") : "고루다")}</small><strong>${h(COPY.space)}</strong></div>`}
+    <div class="pl-top-user"><span class="pl-nick">${h(alias)}님</span><button type="button" class="pl-home-bell${onHome ? " pl-home-pill" : ""}" data-act="nav" data-id="messages" aria-label="받은 알림"><span aria-hidden="true">🔔</span>${onHome ? "알림" : ""}${unreadMessages().length || newRounds().length || unreadVisits().length ? `<i aria-hidden="true"></i>` : ""}</button>${out}</div>
   </header>`;
 }
 
@@ -220,14 +223,21 @@ function homeTab() {
     d.mode === "account" ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(d.groups?.length ? COPY.addGroup : COPY.joinGroup)}</a>` : "";
   const groupId = new URLSearchParams(location.search).get("group");
   const activities = groupId ? d.todo.filter((item) => item.groupId === groupId) : d.todo;
+  const messageHero = unreadMessages().length ? `<button type="button" class="pl-message-hero" data-act="nav" data-id="messages">
+    <span>메시지가 도착했어요!</span>
+    ${window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? '<img src="/icons/goruda-character.png" alt="">'
+      : '<video src="/icons/goruda-notification.webm" poster="/icons/goruda-character.png" autoplay muted playsinline aria-hidden="true"></video>'}
+  </button>` : "";
+  if (!activities.length && messageHero) return `<section class="pl-character-home pl-empty-state">${messageHero}${joinPrompt}</section>`;
   if (!activities.length && upcomingHomeVisit()) return `<section class="pl-visit-character"><p class="goruda-bubble">함께 갈 전시가 정해졌어요!</p>${waveCharacter("고루다 캐릭터")}</section>`;
   if (!activities.length)
     return `<section class="pl-empty-state pl-character-home"><div class="goruda-bubble"><h1>${h(d.groups?.length ? COPY.emptyTitle : "그룹에 참여해 주세요.")}</h1>${d.groups?.length ? `<p>${lines(COPY.emptyBody)}</p>` : ""}</div>${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
-  return `<section class="pl-section goruda-ready"><h1 class="goruda-bubble" aria-live="polite">${h(COPY.todoTitle)}</h1><picture class="pl-ready-character">
+  return `<section class="pl-section goruda-ready">${messageHero || `<h1 class="goruda-bubble" aria-live="polite">${h(COPY.todoTitle)}</h1><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
     <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
     <img src="/icons/goruda-lets-go.png" width="320" height="320" alt="가자고 손짓하는 고루다 캐릭터">
-  </picture>${activities
+  </picture>`}${activities
     .map(
       (t) => `<button class="pl-todo" data-act="open-round" data-id="${h(t.roundId)}">
         <span class="pl-todo-thumbs">${t.events
@@ -443,9 +453,8 @@ function settingsTab() {
 function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
-  const catalog = P.tab === "home" && P.home?.canBrowseExhibitions ? `<a class="pl-secondary" href="/main#exhibitions">🔎 전시 찾아보기</a>` : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  return `<div class="pl-page with-nav ${P.tab === "home" ? "goruda-landscape" : ""}">${headerView()}${flash}${schedule}${catalog}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
+  return `<div class="pl-page with-nav ${P.tab === "home" ? "goruda-landscape" : ""}">${headerView()}${flash}${schedule}${body}</div>${navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }
 
 // ── 카드 화면 ───────────────────────────────────────────────────────────────
@@ -682,7 +691,9 @@ async function refreshHomeNotifications() {
     }
     const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule?.updatedAt, visit.schedule?.days]).join("|");
     if (canRefresh() && (home.canBrowseExhibitions !== P.home.canBrowseExhibitions ||
-        home.messages?.[0]?.id !== P.home.messages?.[0]?.id || visitKey(home) !== visitKey(P.home) ||
+        home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
+        home.messages?.some((message, index) => message.readAt !== P.home.messages?.[index]?.readAt) ||
+        home.messages?.length !== P.home.messages?.length || visitKey(home) !== visitKey(P.home) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
       if (P.tab === "messages") await markInboxRead();
