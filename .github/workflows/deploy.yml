@@ -44,10 +44,17 @@ jobs:
           SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
+          [ -n "$EC2_HOST" ] || { echo "::error::Secret EC2_HOST가 비어 있어요(이름 철자·Secrets 탭 확인)"; exit 1; }
+          [ -n "$SSH_KEY" ] || { echo "::error::Secret EC2_SSH_KEY가 비어 있어요"; exit 1; }
+          case "$SSH_KEY" in *"BEGIN "*"PRIVATE KEY"*) ;; *) echo "::error::EC2_SSH_KEY가 개인키 형식이 아니에요(-----BEGIN … PRIVATE KEY----- 줄부터 전부 넣기)"; exit 1 ;; esac
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/ec2
           chmod 600 ~/.ssh/ec2
-          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if ! ssh-keyscan -T 15 -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/tmp/keyscan.err || ! [ -s ~/.ssh/known_hosts ]; then
+            cat /tmp/keyscan.err
+            echo "::error::GitHub에서 EC2 22번 포트에 닿지 못했어요. EC2_HOST(퍼블릭 IP) 값과 AWS 보안 그룹의 SSH(22) 허용 범위를 확인하세요."
+            exit 1
+          fi
       - name: 서버 갱신
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
