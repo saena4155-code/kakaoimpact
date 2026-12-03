@@ -252,17 +252,21 @@ function homeTab() {
 function recordsTab() {
   const done = P.home.done;
   const shared = P.home.sharedRounds || [];
-  return `<section class="pl-section"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? done
-    .map(
-      (r) =>
-        `<div><button class="pl-record" data-act="open-round" data-id="${h(r.roundId)}">${r.events
-          .map(
-            (e) =>
-              `<span class="pl-record-item">${photoOrEmpty(e.image)}${stickerChip(r.answers[e.id], "pl-sticker-xs")}<span>${h(e.title)}<span class="pl-sr">: ${h(stickerOf(r.answers[e.id])?.label || "")}</span></span></span>`,
-          )
-          .join("")}</button></div>`,
-    )
-    .join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}
+  const groups = new Map();
+  for (const round of done) {
+    const key = round.groupId || round.groupName || "";
+    if (!groups.has(key)) groups.set(key, { name: round.groupName || "함께 고르기", rounds: [] });
+    groups.get(key).rounds.push(round);
+  }
+  return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? [...groups.values()]
+    .map(({ name, rounds }) => `<section class="pl-record-group"><h2>${h(name)}</h2>${rounds.map((round) => `
+      <article class="pl-record"><button class="pl-record-more" data-act="open-round" data-id="${h(round.roundId)}" aria-label="${h(name)} 선택 기록 더보기">더보기</button>
+      <ul>${round.events.map((event) => {
+        const sticker = stickerOf(round.answers[event.id]);
+        return `<li class="pl-record-item">${photoOrEmpty(event.image)}
+          <span class="pl-record-sticker" aria-hidden="true">${sticker?.emoji || ""}</span>
+          <strong>${h(event.title)}${sticker ? `<span class="pl-sr">: ${h(sticker.label)}</span>` : ""}</strong></li>`;
+      }).join("")}</ul></article>`).join("")}</section>`).join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}
     ${shared.length ? `<h2>결과 함께 보기</h2>${shared.map((r) => `<details class="pl-shared-results"><summary>${h(r.groupName || "함께 고르기")} · ${r.roundNo}번째 · ${h(r.events.map((event) => event.title).join(" / "))}</summary><button class="pl-secondary" data-act="shared-results" data-id="${h(r.roundId)}">결과 불러오기</button><div aria-live="polite"></div></details>`).join("")}` : ""}</section>`;
 }
 
@@ -457,7 +461,7 @@ function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
   const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
-  const showHeader = P.tab !== "settings" || sharedDevice || P.home?.mode !== "account";
+  const showHeader = !["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account";
   const inbox = P.tab === "messages";
   return `<div class="pl-page ${inbox ? "pl-inbox-page" : "with-nav"} ${P.tab === "home" ? "goruda-landscape" : ""}">${showHeader ? headerView() : ""}${flash}${schedule}${body}</div>${inbox ? "" : navView()}${P.detail && P.detailCard ? detailView() : ""}`;
 }

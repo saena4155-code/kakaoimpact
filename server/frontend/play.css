@@ -253,30 +253,59 @@ button:disabled {
   font-size: 2rem;
   color: var(--pl-green);
 }
+.pl-records > .pl-h1 { margin: 0 0 clamp(40px, 7svh, 64px); padding-top: 16px; }
+.pl-record-group { margin-bottom: 24px; }
+.pl-record-group h2 { margin: 0 0 12px; color: #35491b; font-size: 1.05rem; }
 .pl-record {
+  box-sizing: border-box;
   width: 100%;
   text-align: left;
-  background: var(--pl-card);
-  border: 1px solid var(--pl-line);
+  background: #fff;
+  border: 1px solid #d2e4ad;
   border-radius: 18px;
-  padding: 12px 14px;
+  padding: 6px 16px 16px;
   margin-bottom: 10px;
 }
+.pl-record-more {
+  display: block;
+  min-height: 44px;
+  margin-inline-start: auto;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: transparent;
+  color: #48631e;
+  font: inherit;
+  font-weight: 700;
+}
+.pl-record ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pl-record-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: clamp(42px, 18vw, 70px) clamp(32px, 11vw, 48px) minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 4px 0;
+  gap: clamp(7px, 2.6vw, 12px);
+  overflow-wrap: anywhere;
 }
 .pl-record-item > img,
 .pl-record-item > .pl-img-empty {
-  width: 42px;
-  height: 42px;
-  flex: none;
-  object-fit: contain;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
   background: var(--pl-soft);
   border-radius: 8px;
 }
+.pl-record-sticker {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #e6e6e6;
+  box-shadow: 0 2px 5px #2222;
+}
+.pl-record-sticker:empty { visibility: hidden; }
+.pl-record-sticker .pl-icon { width: 48%; height: 48%; }
+#play:has(.pl-records) .pl-nav { background: #f7f7f7; border-color: #e3e3e3; }
 .pl-shared-results {
   margin: 8px 0 18px;
 }
@@ -473,12 +502,6 @@ button:disabled {
   height: 44px;
   font-size: 24px;
   pointer-events: none;
-}
-.pl-sticker-xs {
-  width: 34px;
-  height: 34px;
-  font-size: 18px;
-  flex: none;
 }
 
 /* 아래 고정 바: 스티커 트레이 + 선택 완료 */
