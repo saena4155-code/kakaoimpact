@@ -19,6 +19,7 @@ html {
   --gw-heading-tracking: -.01875em;
   font-family: var(--gw-font-sans);
   --gw-gutter: clamp(12px, 5.2vw, 20px);
+  --gw-settings-bg: #f7f7f7;
   --gw-status-dead-zone: max(62px, env(safe-area-inset-top, 0px));
   --gw-content-width: calc(min(100%, var(--gw-design-width)) - 2 * var(--gw-gutter));
 }

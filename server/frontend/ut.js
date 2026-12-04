@@ -511,7 +511,7 @@ function groupCodeView() {
   if (!g) return groupsView();
   const qr = S.groupQr?.id === g.id ? S.groupQr : null;
   const url = qr?.url || inviteUrl(g.code);
-  return `<section class="goruda-flow goruda-code goruda-group-screen"><header><h2>참여 코드</h2><button class="back" data-action="page" data-value="${S.newGroup?.id === g.id ? "home" : "groupMembers"}" aria-label="닫기">×</button></header>
+  return `<section class="goruda-flow goruda-code goruda-group-screen"><header><h2>참여 코드</h2><button class="back" data-action="group-code-back" aria-label="닫기">×</button></header>
     ${S.newGroup?.id === g.id ? "<h3>참여 코드가 생성됐어요!</h3>" : ""}<p>참여 코드 또는 링크를 복사해서 전달해 주세요.</p>
     <div class="panel group-wire-card">${qr?.image ? `<img class="gw-qr-image" src="${h(qr.image)}" alt="그룹 참여 QR코드">` : `<p class="sub" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button class="back" data-action="group-qr" data-id="${h(g.id)}">다시 불러오기</button>`}
     <button class="group-wire-code" data-action="copy-code" data-code="${h(g.code)}" aria-label="참여 코드 ${h(g.code)} 복사">${h(g.code)}</button>
@@ -568,10 +568,10 @@ const catalogSortOptions = [["", "기본순"], ["ending", "마감 빠른순"], [
 
 function catalogSortView() {
   const current = S.searchSort || "";
-  return `<div class="goruda-sort">
-    <button type="button" popovertarget="goruda-sort-options">정렬<span class="goruda-sort-chevron" aria-hidden="true"></span></button>
-    <div id="goruda-sort-options" popover><fieldset aria-label="전시 정렬">${catalogSortOptions.map(([value, label]) => `<label><input type="radio" name="sort" value="${value}" ${value === current ? "checked" : ""}><span>${label}</span></label>`).join("")}</fieldset></div>
-  </div>`;
+  return `<details class="goruda-sort">
+    <summary><span data-sort-label>${catalogSortOptions.find(([value]) => value === current)?.[1] || "기본순"}</span><span class="goruda-sort-chevron" aria-hidden="true"></span></summary>
+    <div id="goruda-sort-options"><fieldset aria-label="전시 정렬">${catalogSortOptions.map(([value, label]) => `<label><input type="radio" name="sort" value="${value}" ${value === current ? "checked" : ""}><span>${label}</span></label>`).join("")}</fieldset></div>
+  </details>`;
 }
 
 function searchView() {
@@ -1296,10 +1296,16 @@ async function run(action, el) {
         }
         break;
       }
+      case "group-code-back":
+        S.page = S.groupCodeOrigin || "home";
+        S.newGroup = null;
+        render();
+        break;
       case "open-group-code":
       case "group-qr":
       case "rotate-qr": {
         if (action === "open-group-code") {
+          S.groupCodeOrigin = S.page;
           S.newGroup = null;
           S.page = "groupCode";
           render();
@@ -1463,6 +1469,7 @@ async function run(action, el) {
         try { await joinWithCode(S.joinPreview.code); } finally { el.disabled = false; }
         break;
       case "group-create":
+        S.groupCreateOrigin = S.page;
         S.page = "groupCreate";
         render();
         break;
@@ -1869,15 +1876,17 @@ function applySearchFilters(form) {
   Object.assign(S, { q, region, exhibitionStatus: status, visitStart, visitEnd, searchSort: sort, facilities: fields.getAll("facility"), pageNum: 1 });
   return search();
 }
-async function search() {
+async function search({ keepResults = false } = {}) {
   const request = ++searchRequest;
   S.page = "search";
   S.searchLoading = true;
-  S.events = [];
-  S.total = 0;
-  const target = document.getElementById("gw-search-results");
-  if (target && S.user?.role !== "worker") target.innerHTML = searchResults();
-  else render();
+  if (!keepResults) {
+    S.events = [];
+    S.total = 0;
+    const target = document.getElementById("gw-search-results");
+    if (target && S.user?.role !== "worker") target.innerHTML = searchResults();
+    else render();
+  }
   try {
     const query = new URLSearchParams({ q: S.q, region: S.region, status: searchStatus(), page: String(S.pageNum), includeAccessibility: "0" });
     if (S.user?.role === "participant") query.set("groupId", S.catalogGroupId);
@@ -2173,6 +2182,7 @@ app.addEventListener("submit", async (e) => {
         S.newGroup = await post("/api/ut/groups", { name: d.name });
         await loadGroups();
         S.groupId = S.newGroup.id;
+        S.groupCodeOrigin = S.groupCreateOrigin || "groups";
         S.page = "groupCode";
         const id = S.newGroup.id;
         try { S.groupQr = {id,...await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr")}; }
@@ -2294,7 +2304,16 @@ async function joinPendingInvite() {
 
 app.addEventListener("change", (e) => {
   if (e.target?.id === "goruda-home-group") { S.groupId = e.target.value; void loadHomeActivity().then(() => { if (S.page === "home") render(); }); return; }
-  if (e.target?.name === "sort" && e.target.form?.id === "search-form") { void applySearchFilters(e.target.form); return; }
+  if (e.target?.name === "sort" && e.target.form?.id === "search-form") {
+    S.searchSort = e.target.value;
+    S.pageNum = 1;
+    const menu = e.target.closest(".goruda-sort");
+    menu.querySelector("[data-sort-label]").textContent = catalogSortOptions.find(([value]) => value === S.searchSort)[1];
+    menu.open = false;
+    menu.querySelector("summary").focus({ preventScroll: true });
+    void search({ keepResults: true });
+    return;
+  }
   if (e.target?.id === "catalog-group") {
     S.catalogGroupId = e.target.value;
     S.proposalNoticeEvent = null;
@@ -2386,3 +2405,15 @@ async function resizePhoto(file, maxCharacters = 1250000) {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
+
+document.addEventListener("click", (event) => {
+  const menu = app.querySelector(".goruda-sort[open]");
+  if (menu && !menu.contains(event.target)) menu.open = false;
+});
+app.addEventListener("keydown", (event) => {
+  const menu = event.target.closest(".goruda-sort[open]");
+  if (menu && event.key === "Escape") {
+    menu.open = false;
+    menu.querySelector("summary").focus({ preventScroll: true });
+  }
+});

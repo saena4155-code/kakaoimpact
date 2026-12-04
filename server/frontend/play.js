@@ -257,7 +257,6 @@ function homeTab() {
 
 function recordsTab() {
   const done = P.home.done;
-  const shared = P.home.sharedRounds || [];
   const groups = new Map();
   for (const round of done) {
     const key = round.groupId || round.groupName || "";
@@ -272,8 +271,7 @@ function recordsTab() {
         return `<li class="pl-record-item">${photoOrEmpty(event.image)}
           <span class="pl-record-sticker" aria-hidden="true">${sticker?.emoji || ""}</span>
           <strong>${h(event.title)}${sticker ? `<span class="pl-sr">: ${h(sticker.label)}</span>` : ""}</strong></li>`;
-      }).join("")}</ul></article>`).join("")}</section>`).join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}
-    ${shared.length ? `<h2>결과 함께 보기</h2>${shared.map((r) => `<section class="pl-shared-results"><h3>${h(r.groupName || "함께 고르기")} · ${r.roundNo}번째 · ${h(r.events.map((event) => event.title).join(" / "))}</h3><button class="pl-secondary" data-act="shared-results" data-id="${h(r.roundId)}">결과 불러오기</button><div aria-live="polite"></div></section>`).join("")}` : ""}</section>`;
+      }).join("")}</ul></article>`).join("")}</section>`).join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}</section>`;
 }
 
 const MOODS = { good: "😊 좋았어요", okay: "😐 보통이었어요", bad: "🙁 별로였어요" };
@@ -869,21 +867,6 @@ async function act(name, el, event) {
   P.error = "";
   try {
     switch (name) {
-      case "shared-results": {
-        const target = el.parentElement.querySelector("[aria-live]");
-        el.disabled = true;
-        try {
-          const { events } = await api("/api/play/rounds/" + encodeURIComponent(id) + "/results");
-          target.innerHTML = `<ul class="pl-list">${events.map((entry) =>
-            `<li class="pl-visit">${photoOrEmpty(entry.image)}<div><strong>${h(entry.title)}</strong><p>좋아요 ${entry.counts.like} · 싫어요 ${entry.counts.dislike} · 모르겠어요 ${entry.counts.unsure}</p></div></li>`
-          ).join("")}</ul>`;
-        } catch (error) {
-          target.textContent = error.message;
-        } finally {
-          el.disabled = false;
-        }
-        break;
-      }
       case "memory-photos": {
         const gallery = el.closest(".pl-memory").querySelector(".pl-memory-photos");
         const { photos } = await api("/api/play/reviews/" + encodeURIComponent(id) + "?event=" + encodeURIComponent(el.dataset.event));

@@ -304,13 +304,6 @@ button:disabled {
 .pl-record-sticker:empty { visibility: hidden; }
 .pl-record-sticker .pl-icon { width: 48%; height: 48%; }
 #play:has(.pl-records) .pl-nav { background: #f7f7f7; border-color: #e3e3e3; }
-.pl-shared-results {
-  margin: 8px 0 18px;
-}
-.pl-shared-results h3 {
-  cursor: pointer;
-  padding: 10px 0;
-}
 .pl-list {
   list-style: none;
   padding: 0;
@@ -1298,7 +1291,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-account-actions .pl-logout { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; min-height:48px; margin:0; border-radius:999px; padding:8px; text-decoration:none; }
 .pl-account-actions .pl-withdraw { background:#fff; color:#aa3535; border-color:currentColor; }
 
-.pl-page:has(.pl-settings), #play:has(.pl-settings) { background:#f5f5f5; }
+.pl-page:has(.pl-settings), #play:has(.pl-settings) { background:var(--gw-settings-bg); }
 .pl-page:has(.pl-settings) .pl-top { background:transparent; border:0; }
 .pl-settings h1 { margin:0 0 42px; padding-top:18px; text-align:center; font-size:1rem; }
 .pl-settings h2 { margin:26px 0 12px; font-size:.95rem; }
@@ -1331,7 +1324,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-settings .pl-account-actions { grid-template-columns:1fr; margin-top:32px; }
 .pl-settings .pl-account-actions button.pl-logout { color:#fff; background:#5d5d5d; border-color:#5d5d5d; }
 .pl-settings .pl-account-actions a.pl-withdraw { width:fit-content; justify-self:center; padding-inline:15px; background:transparent; border-color:transparent; }
-#play:has(:is(.pl-settings,.pl-help-guide)) .pl-nav { background:#f5f5f5; border-color:#e3e3e3; }
+#play:has(.pl-help-guide) .pl-nav { background:#f5f5f5; border-color:#e3e3e3; }
+#play:has(.pl-settings) .pl-nav { background:var(--gw-settings-bg); border-color:#e3e3e3; }
 #play:has(.pl-help-guide) { background:#f5f5f5; }
 .pl-help-guide .pl-inbox-header { margin-bottom:14px; }
 .pl-help-guide > h2 { margin:8px 0 16px; font-size:1.15rem; }
