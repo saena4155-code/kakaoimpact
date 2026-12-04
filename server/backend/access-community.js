@@ -93,7 +93,7 @@ function createAccessCommunity(db, mobile) {
     if (req.method === "GET" && tail === "visits") {
       if (user.role !== "worker") throw httpError(403, "지원자만 이용할 수 있어요.");
       const groupId = new URL(req.url, "http://localhost").searchParams.get("groupId");
-      if (groupId && !db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, user.id]))
+      if (!groupId || !db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, user.id]))
         throw httpError(404, "그룹을 찾을 수 없어요.");
       return { visits: visits(user.id, groupId).map((entry) => ({
         id: entry.id, title: entry.fields.title?.value || entry.id, venue: entry.fields.venue?.value || "",
@@ -101,11 +101,6 @@ function createAccessCommunity(db, mobile) {
         visitDate: entry.visitDate,
         image: entry.fields.image?.value || "",
         status: entry.status,
-        questions: db.get(
-          `SELECT count(*) AS n FROM gw_access_posts q WHERE q.place_key=? AND q.kind='question'
-           AND NOT EXISTS (SELECT 1 FROM gw_access_posts a WHERE a.parent_id=q.id)`,
-          [scopeOf(entry)],
-        ).n,
       })) };
     }
     const [encodedId, action, postId, ...extra] = tail.split("/");

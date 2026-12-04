@@ -603,10 +603,10 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
     assert.equal((await answer(b)).status, 200);
     const visitSession = "/api/play/sessions/" + s2.id;
     const decideVisit = () => t.call("POST", visitSession + "/decisions", { token, body: { decision: "visit", eventId: "ev-c" } });
-    const workerVisits = async () => (await t.call("GET", "/api/ut/access-community/visits", { token })).json.visits;
+    const workerVisits = () => t.call("GET", "/api/ut/access-community/visits?groupId=" + g.id, { token });
     assert.equal((await decideVisit()).status, 200);
     assert.equal((await t.call("GET", "/api/play/me", { token: b })).json.visits[0].event.id, "ev-c");
-    assert.ok((await workerVisits()).some(({ id }) => id === "ev-c"));
+    assert.deepEqual((await workerVisits()).json.visits, []);
     assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token: a })).status, 403);
     assert.equal((await t.call("DELETE", `/api/ut/groups/${g.id}`, { token })).status, 200);
     assert.deepEqual((await t.call("GET", "/api/ut/groups", { token })).json.items, []);
@@ -615,7 +615,7 @@ test("그룹: 참여자 직접 해제는 차단하고 지원자 삭제 뒤에도
     me = (await t.call("GET", "/api/play/me", { token: b })).json;
     assert.deepEqual(me.groups, []);
     assert.deepEqual(me.visits, []);
-    assert.ok(!(await workerVisits()).some(({ id }) => id === "ev-c"));
+    assert.equal((await workerVisits()).status, 404);
     assert.equal((await t.call("GET", visitSession, { token })).json.decision, null);
     assert.equal((await decideVisit()).status, 409);
     assert.equal(me.done[0].sessionId, s2.id); // b가 고른 기록은 남는다
@@ -710,13 +710,11 @@ test("통합 방문 준비와 보호자 공유는 일정만 연동하고 내부 
     assert.doesNotMatch(JSON.stringify(info), /내부 메모|비공개|가람|나래/);
     assert.equal((await save({ ...prep, date: "2027-01-30" })).status, 200);
     assert.equal((await publicInfo()).json.schedule.date, "2027-01-30");
-    const workerVisits = () => t.call("GET", "/api/ut/access-community/visits", { token });
-    assert.equal((await workerVisits()).json.visits[0].status, "planned");
+    assert.equal((await t.call("GET", "/api/ut/access-community/visits", { token })).status, 404);
     assert.equal((await save({ ...prep, status: "completed" })).status, 400);
     assert.equal((await save({ ...prep, status: "completed", actualDate: "2020-01-01", actualAttendees: [second.client.id] })).status, 200);
     assert.equal((await t.call("GET", "/api/play/me", { cookie })).json.visits.length, 0);
     assert.equal((await t.call("GET", "/api/play/me", { cookie: other })).json.visits[0].actualDate, "2020-01-01");
-    assert.equal((await workerVisits()).json.visits[0].status, "completed");
     assert.equal((await save({ ...prep, status: "cancelled" })).status, 200);
     assert.deepEqual((await publicInfo()).json, { status: "cancelled" });
     assert.equal((await t.call("DELETE", base + "/visit-share", { token })).status, 200);

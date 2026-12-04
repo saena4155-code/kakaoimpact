@@ -506,6 +506,16 @@ function groupCreateView() {
   return `<section class="goruda-flow goruda-group-screen"><header><button class="back" data-action="page" data-value="groups" aria-label="뒤로">‹</button><h2>그룹 만들기</h2></header>
   <form id="group-form"><label class="field">그룹 이름<input name="name" required maxlength="30" placeholder="예: 햇살반" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "만들기"}</button></form></section>`;
 }
+function navigationOrigin() {
+  return { page: S.page, scrollY: window.scrollY };
+}
+function openGroupCode(origin, createdGroup = null) {
+  S.groupCodeOrigin = origin;
+  S.newGroup = createdGroup;
+  S.page = "groupCode";
+  render();
+  window.scrollTo(0, 0);
+}
 function groupCodeView() {
   const g = S.groups.find((group) => group.id === S.groupId);
   if (!g) return groupsView();
@@ -545,6 +555,8 @@ function groupsView() {
     <div id="worker-group-picker" popover><h2>그룹 바꾸기</h2>${S.groups.map((item) => `<button class="worker-setting-row" data-action="worker-switch-group" data-id="${h(item.id)}" aria-current="${item.id === S.groupId}"><span class="wire-avatar" aria-hidden="true">${h(item.name.slice(0, 1))}</span><span>${h(item.name)}<small>멤버 ${item.memberCount}명${item.id === S.groupId ? " · 현재 그룹" : ""}</small></span>${item.id === S.groupId ? '<span aria-hidden="true">✓</span>' : ""}</button>`).join("")}
     ${row("⊕ 새 그룹 만들기", "group-create")}</div></section>`;
 }
+const workerHistoryDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
+
 function workerHistoryView() {
   const group = S.groups.find((item) => item.id === S.groupId);
   const months = new Map();
@@ -554,9 +566,9 @@ function workerHistoryView() {
     if (!months.has(month)) months.set(month, []);
     months.get(month).push(visit);
   }
-  return `<section class="worker-settings"><div class="wire-title"><button class="back" data-action="page" data-value="groups" aria-label="뒤로">‹</button><strong>지난 방문 기록</strong></div>
-    <p class="sub"><strong>${h(group?.name || "")}</strong> · 이 그룹의 기록이에요</p>${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p role="status">방문 기록을 불러오는 중이에요.</p>'}
-    ${[...months].map(([month, items]) => `<h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${items.map((visit) => `<button class="worker-setting-row worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}">${visit.image ? `<img src="${h(visit.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span>${h(visit.title)}<small>${h(visit.venue)}</small><small>${h((visit.visitDate || visit.decidedAt).slice(0, 10))}</small></span><i aria-hidden="true">›</i></button>`).join("")}`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
+  return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="groups" aria-label="뒤로">‹</button><strong>지난 방문 기록</strong></div>
+    <div class="worker-history-group">${group ? `<span class="worker-history-badge"><span class="wire-avatar" aria-hidden="true">${h(group.name.slice(0, 1))}</span>${h(group.name)}</span>` : ""}<span>이 그룹의 기록이에요</span></div>${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p role="status">방문 기록을 불러오는 중이에요.</p>'}
+    ${[...months].map(([month, items]) => `<h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${items.map((visit) => `<button class="worker-setting-row worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}">${visit.image ? `<img src="${h(visit.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span>${h(visit.title)}<small>${h(visit.venue)}</small><small>${h(workerHistoryDate.format(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span><i aria-hidden="true">›</i></button>`).join("")}`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
 }
 
 function searchEntryView() {
@@ -936,7 +948,7 @@ function detailView() {
       .join("");
     intro = officialExhibitionIntro(e);
   } else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? `<p class="sub" role="status">${h(S.communityNotice)}</p>${accessCommunityView("review")}${accessCommunityView("question")}` : "");
-  return `<header class="goruda-detail-heading"><button class="back" aria-label="뒤로" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : "search"}">‹</button><h1>전시 상세</h1></header>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}<div class="goruda-detail-poster">${poster(e, "photo")}</div><h2 class="goruda-detail-name">${h(val(e, "title"))}</h2><div class="goruda-detail-meta"><span>${h(val(e, "venue"))}</span>${val(e, "end") ? `<span>– ${h(val(e, "end"))}</span>` : ""}</div><div class="tabs">${[
+  return `<header class="goruda-detail-heading"><button class="back" aria-label="뒤로" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : S.detailFromHistory ? "groupHistory" : "search"}">‹</button><h1>전시 상세</h1></header>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}<div class="goruda-detail-poster">${poster(e, "photo")}</div><h2 class="goruda-detail-name">${h(val(e, "title"))}</h2><div class="goruda-detail-meta"><span>${h(val(e, "venue"))}</span>${val(e, "end") ? `<span>– ${h(val(e, "end"))}</span>` : ""}</div><div class="tabs">${[
     ["basic", "기본 정보"],
     ["access", "접근성 정보"],
   ]
@@ -1051,8 +1063,7 @@ function inviteReadyView() {
   return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로">‹</button><strong>투표 개설 완료</strong></div><div class="wire-vote-success">${workerVoteCharacter(true)}${sessionSentPanel(S.session)}</div><div class="wire-bottom"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
-  return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><button type="button" class="gw-visit-history-button" data-action="open-visit-history" aria-haspopup="dialog">지난 방문 기록</button>
-    <dialog class="gw-visit-history-dialog" aria-labelledby="visit-history-title"><form method="dialog"><h2 id="visit-history-title">지난 방문 기록</h2><button class="back" type="submit" aria-label="닫기" autofocus>×</button></form><div id="visit-history" aria-live="polite"></div></dialog><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
+  return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
 }
 function joinView() {
   if (S.joinPreview) return `<section class="goruda-flow goruda-code goruda-join-confirm"><header><button class="back" data-action="join-cancel" aria-label="뒤로">‹</button><h2>그룹 참여</h2></header><div class="goruda-join-confirm-body"><h3>이 그룹이 맞나요?</h3><p>그룹을 확인해 주세요.</p><div class="goruda-group-mark"><img src="/icons/goruda-character.png" alt=""></div><p class="pill">${h(S.joinPreview.name)}</p></div><div class="goruda-join-decisions">${btn("아니에요","join-cancel","outline")}${btn("맞아요","join-confirm")}</div></section>`;
@@ -1158,7 +1169,7 @@ function render() {
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
   const groupScreen = worker && ["groupCreate", "groupCode", "groupSettings", "groupMembers"].includes(S.page);
-  const showNav = S.user && !S.user.needsNickname && !groupScreen && !["join","searchEntry","withdraw","workerAlerts"].includes(S.page) && (worker ? !["detail","choose","resultDetail"].includes(S.page) : S.page !== "home");
+  const showNav = S.user && !S.user.needsNickname && !groupScreen && !["join","searchEntry","withdraw","workerAlerts"].includes(S.page) && (worker ? !["detail","choose","resultDetail","groupHistory"].includes(S.page) : S.page !== "home");
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions">${btn(
     S.selected.includes(S.current.id) ? "✓ 목록에 추가됨" : "＋ 함께 고르기 목록에 추가",
     "add", S.selected.includes(S.current.id) ? "ghost" : "",
@@ -1180,22 +1191,6 @@ function render() {
       : "");
   if (S.page === "sessions") {
     loadSessions();
-  }
-}
-async function loadVisitHistory() {
-  const dialog = $(".gw-visit-history-dialog");
-  const target = dialog.querySelector("#visit-history");
-  target.textContent = "방문 기록을 불러오는 중이에요.";
-  dialog.showModal();
-  try {
-    const { visits } = await api("/api/ut/access-community/visits");
-    if (!target?.isConnected) return;
-    const visitButton = (item) =>
-      `<button class="btn outline" data-action="visit-questions" data-id="${h(item.id)}">🚩 ${h(item.title)}${item.questions ? ` · 답변 대기 ${item.questions}건` : ""}</button>`;
-    const older = visits.slice(1);
-    target.innerHTML = older.length ? older.map(visitButton).join("") : '<p class="sub">지난 방문 기록이 없어요.</p>';
-  } catch (error) {
-    if (target?.isConnected) target.textContent = error.message;
   }
 }
 async function loadSessions() {
@@ -1296,29 +1291,33 @@ async function run(action, el) {
         }
         break;
       }
-      case "group-code-back":
-        S.page = S.groupCodeOrigin || "home";
+      case "group-code-back": {
+        const origin = S.groupCodeOrigin;
+        if (S.page !== "groupCode" || !origin) break;
+        S.groupCodeOrigin = null;
         S.newGroup = null;
+        S.page = origin.page;
         render();
+        window.scrollTo(0, origin.scrollY);
         break;
+      }
       case "open-group-code":
       case "group-qr":
       case "rotate-qr": {
-        if (action === "open-group-code") {
-          S.groupCodeOrigin = S.page;
-          S.newGroup = null;
-          S.page = "groupCode";
-          render();
-        }
+        if (action === "open-group-code") openGroupCode(navigationOrigin());
+        const codeOrigin = S.page === "groupCode" ? S.groupCodeOrigin : null;
         const rotate = action === "rotate-qr";
         if (rotate && !confirm("기존에 저장하거나 인쇄한 QR코드는 사용할 수 없게 돼요. 새로 만들까요?")) break;
         el.disabled = true;
         const path = "/api/ut/groups/" + encodeURIComponent(id) + "/qr";
+        let qr;
         try {
-          S.groupQr = { id, ...(await (rotate ? post(path, {}) : api(path))) };
+          qr = { id, ...(await (rotate ? post(path, {}) : api(path))) };
         } catch (err) {
-          S.groupQr = { id, error: err.message };
+          qr = { id, error: err.message };
         }
+        if (codeOrigin && S.groupCodeOrigin !== codeOrigin) break;
+        S.groupQr = qr;
         render();
         break;
       }
@@ -1469,7 +1468,7 @@ async function run(action, el) {
         try { await joinWithCode(S.joinPreview.code); } finally { el.disabled = false; }
         break;
       case "group-create":
-        S.groupCreateOrigin = S.page;
+        S.groupCreateOrigin = navigationOrigin();
         S.page = "groupCreate";
         render();
         break;
@@ -1610,6 +1609,7 @@ async function run(action, el) {
       }
       case "result-event-detail":
       case "detail":
+        S.detailFromHistory = false;
         S.current = await api((action === "detail" ? catalogPath() : "/api/events") + "/" + encodeURIComponent(id) +
           (S.user?.role === "participant" && action === "detail" ? "?groupId=" + encodeURIComponent(S.catalogGroupId) : ""));
         S.detailFromResults = action === "result-event-detail";
@@ -1708,10 +1708,9 @@ async function run(action, el) {
         dialog.showModal();
         break;
       }
-      case "open-visit-history":
-        await loadVisitHistory();
-        break;
       case "visit-questions":
+        S.detailFromHistory = S.page === "groupHistory";
+        S.detailFromResults = false;
         S.current = await api("/api/events/" + encodeURIComponent(id));
         S.details[id] = S.current;
         S.page = "detail";
@@ -1972,7 +1971,6 @@ app.addEventListener("click", (e) => {
   run(b.dataset.action, b);
 });
 app.addEventListener("submit", async (e) => {
-  if (e.target.matches(".gw-visit-history-dialog form")) return;
   e.preventDefault();
   const f = e.target;
   const d = Object.fromEntries(new FormData(f));
@@ -2176,17 +2174,19 @@ app.addEventListener("submit", async (e) => {
       }
     } else if (f.id === "group-form") {
       if (S.user?.role !== "worker") throw Error("지원자만 그룹을 만들 수 있어요.");
+      const origin = S.groupCreateOrigin || navigationOrigin();
       S.groupCreating = true;
       render();
       try {
-        S.newGroup = await post("/api/ut/groups", { name: d.name });
+        const group = await post("/api/ut/groups", { name: d.name });
         await loadGroups();
-        S.groupId = S.newGroup.id;
-        S.groupCodeOrigin = S.groupCreateOrigin || "groups";
-        S.page = "groupCode";
-        const id = S.newGroup.id;
-        try { S.groupQr = {id,...await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr")}; }
-        catch (err) { S.groupQr = {id,error:err.message}; }
+        S.groupId = group.id;
+        openGroupCode(origin, group);
+        const id = group.id;
+        let qr;
+        try { qr = { id, ...(await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr")) }; }
+        catch (err) { qr = { id, error: err.message }; }
+        if (S.groupCodeOrigin === origin) S.groupQr = qr;
       } finally {
         S.groupCreating = false;
         render();

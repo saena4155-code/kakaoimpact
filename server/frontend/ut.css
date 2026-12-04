@@ -417,24 +417,6 @@ button {
   margin: 4px 0 0;
   white-space: pre-wrap;
 }
-.gw-visit-history-button {
-  align-self: flex-start;
-  margin-bottom: 10px;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid #d0dda9;
-  border-radius: 9px;
-  background: #fff;
-  color: #405726;
-  font-size: 13px;
-}
-.gw-visit-history-dialog { width:min(calc(100% - 32px), 500px); max-height:80dvh; border:1px solid #d0dda9; border-radius:18px; padding:18px; color:inherit; background:#fbfaf4; }
-.gw-visit-history-dialog::backdrop { background:#1b251855; }
-.gw-visit-history-dialog form { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.gw-visit-history-dialog h2 { margin:0; font-size:1.15rem; }
-.gw-visit-history-dialog .back { min-width:44px; min-height:44px; font-size:1.4rem; }
-.gw-visit-history-dialog #visit-history { display:grid; gap:8px; margin-top:8px; }
-.gw-visit-history-dialog #visit-history .btn { margin:0; text-align:left; }
 .gw-detail-actions {
   position: fixed;
   inset-inline: 0;
@@ -2085,16 +2067,6 @@ a {
 .gwp-read-replies {
   margin-block: 12px;
 }
-.gw-visit-history > summary {
-  font-size: 1.17rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.gw-visit-history details > summary {
-  margin-block: 10px;
-  cursor: pointer;
-}
-
 /* 참여자: 오른쪽 위 닉네임 옆 로그아웃 */
 .gw-header-user {
   display: flex;
@@ -2673,9 +2645,16 @@ a {
 #worker-group-picker::backdrop { background: #0007; }
 #worker-group-picker .worker-setting-row { justify-content: flex-start; padding-inline: 10px; }
 #worker-group-picker [aria-current="true"] { background: #f2f7e8; border-radius: 14px; }
-.worker-history-visit { justify-content: flex-start; margin-bottom: 12px; padding: 14px; border: 0; border-radius: 16px; background: #fff; }
+.worker-history .wire-title { margin-bottom: 12px; }
+.worker-history-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #525252; font-size: .8125rem; }
+.worker-history-badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; background: #f2f7e8; color: #48631e; }
+.worker-history-badge .wire-avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #657e25; color: #fff; font-weight: 700; }
+.worker-history h2 { margin: 18px 0 14px; font-size: 1.125rem; }
+.worker-history-visit { justify-content: flex-start; gap: 14px; margin-bottom: 12px; padding: 16px; border: 0; border-radius: 20px; background: #fff; }
+.worker-history-visit > span:not(.wire-visit-thumb) { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.worker-history-visit small { margin-top: 3px; }
 .worker-history-visit i { margin-inline-start: auto; }
-.worker-history-visit img, .worker-history-visit .wire-visit-thumb { flex: none; width: 52px; height: 66px; border-radius: 8px; object-fit: cover; }
+.worker-history-visit img, .worker-history-visit .wire-visit-thumb { flex: none; width: 56px; height: 72px; border-radius: 8px; object-fit: cover; background: #c4c4c4; }
 
 .wire-editor { color: #262626; }
 .wire-editor .wire-editor-generate { min-height: 52px; border-radius: 18px; }
