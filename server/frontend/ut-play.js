@@ -360,7 +360,7 @@ const GWPlay = (() => {
     const visit = s.decision?.decision === "visit";
     return `<div class="wire-result-actions">
       <button class="btn wire-add" data-action="gwp-screen" data-id="coordinate">조율하기</button>
-      ${s.session.groupDeleted || visit ? "" : '<button class="btn wire-primary" data-action="gwp-screen" data-id="visit-select">방문 결정하기</button>'}
+      ${s.session.groupDeleted ? "" : `<button class="btn wire-primary" data-action="gwp-screen" data-id="${visit ? "visit-ready" : "visit-select"}">${visit ? "방문으로 돌아가기" : "방문 결정하기"}</button>`}
     </div>`;
   }
 

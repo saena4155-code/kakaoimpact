@@ -18,24 +18,27 @@ function createAccessCommunity(db, mobile) {
     return { id, fields: JSON.parse(row.fields) };
   }
 
-  function visits(workerId) {
+  function visits(workerId, groupId = null) {
     const rows = db.all(
-      `SELECT e.id,e.fields,d.created_at AS decided_at,p.details
+      `SELECT e.id,e.fields,d.session_id,d.created_at AS decided_at,p.details
        FROM play_decisions d JOIN events e ON e.id=d.event_id
        JOIN ut_sessions s ON s.id=d.session_id
        LEFT JOIN ut_groups g ON g.id=s.group_id
        LEFT JOIN play_visit_prep p ON p.session_id=d.session_id
        WHERE d.created_by=? AND d.decision='visit' AND g.deleted_at IS NULL
+       AND (? IS NULL OR s.group_id=?)
        AND d.id=(SELECT max(later.id) FROM play_decisions later WHERE later.session_id=d.session_id)
        ORDER BY decided_at DESC, d.id DESC`,
-      [workerId],
+      [workerId, groupId, groupId],
     );
     const entries = new Map();
     for (const row of rows) {
       const plan = JSON.parse(row.details || "{}");
       const status = plan.eventId === row.id ? plan.status || "planned" : "planned";
-      const key = row.id + ":" + status;
-      if (!entries.has(key)) entries.set(key, { id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at, status });
+      const key = groupId ? row.session_id : row.id + ":" + status;
+      const visitDate = plan.eventId === row.id ? plan.actualDate || plan.date?.[0] || "" : "";
+      if (groupId && (status === "cancelled" || (status !== "completed" && (!visitDate || visitDate >= todayKST())))) continue;
+      if (!entries.has(key)) entries.set(key, { id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at, visitDate, status });
     }
     return [...entries.values()];
   }
@@ -89,9 +92,14 @@ function createAccessCommunity(db, mobile) {
     const user = mobile.requireUser(req);
     if (req.method === "GET" && tail === "visits") {
       if (user.role !== "worker") throw httpError(403, "지원자만 이용할 수 있어요.");
-      return { visits: visits(user.id).map((entry) => ({
+      const groupId = new URL(req.url, "http://localhost").searchParams.get("groupId");
+      if (groupId && !db.get("SELECT id FROM ut_groups WHERE id=? AND worker_id=? AND deleted_at IS NULL", [groupId, user.id]))
+        throw httpError(404, "그룹을 찾을 수 없어요.");
+      return { visits: visits(user.id, groupId).map((entry) => ({
         id: entry.id, title: entry.fields.title?.value || entry.id, venue: entry.fields.venue?.value || "",
         decidedAt: entry.decidedAt,
+        visitDate: entry.visitDate,
+        image: entry.fields.image?.value || "",
         status: entry.status,
         questions: db.get(
           `SELECT count(*) AS n FROM gw_access_posts q WHERE q.place_key=? AND q.kind='question'

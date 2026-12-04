@@ -252,6 +252,7 @@ button:disabled {
 .pl-record-group { margin-bottom: 24px; }
 .pl-record-group h2 { margin: 0 0 12px; color: #35491b; font-size: 1.05rem; }
 .pl-record {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   text-align: left;
@@ -272,6 +273,8 @@ button:disabled {
   font: inherit;
   font-weight: 700;
 }
+.pl-record-more::after { content: ""; position: absolute; inset: 0; border-radius: 18px; cursor: pointer; }
+.pl-record:has(.pl-record-more:focus-visible) { outline: 2px solid #1f5fbf; outline-offset: 2px; }
 .pl-record ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pl-record-item {
   display: grid;

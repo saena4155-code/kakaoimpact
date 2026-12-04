@@ -137,6 +137,25 @@ function createMobileAuth(db, { authLimit }) {
       send({ user: publicUser(db.get("SELECT * FROM mobile_users WHERE id=?", [me.id])) });
       return true;
     }
+    if (action === "password" && req.method === "PUT") {
+      const me = requireUser(req, "worker");
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      if (me.password_hash === "oauth-only") throw httpError(400, "카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.");
+      if (!authLimit(me.id + ":password")) throw httpError(429, "15분 뒤 다시 시도해 주세요.");
+      const input = await readJson(req, 4096);
+      validateSignupPassword(input.newPassword, me.username);
+      if (typeof input.currentPassword !== "string" || !(await verifyPassword(input.currentPassword, me.password_hash)))
+        throw httpError(403, "현재 비밀번호가 올바르지 않아요.");
+      const hash = await passwordHash(input.newPassword);
+      db.tx(() => {
+        requireUser(req, "worker");
+        if (!db.run("UPDATE mobile_users SET password_hash=? WHERE id=? AND password_hash=?", [hash, me.id, me.password_hash]).changes)
+          throw httpError(409, "비밀번호가 이미 바뀌었어요. 다시 로그인해 주세요.");
+        db.run("DELETE FROM mobile_sessions WHERE user_id=? AND token_hash<>?", [me.id, sha256(token(req))]);
+      });
+      send({ ok: true });
+      return true;
+    }
     if (action === "withdraw" && req.method === "POST") {
       const me = requireUser(req);
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
