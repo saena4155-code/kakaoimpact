@@ -228,7 +228,7 @@ const GWPlay = (() => {
       }).join("");
       const exit = name === "thread" ? "gwp-thread-exit" : "gwp-screen";
       return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="${exit}" data-id="" aria-label="뒤로">‹</button><strong>${name === "person" ? "참여자별 응답" : h(person.alias)}</strong><button class="back wire-result-close" data-action="${exit}" data-id="${name === "thread" ? "close" : ""}" aria-label="닫기">×</button></div>
-        ${name === "person" ? `<div class="wire-visit-choice wire-person-identity"><span class="wire-result-avatar" aria-hidden="true"></span><strong>${h(person.alias)}</strong></div><h3>선택한 전시</h3>${person.current ? answerChips(s,current.eventIds,person.current.answers) : `<p class="sub">${COPY.notYet}</p>`}<button class="btn wire-add wire-flow-bottom" data-action="gwp-coordinate-person" data-id="${h(person.clientId)}">조율하기</button>` : `<ul class="gwp-replies">${thread || "<li>메시지가 없어요.</li>"}</ul><button class="btn wire-primary wire-flow-bottom" data-action="gwp-screen" data-id="${s.decision?.decision === "visit" ? "prep" : "visit-select"}">${s.decision?.decision === "visit" ? "방문 준비하기" : "방문 결정하기"}</button>`}</section>`;
+        ${name === "person" ? `<div class="wire-visit-choice wire-person-identity"><span class="wire-result-avatar" aria-hidden="true"></span><strong>${h(person.alias)}</strong></div><h3>선택한 전시</h3>${person.current ? answerChips(s,current.eventIds,person.current.answers) : `<p class="sub">${COPY.notYet}</p>`}<button class="btn wire-add wire-flow-bottom" data-action="gwp-coordinate-person" data-id="${h(person.clientId)}">조율하기</button>` : `<ul class="gwp-replies">${thread || "<li>메시지가 없어요.</li>"}</ul>${s.decision?.decision === "visit" ? "" : '<button class="btn wire-primary wire-flow-bottom" data-action="gwp-screen" data-id="visit-select">방문 결정하기</button>'}`}</section>`;
     }
     if (name === "visit-select" || name === "visit-ready") {
       const header = `<div class="wire-title"><button class="back" data-action="gwp-screen" data-id="" aria-label="뒤로">‹</button><strong>방문 결정</strong></div>`;
@@ -360,7 +360,7 @@ const GWPlay = (() => {
     const visit = s.decision?.decision === "visit";
     return `<div class="wire-result-actions">
       <button class="btn wire-add" data-action="gwp-screen" data-id="coordinate">조율하기</button>
-      ${s.session.groupDeleted ? "" : `<button class="btn wire-primary" data-action="gwp-screen" data-id="${visit ? "prep" : "visit-select"}">${visit ? "방문 준비하기" : "방문 결정하기"}</button>`}
+      ${s.session.groupDeleted || visit ? "" : '<button class="btn wire-primary" data-action="gwp-screen" data-id="visit-select">방문 결정하기</button>'}
     </div>`;
   }
 

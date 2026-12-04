@@ -2511,6 +2511,8 @@ a {
 .wire-vote-item p { margin: 6px 0; font-size: .83rem; }
 .wire-vote-item .btn { margin: 8px 0 0; }
 .wire-vote-item .wire-add { background: #faf4f7; color: #921b4c; border: 1px solid #f3d6e2; }
+.wire-vote-audience { margin-top: 12px; padding: 12px; border-radius: 12px; background: #f2f7e8; }
+.wire-vote-audience p { margin: 0; }
 .wire-vote-closed { display: grid; gap: 6px; width: 100%; text-align: left; color: inherit; min-height: 72px; }
 .wire-vote-closed .sub { font-size: .83rem; }
 .wire-vote-add { margin-top: auto; padding: 12px 0 18px; }
