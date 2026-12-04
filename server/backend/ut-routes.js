@@ -47,6 +47,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     expiresAt: r.expires_at,
     closedAt: r.closed_at,
     status: sessionState(r),
+    canExpandAudience: Boolean(r.group_id && r.selected_recipients && play.sessionOpen(r) && play.latestRound(r).round_no === 1),
   });
 
   // ── 사진 ────────────────────────────────────────────────────────────────
@@ -580,6 +581,20 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       return [200, await join(req, user)];
     }
     if (action === "vote" && req.method === "POST") return [200, await legacyVote(req, user)];
+    const expandAudience = /^sessions\/([0-9a-f-]{36})\/all-members$/.exec(action);
+    if (expandAudience && req.method === "POST") {
+      if (!sameOrigin || user.role !== "worker") throw httpError(403, "투표를 만든 지원자만 참여 대상을 변경할 수 있어요.");
+      db.tx(() => {
+        const session = db.get("SELECT * FROM ut_sessions WHERE id=? AND worker_id=?", [expandAudience[1], user.id]);
+        if (!session || !session.group_id || !db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NULL", [session.group_id]))
+          throw httpError(404, "그룹 투표를 찾을 수 없어요.");
+        if (!play.sessionOpen(session) || play.latestRound(session).round_no !== 1)
+          throw httpError(409, "진행 중인 첫 투표에서만 참여 대상을 변경할 수 있어요.");
+        db.run("UPDATE ut_sessions SET selected_recipients=0 WHERE id=?", [session.id]);
+        for (const member of groupMembers(session.group_id)) play.invite(session.id, member.client_id);
+      });
+      return [200, { ok: true }];
+    }
     const close = /^sessions\/([0-9a-f-]{36})\/close$/.exec(action);
     if (close && req.method === "POST") {
       if (user.role !== "worker") throw httpError(403, "지원자만 투표를 종료할 수 있어요.");

@@ -4,38 +4,22 @@
 //   ① 참여자 링크: 가입 없이 들어오는 개인 링크 만들기, 카톡으로 보내기, 이 기기에서 고르기
 //   ② 응답 현황: 최신 라운드의 확정된 응답(이전 라운드는 기록으로)
 //   ③ 조율 안내 + 방문 결정: 방문 / 보류 / 이번엔 안 가요 + 이유 (자동 확정 없음)
-//   ④ 다시 고르기: 기존 후보 일부 + 새 후보로 새 라운드
+//   ④ 다시 고르기: 같은 후보를 다른 순서로 보여 주는 새 라운드
 // ut.js의 전역(S, api, post, h, render, alertError)을 쓴다. ut.js 다음에 불러온다.
 // ─────────────────────────────────────────────────────────────────────────────
 const GWPlay = (() => {
   const COPY = {
-    responsesTitle: "🗂️ 응답 현황",
-    roundLabel: (n) => `${n}번째 고르기`,
     notYet: "아직 보내지 않았어요",
-    viaAccount: "계정",
-    olderRounds: "이전 고르기 기록",
-    noParticipants: "아직 초대한 참여자가 없어요. 그룹 관리에서 개인 링크를 만들어 주세요.",
     guideWaiting: (names) => `아직 보내지 않은 분: ${names}`,
     guideNoLike: (name) =>
-      `${name}님은 이번 후보 중에서 가고 싶은 곳을 아직 찾지 못했어요. 다른 후보를 섞어 다시 골라 볼 수 있어요.`,
+      `${name}님은 이번 후보 중에서 가고 싶은 곳을 아직 찾지 못했어요. 후보 순서를 섞어 다시 골라 볼 수 있어요.`,
     guideMultiLike: (name, titles) =>
       `${name}님은 여러 곳(${titles})이 좋다고 했어요. 어떤 점이 좋았는지 함께 이야기해 보세요.`,
     guideAll: (titles) => `모두 좋아요를 붙인 곳: ${titles}`,
     guideDislike: (titles) => `싫어요가 있는 곳: ${titles}. 이유를 들어 보면 좋아요.`,
-    decisionTitle: "📍 방문 결정",
-    decisions: { visit: "방문해요", hold: "보류해요", skip: "이번엔 안 가요" },
-    decisionNow: (label) => `지금 결정: ${label}`,
-    whichEvent: "방문할 곳",
     saveDecision: "결정 기록하기",
-    history: "결정 기록",
-    roundTitle: "🔁 다시 고르기",
-    roundHelp: "고를 후보를 다시 정해 새로 고르게 해요. 이전 응답은 기록으로 남아요.",
-    keep: "이번 후보에서 남길 것",
-    add: "새로 넣을 후보",
-    roundReason: "다시 고르는 이유(선택)",
     roundTo: "받는 사람",
     roundToNone: "다시 고르기를 받을 사람을 한 명 이상 골라 주세요.",
-    makeRound: "새로 고르기 시작",
     loading: "참여자 정보를 불러오는 중…",
     retry: "다시 불러오기",
   };
@@ -151,11 +135,6 @@ const GWPlay = (() => {
     }).join("") || '<p class="sub">아직 주고받은 메시지가 없어요.</p>'}</div>`;
   }
 
-
-  const timeText = (iso) =>
-    iso
-      ? new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
-      : "";
   const titleOf = (s, id) => s.events[id]?.title || id;
   const titles = (s, ids) => ids.map((id) => titleOf(s, id)).join(", ");
   const contactItems = ["단체 관람 및 예약 가능 여부", "휠체어 이동 및 엘리베이터", "장애인 편의시설", "휴식 공간 및 화장실", "관람 지원 및 안내"];
@@ -219,7 +198,7 @@ const GWPlay = (() => {
       <label class="field">준비 항목 추가<input name="newItem" maxlength="100"></label>
       <h3>추가 확인 내용</h3>
       <label class="field">지원자 내부 메모<textarea name="internal" maxlength="1000">${h(p.internal ?? p.attendees?.find((row) => row.startsWith("note:"))?.slice(5) ?? "")}</textarea></label>
-      <details><summary>전시장 문의</summary><textarea readonly rows="6">${h(contactText(p.contact || []))}</textarea><button type="button" class="btn outline" data-action="gwp-screen" data-id="contact">문의 항목 편집</button></details>
+      <section><h3>전시장 문의</h3><textarea readonly rows="6">${h(contactText(p.contact || []))}</textarea><button type="button" class="btn outline" data-action="gwp-screen" data-id="contact">문의 항목 편집</button></section>
       <h3>방문 일정 공유</h3>
       <label class="field">공유용 준비물<textarea name="supplies" maxlength="1000">${h(p.supplies || "")}</textarea></label>
       <label class="field">공유용 추가 안내<textarea name="instructions" maxlength="1000">${h(p.instructions || "")}</textarea></label>
@@ -261,12 +240,21 @@ const GWPlay = (() => {
       </fieldset><button class="btn wire-primary">${COPY.saveDecision}</button></form></section>`;
     }
     if (name === "message-ready") return `<section class="wire-visit-flow wire-result-subpage"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="coordinate" aria-label="뒤로">‹</button><strong>조율하기</strong><button class="back wire-result-close" data-action="gwp-screen" data-id="" aria-label="닫기">×</button></div><div class="wire-vote-success">${workerVoteCharacter(true)}<h3>메시지를 보냈어요!</h3><p class="sub">참여자의 응답을 기다려보세요.</p></div><button class="btn wire-add" data-action="gwp-screen" data-id="threads">메시지 확인하기</button><button class="btn wire-primary" data-action="page" data-value="home">홈으로 돌아가기</button></section>`;
+    if (name === "shuffle") {
+      const current = s.rounds.at(-1);
+      return `<section class="wire-visit-flow"><div class="wire-title"><button class="back" data-action="gwp-screen" data-id="coordinate" aria-label="뒤로">‹</button><strong>순서 섞기</strong></div>
+        <p class="sub">같은 전시를 다른 순서로 보여줘요. 이전 응답은 기록에 남아요.</p>
+        <ul>${current.eventIds.map((id) => `<li>${h(titleOf(s,id))}</li>`).join("")}</ul>
+        <form id="gwp-round-form">${roundRecipients(s)}<div data-round-feedback role="status"></div><button type="submit" class="btn wire-primary">순서를 섞어 다시 보내기</button></form></section>`;
+    }
     if (name === "round-ready") {
       return `<section class="panel gwp gwp-flow"><h2 role="status">새로 고르기가 시작됐어요</h2>
         <p>${G.screen.roundNo}번째 고르기 · 전시 ${G.screen.count}개${G.screen.people ? ` · 받는 사람 ${G.screen.people}명` : ""}</p>
         <p>고른 참여자 화면에만 새 후보가 표시돼요.</p>${button("", "새 투표 결과 보기")}</section>`;
     } else if (name === "coordinate") {
       const lines = guideLines(s);
+      const canShuffle = s.decision?.decision !== "visit" && !s.session.groupDeleted &&
+        s.rounds.at(-1).eventIds.length > 1 && s.participants.length > 0;
       content = `<h3>확인이 필요한 사항</h3>
         ${lines.length ? `<ul class="gwp-guide">${lines.map((line) => `<li>${h(line)}</li>`).join("")}</ul>` : '<p>투표에서 확인된 조율 사항이 없어요.</p>'}
         <ul id="gwp-coordinate-access" class="gwp-guide" ${G.accessNotes?.length ? "" : "hidden"}>${(G.accessNotes || []).map((line) => `<li>${h(line)}</li>`).join("")}</ul>
@@ -279,7 +267,9 @@ const GWPlay = (() => {
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="제안할 전시와 이유를 적어 주세요."></textarea></label>
           <button class="btn wire-primary">보내기</button>
         </form>` : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
-        <button class="btn outline" data-action="gwp-screen" data-id="threads">메시지 확인하기${(s.messageReplies || []).some((item) => item.reply && !item.read_at && !G.reads.has(item.id)) ? " · 새 답장" : ""}</button>`;
+        <button class="btn outline" data-action="gwp-screen" data-id="threads">메시지 확인하기${(s.messageReplies || []).some((item) => item.reply && !item.read_at && !G.reads.has(item.id)) ? " · 새 답장" : ""}</button>
+        ${canShuffle ? '<button class="btn outline" data-action="gwp-screen" data-id="shuffle">순서 섞기</button>' : ""}
+        ${d.status === "closed" ? '<button class="btn outline" data-action="gwp-shared-results">결과 함께 보기</button>' : ""}`;
     } else if (name === "prep") {
       content = integratedPrep(s);
     } else if (name === "contact") {
@@ -317,144 +307,32 @@ const GWPlay = (() => {
       )
       .join("")}</div>`;
   }
-  function responsesSection(s) {
-    const current = s.rounds.at(-1);
-    // 다시 고르기를 일부에게만 보냈으면 그 사람들만 보여 준다
-    const rows = s.participants
-      .filter((p) => !current.recipientIds || current.recipientIds.includes(p.clientId))
-      .map(
-        (p) =>
-          `<li class="gwp-person-block"><b>${h(p.alias)}</b>${p.current ? answerChips(s, current.eventIds, p.current.answers) : `<p class="sub">${COPY.notYet}</p>`}</li>`,
-      )
-      .join("");
-    const older = s.rounds.slice(0, -1).reverse();
-    const history = older.length
-      ? `<details class="gwp-history"><summary>${COPY.olderRounds}</summary>${older
-          .map(
-            (r) =>
-              `<div class="gwp-old-round"><strong>${COPY.roundLabel(r.no)}</strong>${
-                s.participants
-                  .filter((p) => p.rounds[r.id])
-                  .map(
-                    (p) =>
-                      `<div><small>${h(p.alias)}</small>${answerChips(s, r.eventIds, p.rounds[r.id].answers)}</div>`,
-                  )
-                  .join("") || '<p class="sub">응답 없음</p>'
-              }</div>`,
-          )
-          .join("")}</details>`
-      : "";
-    return `<section class="panel gwp"><h3>${COPY.responsesTitle} · ${COPY.roundLabel(current.no)}</h3>${current.reason ? `<p class="sub">${h(current.reason)}</p>` : ""}
-      ${rows ? `<ul class="gwp-people">${rows}</ul>` : `<p class="sub">${COPY.noParticipants}</p>`}${history}</section>`;
-  }
-
-  // ── ③ 조율 안내 + 방문 결정 ─────────────────────────────────────────────
   function guideLines(s) {
-    const c = s.cases;
+    const { waiting, noLike, multiLike, responded, likedByAll, dislikedBySomeone } = s.cases;
     const lines = [];
-    if (c.waiting.length) lines.push(COPY.guideWaiting(c.waiting.join(", ")));
-    for (const name of c.noLike) lines.push(COPY.guideNoLike(name));
-    for (const m of c.multiLike) lines.push(COPY.guideMultiLike(m.alias, titles(s, m.eventIds)));
-    if (c.responded > 1 && c.likedByAll.length) lines.push(COPY.guideAll(titles(s, c.likedByAll)));
-    if (c.dislikedBySomeone.length) lines.push(COPY.guideDislike(titles(s, c.dislikedBySomeone)));
+    if (waiting.length) lines.push(COPY.guideWaiting(waiting.join(", ")));
+    for (const name of noLike) lines.push(COPY.guideNoLike(name));
+    for (const item of multiLike) lines.push(COPY.guideMultiLike(item.alias, titles(s, item.eventIds)));
+    if (responded > 1 && likedByAll.length) lines.push(COPY.guideAll(titles(s, likedByAll)));
+    if (dislikedBySomeone.length) lines.push(COPY.guideDislike(titles(s, dislikedBySomeone)));
     return lines;
   }
   function visitChoice(s, id, name, checked = false, required = false) {
     const event = s.events[id];
     return `<label class="wire-visit-choice">${event?.image ? `<img src="${h(event.image)}" alt="">` : `<span class="wire-visit-thumb" aria-hidden="true"></span>`}<span><strong>${h(titleOf(s,id))}</strong><small>${h([event?.period,event?.venue].filter(Boolean).join(" · "))}</small></span><input type="radio" name="${name}" value="${h(id)}" ${checked ? "checked" : ""} ${required ? "required" : ""}></label>`;
   }
-  function decisionSection(s) {
-    if (s.session.groupDeleted) return "";
-    const d = s.decision;
-    const label = d ? COPY.decisions[d.decision] + (d.event_id ? ` · ${titleOf(s, d.event_id)}` : "") : "";
-    return `<section class="panel gwp"><h3>${COPY.decisionTitle}</h3>
-      ${d ? `<p class="gw-explain-ok">${h(COPY.decisionNow(label))}${d.reason ? ` — ${h(d.reason)}` : ""}</p>` : ""}
-      ${d?.decision === "visit" ? "" : `<button class="btn wire-primary" data-action="gwp-screen" data-id="visit-select">방문 결정하기</button>`}
-      ${s.visitSchedule ? `<p>${h(s.visitCard?.venue || "")} · ${h(s.visitSchedule.date)} ${h(s.visitSchedule.time)} · 참여 예정 ${s.visitPrep.visitParticipants?.length ?? "미정"}명</p>
-      <p>${({planned:"방문 예정", completed:"방문 완료", cancelled:"방문 취소"})[s.visitSchedule.status]} ${s.visitSchedule.status === "planned" && s.visitSchedule.days >= 0 ? " · " + (s.visitSchedule.days ? "D-" + s.visitSchedule.days : "D-day") : ""} · 준비 ${(s.visitPrep.checklist || []).filter((item) => item.startsWith("1:")).length}/${(s.visitPrep.checklist || []).length}</p>` : d?.decision === "visit" ? "<p>방문 날짜를 정해 주세요.</p>" : ""}
-      ${d?.decision === "visit" ? '<button class="btn outline" data-action="gwp-screen" data-id="prep">방문 준비하기</button>' : ""}${s.visitSchedule?.status === "planned" ? shareVisitView(s) : ""}
-      ${
-        s.decisions.length
-          ? `<details class="gwp-history"><summary>${COPY.history}</summary><ul class="gwp-log">${s.decisions
-              .map(
-                (x) =>
-                  `<li>${h(timeText(x.created_at))} · ${h(COPY.decisions[x.decision])}${x.event_id ? " · " + h(titleOf(s, x.event_id)) : ""}${x.reason ? " — " + h(x.reason) : ""}</li>`,
-              )
-              .join("")}</ul></details>`
-          : ""
-      }</section>`;
-  }
-
-  // ── ④ 다시 고르기 ───────────────────────────────────────────────────────
-  function basketTitle(id) {
-    const e = S.details[id] || S.events.find((x) => x.id === id);
-    return e?.fields?.title?.value || id;
-  }
-  function roundSection(s) {
-    const current = s.rounds.at(-1);
-    const draft = G.roundDraft?.sessionId === s.session.id && G.roundDraft.roundNo === current.no ? G.roundDraft : null;
-    const extra = draft?.extra || S.selected.filter((id) => !current.eventIds.includes(id));
-    const candidate = (id, name, selected) =>
-      `<label><input type="checkbox" name="eventIds" value="${h(id)}" ${selected ? "checked" : ""}> ${h(name)}</label>`;
-    return `<section class="panel gwp"><h3>${COPY.roundTitle}</h3><p class="sub">${COPY.roundHelp}</p>
-      <form id="gwp-round-form">
-        <fieldset class="gwp-checks"><legend>${COPY.keep}</legend>${current.eventIds.map((id) => candidate(id, titleOf(s, id), draft?.checked.has(id))).join("")}</fieldset>
-        <fieldset class="gwp-checks"><legend>${COPY.add}</legend>
-          ${extra.map((id) => candidate(id, basketTitle(id), !draft || draft.checked.has(id))).join("")}
-          <button type="button" class="btn outline" data-action="gwp-round-browse">전시 추가하기</button>
-        </fieldset>
-        <label class="field">${COPY.roundReason}<input name="reason" value="${h(draft?.reason || "")}" maxlength="500" autocomplete="off"></label>
-        ${roundRecipients(s, draft)}
-        <button type="submit" class="btn outline">${COPY.makeRound}</button>
-        <div data-round-feedback aria-live="polite"></div>
-      </form></section>`;
-  }
-
   // 받는 사람: 이 투표에 초대된 참여자 중에서 고른다(처음에는 모두 선택).
-  function roundRecipients(s, draft) {
+  function roundRecipients(s) {
     const people = s.participants;
-    const chosen = (id) => (draft?.recipients ? draft.recipients.has(id) : true);
     const group = s.session.groupName
       ? `<label class="field">보낼 그룹<select disabled><option>${h(s.session.groupName)} · 참여자 ${people.length}명</option></select></label>`
       : "";
     return `<h3>${COPY.roundTo}</h3>${group}<div class="wire-recipients gwp-round-recipients">${
       people.length
-        ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="roundRecipientAll" ${people.every((p) => chosen(p.clientId)) ? "checked" : ""}></label>` +
-          people.map((p) => `<label><span class="wire-avatar" aria-hidden="true">${h(p.alias.slice(0, 1))}</span><strong>${h(p.alias)}</strong><input type="checkbox" name="roundRecipient" value="${h(p.clientId)}" ${chosen(p.clientId) ? "checked" : ""}></label>`).join("")
+        ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="roundRecipientAll" checked></label>` +
+          people.map((p) => `<label><span class="wire-avatar" aria-hidden="true">${h(p.alias.slice(0, 1))}</span><strong>${h(p.alias)}</strong><input type="checkbox" name="roundRecipient" value="${h(p.clientId)}" checked></label>`).join("")
         : '<p class="sub">이 투표에 참여자가 없어요.</p>'
     }</div>`;
-  }
-
-  function browsingRound() {
-    return !!G.roundDraft?.browsing && G.roundDraft.sessionId === S.results?.id;
-  }
-
-  function rememberRound(form, summary) {
-    const round = summary.rounds.at(-1);
-    const fields = new FormData(form);
-    const current = round.eventIds;
-    G.roundDraft = {
-      sessionId: summary.session.id, roundNo: round.no, current, browsing: true,
-      reason: fields.get("reason"),
-      checked: new Set(fields.getAll("eventIds")),
-      recipients: new Set(fields.getAll("roundRecipient")),
-      extra: [...form.querySelectorAll('[name="eventIds"]')].map((input) => input.value).filter((id) => !current.includes(id)),
-    };
-  }
-
-  function returnToRound(event) {
-    if (!browsingRound()) return false;
-    const draft = G.roundDraft;
-    if (event) {
-      S.details[event.id] = event;
-      if (!draft.current.includes(event.id) && !draft.extra.includes(event.id)) draft.extra.push(event.id);
-      draft.checked.add(event.id);
-    }
-    draft.browsing = false;
-    S.page = "resultDetail";
-    render();
-    document.getElementById("gwp-round-form")?.scrollIntoView({ block: "start" });
-    return true;
   }
 
   // ut.js resultsDetailView()가 부른다
@@ -480,12 +358,10 @@ const GWPlay = (() => {
     }
     if (S.resultMode === "participant") return "";
     const visit = s.decision?.decision === "visit";
-    return `<details class="wire-result-tools"><summary>투표 및 방문 관리</summary>
-      ${d.status === "open" ? `<button class="btn outline" data-action="close-session" data-id="${h(d.id)}">투표 끝내기</button>` : '<button class="btn outline" data-action="result-mode" data-value="shared">결과 함께 보기</button>'}
-      ${responsesSection(s)}${decisionSection(s)}${roundSection(s)}</details>
-      <div class="wire-result-actions"><button class="btn wire-add" data-action="gwp-screen" data-id="coordinate">조율하기</button>
-      ${s.session.groupDeleted ? "" : `<button class="btn wire-primary" data-action="gwp-screen" data-id="${visit ? "prep" : "visit-select"}">${visit ? "방문 준비하기" : "방문 결정하기"}</button>`}</div>
-      `;
+    return `<div class="wire-result-actions">
+      <button class="btn wire-add" data-action="gwp-screen" data-id="coordinate">조율하기</button>
+      ${s.session.groupDeleted ? "" : `<button class="btn wire-primary" data-action="gwp-screen" data-id="${visit ? "prep" : "visit-select"}">${visit ? "방문 준비하기" : "방문 결정하기"}</button>`}
+    </div>`;
   }
 
   // ── 동작 ───────────────────────────────────────────────────────────────
@@ -493,6 +369,12 @@ const GWPlay = (() => {
   async function run(action, el) {
     const sessionId = S.results?.id;
     switch (action) {
+      case "gwp-shared-results":
+        G.screen = null;
+        S.resultMode = "shared";
+        render();
+        window.scrollTo(0, 0);
+        return true;
       case "gwp-open-reply": {
         const row = G.replies.find((reply) => String(reply.id) === el.dataset.id);
         if (!row) throw Error("이 알림을 다시 확인해 주세요.");
@@ -510,19 +392,6 @@ const GWPlay = (() => {
         window.scrollTo(0, 0);
         return true;
       }
-      case "gwp-round-browse": {
-        rememberRound(el.form, G.summary[sessionId]);
-        S.page = "search";
-        render();
-        await search();
-        return true;
-      }
-      case "gwp-round-return":
-        return returnToRound();
-      case "gwp-round-edit":
-        rememberRound(el.form, G.summary[sessionId]);
-        await openExplanationEditor(el.dataset.id);
-        return true;
       case "gwp-visit-share":
       case "gwp-revoke-visit":
       case "gwp-copy-visit":
@@ -544,11 +413,13 @@ const GWPlay = (() => {
           const s = G.summary[id];
           const text = [s.visitCard.title, s.visitSchedule.date, s.visitSchedule.time, s.visitSchedule.meeting, url].filter(Boolean).join("\n");
           if (action === "gwp-native-visit" && navigator.share) await navigator.share({ title: "고루다 방문 안내", url });
-          else await navigator.clipboard.writeText(action === "gwp-copy-visit-text" ? text : url);
+          else if (action === "gwp-copy-visit-text") await navigator.clipboard.writeText(text);
+          else await copyLink(url);
         }
         return true;
       }
       case "gwp-person":
+      case "gwp-thread":
       case "gwp-coordinate-person":
         G.screen = { sessionId, name: action === "gwp-person" ? "person" : "coordinate", clientId: el.dataset.id };
         render();
@@ -671,10 +542,11 @@ const GWPlay = (() => {
       return true;
     }
     if (form.id === "gwp-round-form") {
-      const eventIds = fd.getAll("eventIds");
+      const current = G.summary[sessionId].rounds.at(-1);
+      const eventIds = current.eventIds;
       const feedback = form.querySelector("[data-round-feedback]");
-      if (eventIds.length < 1 || eventIds.length > 10) {
-        feedback.textContent = "새 후보를 1~10개 골라 주세요.";
+      if (eventIds.length < 2) {
+        feedback.textContent = "후보가 두 개 이상일 때 순서를 섞을 수 있어요.";
         return true;
       }
       const recipientIds = fd.getAll("roundRecipient");
@@ -687,22 +559,11 @@ const GWPlay = (() => {
       button.disabled = true;
       feedback.textContent = "";
       try {
-        const sent = new Set(G.summary[sessionId].rounds.flatMap((round) => round.eventIds));
-        const missing = (await Promise.all(eventIds.filter((id) => !sent.has(id)).map(async (id) => {
-          const result = await api("/api/worker/explanations/" + encodeURIComponent(id));
-          return result.text?.trim() ? null : id;
-        }))).filter(Boolean);
-        if (missing.length) {
-          feedback.innerHTML = '<p class="error">새 후보의 쉬운 설명을 저장한 뒤 다시 시작해 주세요.</p>' +
-            missing.map((id) => `<button type="button" class="btn outline" data-action="gwp-round-edit" data-id="${h(id)}">${h(basketTitle(id))} · 쉬운 설명 작성</button>`).join("");
-          return true;
-        }
         const result = await post(`/api/play/sessions/${encodeURIComponent(sessionId)}/rounds`, {
           eventIds,
-          reason: String(fd.get("reason") || "").trim(),
+          shuffleFrom: current.id,
           recipientIds,
         });
-        G.roundDraft = null;
         G.screen = { sessionId, name: "round-ready", roundNo: result.roundNo, count: eventIds.length, people: recipientIds.length };
         render();
         S.results = await api("/api/ut/results/" + encodeURIComponent(sessionId));
@@ -731,5 +592,5 @@ const GWPlay = (() => {
     }
   });
 
-  return { panel, peopleView, screen, run, submit, browsingRound, returnToRound, refreshReplies, unreadCount, homeReplyCard, replyNotifications };
+  return { panel, peopleView, screen, run, submit, refreshReplies, unreadCount, homeReplyCard, replyNotifications };
 })();

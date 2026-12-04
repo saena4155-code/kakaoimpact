@@ -273,7 +273,7 @@ function recordsTab() {
           <span class="pl-record-sticker" aria-hidden="true">${sticker?.emoji || ""}</span>
           <strong>${h(event.title)}${sticker ? `<span class="pl-sr">: ${h(sticker.label)}</span>` : ""}</strong></li>`;
       }).join("")}</ul></article>`).join("")}</section>`).join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}
-    ${shared.length ? `<h2>결과 함께 보기</h2>${shared.map((r) => `<details class="pl-shared-results"><summary>${h(r.groupName || "함께 고르기")} · ${r.roundNo}번째 · ${h(r.events.map((event) => event.title).join(" / "))}</summary><button class="pl-secondary" data-act="shared-results" data-id="${h(r.roundId)}">결과 불러오기</button><div aria-live="polite"></div></details>`).join("")}` : ""}</section>`;
+    ${shared.length ? `<h2>결과 함께 보기</h2>${shared.map((r) => `<section class="pl-shared-results"><h3>${h(r.groupName || "함께 고르기")} · ${r.roundNo}번째 · ${h(r.events.map((event) => event.title).join(" / "))}</h3><button class="pl-secondary" data-act="shared-results" data-id="${h(r.roundId)}">결과 불러오기</button><div aria-live="polite"></div></section>`).join("")}` : ""}</section>`;
 }
 
 const MOODS = { good: "😊 좋았어요", okay: "😐 보통이었어요", bad: "🙁 별로였어요" };
@@ -480,7 +480,7 @@ function helpTab() {
   return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기">‹</button><h1>사용 방법</h1></header>
     ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="pl-setting-icon is-speaker" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
     <h2>이렇게 하면 돼요</h2><ol>${helpSteps.map(([title, description, visual], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><div class="pl-help-visual" aria-hidden="true">${visual}</div><p>${h(description)}</p></li>`).join("")}</ol>
-    <div class="pl-settings-card"><button class="pl-setting-row" data-act="nav" data-id="visits">갈 곳</button>${P.home?.mode === "account" ? '<a class="pl-setting-row" href="/main#profile">내 정보</a>' : ""}</div></section>`;
+    </section>`;
 }
 
 function tabsView() {

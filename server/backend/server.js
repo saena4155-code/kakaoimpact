@@ -77,6 +77,7 @@ const STATIC = {
   "/play.js": "play.js",
   "/play.css": "play.css",
   "/mobile-frame.css": "mobile-frame.css",
+  "/PretendardVariable.woff2": "PretendardVariable.woff2",
   // 일반 사용자 탐색 화면(이메일 로그인)
   "/auth": "auth.html",
   "/auth.html": "auth.html",
@@ -120,6 +121,7 @@ const MIME = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
+  woff2: "font/woff2",
   webmanifest: "application/manifest+json; charset=utf-8",
   png: "image/png",
   webp: "image/webp",
@@ -140,6 +142,7 @@ function handler(
 ) {
   const db = core.db;
   const superAdmin = createSuperAdmin(db);
+  const oauthStartLimit = rateLimiter(30, 5 * 60 * 1000);
   const authLimit = rateLimiter(10, 15 * 60 * 1000); // 가입·로그인: 15분 10회
 
   const events = createEvents(db, accessibility);
@@ -267,7 +270,10 @@ function handler(
           const flow = u.searchParams.get("app") === "ut" ? { role, invite: /^[A-F0-9]{6}$/.test(invite) ? invite : "", qr: /^[A-Za-z0-9_-]{43}$/.test(qr) ? qr : "", withdraw: role === null && u.searchParams.get("withdraw") === "1" } : null;
           if (flow) flow.chooseRole = !flow.withdraw && role === null && u.searchParams.get("start") === "1";
           if (flow && role !== null && !ROLES.includes(role)) throw httpError(400, "이용 방법을 선택하세요.");
-          if (flow && !authLimit(ip + ":social")) throw httpError(429, "잠시 후 다시 시도하세요.");
+          if (!oauthStartLimit(ip)) {
+            if (flow) return redirect(mobileOAuthReturn(flow, { oauth_error: "rate_limited" }));
+            throw httpError(429, "카카오 로그인 요청이 많아요. 5분 뒤 다시 시도해 주세요.");
+          }
           const started = social.begin(provider, origin, flow);
           if (started.error) {
             if (flow) return redirect(mobileOAuthReturn(flow, { oauth_error: "unconfigured" }));

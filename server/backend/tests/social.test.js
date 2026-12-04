@@ -159,6 +159,14 @@ test("지원자·참여자 소셜 가입, 역할 유지 및 일회용 세션 교
     assert.equal((await request("/api/mobile/profile", { ...headers, Origin: "https://other.example" }, "PUT", { nickname: "새 이름" })).status, 403);
     assert.equal((await request("/api/play/me", headers)).status, 200);
     assert.equal((await request("/api/mobile/profile", headers, "PUT", { nickname: "다른 이름" })).status, 409);
+    for (let i = 0; i < 26; i++) {
+      const response = await request("/api/oauth/kakao?app=ut&role=participant");
+      assert.equal(new URL(response.headers.get("location")).hostname, "kauth.kakao.com");
+    }
+    const busy = await request("/api/oauth/kakao?app=ut&role=participant&join=ABC123");
+    const retry = new URL(busy.headers.get("location"), origin);
+    assert.equal(retry.searchParams.get("oauth_error"), "rate_limited");
+    assert.equal(retry.searchParams.get("join"), "ABC123");
     assert.equal(t.db.get("SELECT count(*) AS n FROM mobile_users").n, 2);
     assert.equal(t.db.get("SELECT count(*) AS n FROM auth_users").n, 0);
   } finally {

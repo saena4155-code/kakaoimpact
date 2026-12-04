@@ -1,14 +1,31 @@
 /* Mobile wireframe viewport: 402 × 874 CSS pixels. */
 /* 스크롤바가 생기거나 없어져도 화면이 옆으로 밀리지 않게 자리를 늘 잡아 둔다(PC) */
+@font-face {
+  font-family: "Goruda Pretendard";
+  src: url("/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
 html {
   scrollbar-gutter: stable;
 }
 
 :root {
   --gw-design-width: 402px;
-  --gw-gutter: 20px;
+  --gw-font-sans: "Goruda Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif;
+  --gw-body-tracking: -.0375em;
+  --gw-heading-tracking: -.01875em;
+  font-family: var(--gw-font-sans);
+  --gw-gutter: clamp(12px, 5.2vw, 20px);
   --gw-status-dead-zone: max(62px, env(safe-area-inset-top, 0px));
   --gw-content-width: calc(min(100%, var(--gw-design-width)) - 2 * var(--gw-gutter));
+}
+
+#app :is(button, input, textarea, select),
+#play :is(button, input, textarea, select) {
+  font-family: inherit;
 }
 
 #app,

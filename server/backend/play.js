@@ -680,11 +680,16 @@ function createPlay(db, { events, cards, mobile }) {
   // 조율·재선택: 기존 후보 일부 + 새 후보를 섞어 새 라운드를 연다. 이전 라운드 응답은 그대로 남는다.
   function newRound(workerId, sessionId, input) {
     const s = ownSession(workerId, sessionId);
-    const ids = input.eventIds;
-    const reason = String(input.reason || "").trim();
+    const last = latestRound(s);
+    const shuffle = input.shuffleFrom !== undefined;
+    if (shuffle && (input.shuffleFrom !== last.id || latestDecision(s.id)?.decision === "visit" ||
+        (s.group_id && db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NOT NULL", [s.group_id]))))
+      throw httpError(409, "투표가 바뀌었어요. 결과를 다시 확인해 주세요.");
+    const ids = shuffle ? last.eventIds : input.eventIds;
+    const reason = shuffle ? "" : String(input.reason || "").trim();
     if (
       !Array.isArray(ids) ||
-      ids.length < 1 ||
+      ids.length < (shuffle ? 2 : 1) ||
       ids.length > MAX_EVENTS ||
       new Set(ids).size !== ids.length ||
       ids.some((x) => typeof x !== "string" || x.length > 200)
@@ -702,12 +707,11 @@ function createPlay(db, { events, cards, mobile }) {
         throw httpError(400, "다시 고르기를 받을 사람을 골라 주세요.");
       if (recipients.length === invited.size) recipients = null;
     }
-    const last = latestRound(s);
     const order = reorderFrom(last.eventIds, ids);
     let round;
     db.tx(() => {
       // 이미 이 투표에 있던 전시는 보낸 카드를 그대로 쓰고, 새 전시만 지원자 설명을 복사한다.
-      cards.snapshot(workerId, s.id, ids);
+      if (!shuffle) cards.snapshot(workerId, s.id, ids);
       round = { id: crypto.randomUUID(), no: last.round_no + 1 };
       db.run(
         "INSERT INTO play_rounds(id,session_id,round_no,event_ids,reason,created_by,created_at,recipient_ids) VALUES(?,?,?,?,?,?,?,?)",

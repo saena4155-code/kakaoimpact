@@ -283,9 +283,11 @@ test("결과 요약(좋아요 0개·여러 개) → 방문 결정 → 조율 새
     const order = async (roundId) =>
       (await t.call("GET", "/api/play/rounds/" + roundId, { cookie: people["가람"] })).json.cards.map((c) => c.id);
     const before = await order(nr.json.roundId);
-    const again = await t.call("POST", `/api/play/sessions/${session.id}/rounds`, { token, body: { eventIds: before } });
+    const shufflePath = `/api/play/sessions/${session.id}/rounds`;
+    const again = await t.call("POST", shufflePath, { token, body: { shuffleFrom: nr.json.roundId } });
     assert.equal(again.status, 201);
     assert.deepEqual(await order(again.json.roundId), [...before].reverse());
+    assert.equal((await t.call("POST", shufflePath, { token, body: { shuffleFrom: nr.json.roundId } })).status, 409);
 
     // 다시 고르기를 고른 사람(가람)에게만 보내면 다른 참여자에게는 새 후보가 가지 않는다
     const people0 = (await t.call("GET", "/api/play/sessions/" + session.id, { token })).json.participants;
@@ -528,6 +530,10 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.ok(newcomerRound);
     assert.ok(!newcomerHome.todo.some((item) => item.sessionId === restricted.json.id));
     assert.equal((await t.call("POST", `/api/play/rounds/${newcomerRound.roundId}/confirm`, { token: newcomer, body: { answers } })).status, 200);
+    const expandPath = `/api/ut/sessions/${restricted.json.id}/all-members`;
+    assert.equal((await t.call("POST", expandPath, { token: newcomer, body: {} })).status, 403);
+    assert.equal((await t.call("POST", expandPath, { token, body: {} })).status, 200);
+    assert.ok((await t.call("GET", "/api/play/me", { token: newcomer })).json.todo.some((item) => item.sessionId === restricted.json.id));
 
     // 다른 지원자의 그룹으로는 투표를 열 수 없다
     const other = await t.call("POST", "/api/mobile/register", {
