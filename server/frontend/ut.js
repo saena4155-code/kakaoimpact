@@ -292,12 +292,12 @@ async function loadProposals() {
 let candidateOrigin;
 let copyToastTimer;
 
-async function copyLink(url) {
+async function copyLink(url, message = "링크가 복사되었어요.") {
   await navigator.clipboard.writeText(url);
   const toast = document.getElementById("link-copy-toast");
   clearTimeout(copyToastTimer);
   toast.classList.add("is-visible");
-  toast.textContent = "링크가 복사되었어요.";
+  toast.textContent = message;
   copyToastTimer = setTimeout(() => {
     toast.classList.remove("is-visible");
     toast.textContent = "";
@@ -520,9 +520,15 @@ async function loadHomeActivity() {
   S.homeActivity = {groupId,id:vote.id,title:visit?.title,image:visit?.photos?.[0] || visit?.image,visit:!!visit,date:visit ? schedule?.date : "",days:visit ? schedule?.days : undefined,
     invited:detail.cases?.invited || 0,responded:detail.cases?.responded || 0};
 }
+// Figma 「지원자 - 그룹」: 그룹 만들기·참여 코드·그룹 설정·그룹 멤버 화면이 같은 머리말을 쓴다.
+function groupHeader(title, { back = "", close = "" } = {}) {
+  const icon = (name, label, attrs) => `<button type="button" class="gw-group-icon-btn" ${attrs} aria-label="${label}"><span class="ds-icon ds-icon-mask ds-icon-${name}" aria-hidden="true"></span></button>`;
+  return `<header class="gw-group-header">${back ? icon("back", "뒤로", back) : "<span></span>"}<h2>${title}</h2>${close ? icon("close", "닫기", close) : "<span></span>"}</header>`;
+}
 function groupCreateView() {
-  return `<section class="goruda-flow goruda-group-screen"><header><button class="back" data-action="page" data-value="groups" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h2>그룹 만들기</h2></header>
-  <form id="group-form"><label class="field">그룹 이름<input name="name" required maxlength="30" placeholder="예: 햇살반" autocomplete="off"></label><button class="btn" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "만들기"}</button></form></section>`;
+  return `<section class="gw-group-screen">${groupHeader("그룹 만들기", { back: 'data-action="page" data-value="groups"' })}
+  <form id="group-form" class="gw-group-form"><label class="gw-group-field"><span>그룹 이름</span><input name="name" required maxlength="30" placeholder="예: 햇살반" autocomplete="off"></label>
+    <div class="gw-group-bottom"><button class="ds-btn ds-btn-large" ${S.groupCreating ? "disabled" : ""}>${S.groupCreating ? "만드는 중…" : "만들기"}</button></div></form></section>`;
 }
 function navigationOrigin() {
   return { page: S.page, scrollY: window.scrollY };
@@ -539,24 +545,29 @@ function groupCodeView() {
   if (!g) return groupsView();
   const qr = S.groupQr?.id === g.id ? S.groupQr : null;
   const url = qr?.url || inviteUrl(g.code);
-  return `<section class="goruda-flow goruda-code goruda-group-screen"><header><h2>참여 코드</h2><button class="back" data-action="group-code-back" aria-label="닫기"><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></header>
-    ${S.newGroup?.id === g.id ? "<h3>참여 코드가 생성됐어요!</h3>" : ""}<p>참여 코드 또는 링크를 복사해서 전달해 주세요.</p>
-    <div class="panel group-wire-card">${qr?.image ? `<img class="gw-qr-image" src="${h(qr.image)}" alt="그룹 참여 QR코드">` : `<p class="sub" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button class="back" data-action="group-qr" data-id="${h(g.id)}">다시 불러오기</button>`}
-    <button class="group-wire-code" data-action="copy-code" data-code="${h(g.code)}" aria-label="참여 코드 ${h(g.code)} 복사">${h(g.code)}</button>
-    <button class="group-wire-url" data-action="copy-group-link" data-url="${h(url)}" title="${h(url)}">↗ ${h(url)}</button>
-    ${qr?.image ? '<button class="back goruda-qr-link" data-action="zoom-qr">QR코드 확대하기</button>' : ""}</div>
-    <p>참여 코드 링크를 통해 접속한 사람은<br>그룹에 바로 가입할 수 있어요.</p>
-    <div class="group-wire-footer"><button class="btn" data-action="share-invite" data-code="${h(g.code)}" data-url="${h(url)}">링크 공유하기</button></div></section>`;
+  return `<section class="gw-group-screen gw-group-code">${groupHeader("참여 코드", { close: 'data-action="group-code-back"' })}
+    <div class="gw-group-content">
+      <section class="gw-group-code-section"><div class="gw-group-code-title">${S.newGroup?.id === g.id ? "<h3>참여 코드가 생성됐어요!</h3>" : ""}<p>참여 코드 또는 링크를 복사해서 전달해 주세요.</p></div>
+        <div class="ds-card gw-group-code-card">${qr?.image ? `<div class="ds-code-qr gw-group-qr"><img class="gw-qr-image" src="${h(qr.image)}" alt="그룹 참여 QR코드"></div>` : `<p class="ds-card-info" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button type="button" class="gw-home-text-link" data-action="group-qr" data-id="${h(g.id)}">다시 불러오기</button>`}
+          <div class="gw-group-code-box"><button type="button" class="gw-group-code-value" data-action="copy-code" data-code="${h(g.code)}" aria-label="참여 코드 ${h(g.code)} 복사">${h(g.code)}</button>
+            <button type="button" class="gw-group-link" data-action="copy-group-link" data-url="${h(url)}" title="${h(url)}" aria-label="참여 링크 복사"><span class="ds-icon ds-icon-mask ds-icon-link ds-icon-16" aria-hidden="true"></span><span>${h(url)}</span></button></div>
+          ${qr?.image ? '<button type="button" class="gw-home-text-link" data-action="zoom-qr">QR코드 확대하기</button>' : ""}</div></section>
+      <p class="gw-group-note">참여 코드 링크를 통해 접속한 사람은<br>그룹에 바로 가입할 수 있어요.</p></div>
+    <div class="gw-group-bottom"><button type="button" class="ds-btn ds-btn-large" data-action="share-invite" data-code="${h(g.code)}" data-url="${h(url)}">링크 공유하기</button></div></section>`;
 }
 function groupManageView(members) {
   const g = S.groups.find((group) => group.id === S.groupId);
   if (!g) return groupsView();
-  return `<section class="goruda-flow goruda-group-screen"><header><button class="back" data-action="page" data-value="${S.groupManageOrigin || "home"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h2>${members ? "그룹 멤버" : "그룹 설정"}</h2></header>
-    <h3>${members ? "참여 중 멤버" : "그룹 정보"}</h3><div class="panel group-wire-card">${members
-      ? g.members?.map((m) => `<div class="group-wire-row"><span>${h(m.nickname)}</span><button class="back group-wire-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}">제외</button></div>`).join("") || "<p>참여 중인 멤버가 없어요.</p>"
-      : [["이름", g.name], ["생성", g.createdAt?.slice(0, 10).replaceAll("-", ".")], ["코드", g.code]].map(([label, value]) => `<div class="group-wire-row"><small>${label}</small><span>${h(value || "")}</span></div>`).join("")}</div>
-    ${members ? `<button class="goruda-row group-wire-link" data-action="open-group-code" data-id="${h(g.id)}">참여 코드 <span aria-hidden="true">›</span></button>${sharedDeviceView(g)}`
-      : `<section><h3>전시 탐색 설정</h3>${catalogSettings(g)}</section><button type="button" class="goruda-row group-wire-link" data-action="worker-group-history">지난 방문 기록 <span class="ds-icon ds-icon-right" aria-hidden="true"></span></button><button class="goruda-row group-wire-link gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제 <span aria-hidden="true">›</span></button>`}</section>`;
+  const arrow = '<span class="ds-icon ds-icon-mask ds-icon-right ds-icon-16" aria-hidden="true"></span>';
+  const rows = members
+    ? (g.members?.length ? g.members.map((m) => `<div class="ds-table-row gw-group-member"><span>${h(m.nickname)}</span><button type="button" class="gw-group-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}" aria-label="${h(m.nickname)} 제외">제외</button></div>`).join("<hr>") : '<p class="ds-card-info">참여 중인 멤버가 없어요.</p>')
+    : [["이름", g.name], ["생성", g.createdAt?.slice(0, 10).replaceAll("-", ".")], ["코드", g.code]].map(([label, value]) => `<div class="gw-group-meta-row"><span>${label}</span><span>${h(value || "")}</span></div>`).join("<hr>");
+  return `<section class="gw-group-screen">${groupHeader(members ? "그룹 멤버" : "그룹 설정", { back: `data-action="page" data-value="${S.groupManageOrigin || "home"}"` })}
+    <div class="gw-group-content">
+      <section class="gw-group-section-block${members ? " is-members" : ""}"><h3>${members ? "참여 중 멤버" : "그룹 정보"}</h3><div class="${members ? "ds-card-table gw-group-members" : "ds-card-table is-meta"}">${rows}</div></section>
+      ${members ? `<button type="button" class="ds-btn ds-btn-list" data-action="open-group-code" data-id="${h(g.id)}">참여 코드${arrow}</button>${sharedDeviceView(g)}`
+        : `<section class="gw-group-section-block"><h3>전시 탐색 설정</h3>${catalogSettings(g)}</section><button type="button" class="ds-btn ds-btn-list" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제${arrow}</button>`}
+    </div></section>`;
 }
 const groupProfileColors = { green: "초록색", pink: "분홍색", yellow: "노란색" };
 
@@ -1373,8 +1384,7 @@ async function run(action, el) {
         break;
       }
       case "copy-code":
-        await navigator.clipboard.writeText(el.dataset.code);
-        alert("참여 코드를 복사했어요.");
+        await copyLink(el.dataset.code, "참여 코드가 복사되었어요.");
         break;
       case "copy-invite":
         await copyLink(inviteUrl(el.dataset.code));

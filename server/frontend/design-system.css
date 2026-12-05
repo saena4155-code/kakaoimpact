@@ -164,8 +164,8 @@ button, input, select, textarea { font-family: inherit; }
 .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-height: 0; border: 1px solid transparent; font-family: inherit; text-decoration: none; cursor: pointer; }
 .ds-btn:disabled, .ds-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
-/* BtnLarge 320×52 */
-.ds-btn-large { inline-size: 100%; min-block-size: 52px; padding: 12px 0; border-radius: var(--ds-radius-20); background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+/* BtnLarge 320×56 (화면 시안 기준) */
+.ds-btn-large { inline-size: 100%; min-block-size: 56px; padding: 16px 0; border: 0; border-radius: var(--ds-radius-12); background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); font-weight: 700; letter-spacing: 0; box-shadow: var(--ds-shadow-btn-pri); }
 .ds-btn-large.is-secondary { background: var(--ds-pink-100); color: var(--ds-pink-700); }
 
 /* BtnMid 280×48 */
