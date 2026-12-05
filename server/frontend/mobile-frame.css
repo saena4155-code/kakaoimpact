@@ -1,25 +1,14 @@
 /* Mobile wireframe viewport: 402 × 874 CSS pixels. */
 /* 스크롤바가 생기거나 없어져도 화면이 옆으로 밀리지 않게 자리를 늘 잡아 둔다(PC) */
-@font-face {
-  font-family: "Goruda Pretendard";
-  src: url("/PretendardVariable.woff2") format("woff2");
-  font-weight: 45 920;
-  font-style: normal;
-  font-display: swap;
-}
-
 html {
   scrollbar-gutter: stable;
 }
 
 :root {
   --gw-design-width: 402px;
-  --gw-font-sans: "Goruda Pretendard", system-ui, -apple-system, "Malgun Gothic", sans-serif;
-  --gw-body-tracking: -.0375em;
-  --gw-heading-tracking: -.01875em;
   font-family: var(--gw-font-sans);
   --gw-gutter: clamp(12px, 5.2vw, 20px);
-  --gw-settings-bg: #f7f7f7;
+  --gw-settings-bg: var(--ds-gray-050);
   --gw-status-dead-zone: max(62px, env(safe-area-inset-top, 0px));
   --gw-content-width: calc(min(100%, var(--gw-design-width)) - 2 * var(--gw-gutter));
 }
@@ -52,7 +41,7 @@ html {
   gap: 8px 12px;
   margin-block: 12px;
   padding-block: 8px 14px;
-  border-bottom: 1px solid #dcded4;
+  border-bottom: 1px solid var(--ds-gray-100);
   font-weight: 650;
 }
 
@@ -61,7 +50,7 @@ html {
   align-items: center;
   padding: 3px;
   border-radius: 999px;
-  background: #e5e9dd;
+  background: var(--ds-gray-100);
 }
 
 .gw-text-size button {
@@ -71,17 +60,17 @@ html {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #47583e;
+  color: var(--ds-green-700);
   font: inherit;
   font-weight: 600;
 }
 
 .gw-text-size button[aria-pressed="true"] {
-  background: #506042;
-  color: #fff;
+  background: var(--ds-green-600);
+  color: var(--ds-white);
 }
 
 .gw-text-size button:focus-visible {
-  outline: 2px solid #245c9c;
+  outline: 2px solid var(--ds-blue-700);
   outline-offset: 2px;
 }

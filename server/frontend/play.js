@@ -87,9 +87,9 @@ const ART = {
   character: "🌼", // 완료 화면 캐릭터
 };
 const ICONS = {
-  like: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#f2789f" d="M12 21.2S3.2 15.9 2.1 10.2C1.3 6.4 3.9 3.6 7 3.6c2.1 0 3.7 1.2 5 3 1.3-1.8 2.9-3 5-3 3.1 0 5.7 2.8 4.9 6.6C20.8 15.9 12 21.2 12 21.2z"/></svg>`,
-  unsure: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#5f8a1e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M8 8.4a4 4 0 1 1 6 3.4c-1.3.8-2 1.5-2 3v.6"/><circle cx="12" cy="20" r="2.1" fill="#5f8a1e"/></svg>`,
-  dislike: `<svg class="pl-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="#e5484d" stroke-width="3.8" stroke-linecap="round" d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>`,
+  like: `<img class="pl-icon" src="/icons/ds-response-like.svg" width="56" height="56" alt="">`,
+  unsure: `<img class="pl-icon" src="/icons/ds-response-unsure.svg" width="56" height="56" alt="">`,
+  dislike: `<img class="pl-icon" src="/icons/ds-response-hate.svg" width="56" height="56" alt="">`,
 };
 const STICKERS = [
   { key: "like", emoji: ICONS.like, label: "좋아요" },
@@ -194,15 +194,15 @@ function headerView() {
   const groups = P.home?.groups || [];
   const shared = sharedDevice;
   const unread = unreadMessages().length || newRounds().length || unreadVisits().length;
-  if (P.tab === "messages") return `<header class="pl-inbox-header"><button type="button" data-act="nav" data-id="home" aria-label="홈으로 돌아가기">‹</button><h1>알림</h1></header>`;
+  if (P.tab === "messages") return `<header class="pl-inbox-header"><button type="button" data-act="nav" data-id="home" aria-label="홈으로 돌아가기"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h1>알림</h1></header>`;
   // 홈: Figma '당사자 - 홈' 머리 — 왼쪽 '전시 찾기', 오른쪽 '알림' 알약 버튼
   if (P.tab === "home")
     return `<header class="pl-home-head">
     ${shared ? `<button class="pl-back" data-act="shared-device-return">지원자 화면</button>` : ""}${
       P.home?.canBrowseExhibitions
-        ? `<a class="pl-home-pill" href="/main#exhibitions"><span class="pl-home-pill-icon" aria-hidden="true"><img src="/icons/nav-search.svg" alt="" width="19.8486" height="19.8486"></span>전시 찾기</a>`
+        ? `<a class="pl-home-pill" href="/main#exhibitions"><span class="pl-home-pill-icon" aria-hidden="true"><span class="ds-icon ds-icon-search-color" aria-hidden="true"></span></span>전시 찾기</a>`
         : `<span></span>`
-    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="pl-home-pill-icon" aria-hidden="true"><img src="/icons/nav-bell.svg" alt="" width="19" height="22"></span>알림${unread ? `<i aria-hidden="true"></i><span class="pl-sr">새 알림 있음</span>` : ""}</button>
+    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="ds-icon ds-icon-bell" aria-hidden="true"></span>알림${unread ? `<i aria-hidden="true"></i><span class="pl-sr">새 알림 있음</span>` : ""}</button>
   </header>`;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
@@ -360,18 +360,13 @@ function visitsTab() {
 
 // 아래 바: 홈 · 내 기록 · 받은 메시지 · 갈 곳
 function navView() {
-  // Figma 네비게이션바 아이콘: [켜짐, 꺼짐] — 각 SVG의 원래 크기 그대로 24×24 칸 가운데에 둔다
-  const icons = {
-    home: [["nav-home.svg", "nav-home-off.svg"], 21.3887, 20.6055],
-    records: [["nav-records-on.svg", "nav-records.svg"], 19.04, 15.0898],
-    settings: [["nav-settings-on.svg", "nav-settings.svg"], 24, 24],
-  };
+  const icons = { home: ["home-color", "home"], records: ["record", "record"], settings: ["settings-color", "settings"] };
   const tabs = { home: COPY.tabs.home, records: COPY.tabs.records, settings: "설정" };
   return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(tabs)
     .map(([k, t]) => {
       const on = P.tab === k || (k === "settings" && ["visits", "help"].includes(P.tab));
-      const [files, w, ht] = icons[k];
-      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="pl-nav-icon" aria-hidden="true"><img src="/icons/${files[on ? 0 : 1]}" alt="" width="${w}" height="${ht}"></span>${h(t)}</button>`;
+      const icon = icons[k][on ? 0 : 1];
+      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>${h(t)}</button>`;
     })
     .join("")}</nav>`;
 }
@@ -456,13 +451,13 @@ function openExhibitionNotice(card, image, info) {
 function settingsTab() {
   const account = P.home?.mode === "account";
   const prefs = P.home?.preferences || { readAloud: true, alerts: true };
-  const toggle = (key, label, icon) => `<button class="pl-setting-row" type="button" role="switch" aria-checked="${prefs[key]}" data-act="preference" data-id="${key}"><span class="pl-setting-label"><i class="pl-setting-icon ${icon}" aria-hidden="true"></i>${label}</span><span class="pl-setting-switch" aria-hidden="true"></span></button>`;
+  const toggle = (key, label, icon) => `<button class="pl-setting-row" type="button" role="switch" aria-checked="${prefs[key]}" data-act="preference" data-id="${key}"><span class="pl-setting-label"><i class="ds-icon ds-icon-${icon}" aria-hidden="true"></i>${label}</span><span class="pl-setting-switch" aria-hidden="true"></span></button>`;
   return `<section class="pl-settings"><h1 class="pl-h1">설정</h1>
     <h2>화면</h2><div class="pl-settings-card">${window.GWTextSize?.control() || ""}</div>
-    ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud", "읽어 주기", "is-speaker")}${toggle("alerts", "알림 받기", "is-bell")}</div>` : ""}
-    <h2>그룹</h2><div class="pl-settings-card pl-settings-group-card"><div class="pl-setting-row"><span class="pl-setting-label"><i class="pl-setting-icon is-person" aria-hidden="true"></i>내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
+    ${account ? `<h2>소리와 알림</h2><div class="pl-settings-card">${toggle("readAloud", "읽어 주기", "sound")}${toggle("alerts", "알림 받기", "bell")}</div>` : ""}
+    <h2>그룹</h2><div class="pl-settings-card pl-settings-group-card"><div class="pl-setting-row"><span class="pl-setting-label"><i class="ds-icon ds-icon-person" aria-hidden="true"></i>내 그룹</span><span class="pl-settings-group">${h(P.home?.groups?.join(" · ") || "가입한 그룹이 없어요")}</span></div>
     ${account ? `<a class="pl-primary pl-wide" href="/main#join">새 그룹 참여하기</a>` : ""}</div>
-    <h2>도움</h2><div class="pl-settings-card"><button class="pl-setting-row" data-act="nav" data-id="help"><span class="pl-setting-label"><i class="pl-setting-icon is-help" aria-hidden="true">?</i>사용 방법</span></button></div>
+    <h2>도움</h2><div class="pl-settings-card"><button class="pl-setting-row" data-act="nav" data-id="help"><span class="pl-setting-label"><i class="ds-icon ds-icon-help" aria-hidden="true"></i>사용 방법</span></button></div>
     ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
@@ -475,8 +470,8 @@ const helpSteps = [
 ];
 
 function helpTab() {
-  return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기">‹</button><h1>사용 방법</h1></header>
-    ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="pl-setting-icon is-speaker" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
+  return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h1>사용 방법</h1></header>
+    ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="ds-icon ds-icon-sound" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
     <h2>이렇게 하면 돼요</h2><ol>${helpSteps.map(([title, description, visual], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><div class="pl-help-visual" aria-hidden="true">${visual}</div><p>${h(description)}</p></li>`).join("")}</ol>
     </section>`;
 }
@@ -565,7 +560,7 @@ function roundView() {
       `<button class="pl-tray-btn ${P.active === s.key ? "is-on" : ""}" data-act="tray" data-id="${s.key}" aria-pressed="${P.active === s.key}" aria-label="${s.label}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
   ).join("");
   return `<div class="pl-round-layout"><div class="pl-page pl-round-content">
-    <div class="pl-round-header"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button><button type="button" class="pl-round-help" data-act="sticker-help" aria-label="스티커 사용법">ⓘ</button></div>
+    <div class="pl-round-header"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button type="button" class="pl-round-help" data-act="sticker-help" aria-label="스티커 사용법">ⓘ</button></div>
     <h1 class="pl-question">${h(r.question || COPY.question)}</h1>
     <p class="pl-howto">${h(COPY.howTo)}</p>
     ${P.notice ? `<p class="pl-note" role="status">${h(P.notice)}</p>` : ""}
@@ -590,7 +585,7 @@ function detailView() {
     .join("");
   const speaking = P.speaking === c.id;
   const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
-    ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진">‹</button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
+    ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
   const section = (title, body) => `<section class="pl-detail-section"><h3 class="pl-section-title">${h(title)}</h3>${body}</section>`;
   const modes = Object.entries(COPY.detailModes)
     .map(([key, label]) => `<button class="pl-mode-btn ${P.detailMode === key ? "is-on" : ""}" data-act="detail-mode" data-id="${key}" aria-pressed="${P.detailMode === key}">${h(label)}</button>`)
@@ -638,7 +633,7 @@ function doneView() {
     })
     .join("");
   return `<div class="pl-page">
-    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}">‹</button><strong>${h(COPY.doneTop)}</strong><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}">✕</button></div>
+    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>${h(COPY.doneTop)}</strong><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}">✕</button></div>
     <div class="pl-character" aria-hidden="true"><span>${ART.character}</span></div>
     <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
     <p class="pl-done-sub">${h(COPY.doneBody)}</p>

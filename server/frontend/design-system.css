@@ -1,0 +1,101 @@
+/* Figma Design System · ep9TkIShfzILhVZQAG4szP · Color 7:29, Icon 48:2, Foundation 94:939, Components 71:254 */
+@font-face {
+  font-family: "Goruda Pretendard";
+  src: url("/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --gw-font-sans: "Goruda Pretendard", system-ui, sans-serif;
+  --gw-body-tracking: -.0375rem;
+  --gw-heading-tracking: -.01875rem;
+  --ds-white: #ffffff;
+  --ds-black: #000000;
+  --ds-gray-050: #f7f7f7;
+  --ds-gray-100: #e1e1e1;
+  --ds-gray-200: #c6c6c6;
+  --ds-gray-300: #a3a3a3;
+  --ds-gray-400: #959595;
+  --ds-gray-500: #767676;
+  --ds-gray-600: #5d5d5d;
+  --ds-gray-700: #4c4c4c;
+  --ds-gray-800: #393939;
+  --ds-gray-900: #262626;
+  --ds-green-050: #f3f9ea;
+  --ds-green-100: #d6e9b4;
+  --ds-green-200: #b0d266;
+  --ds-green-300: #9ec62f;
+  --ds-green-400: #7aa21b;
+  --ds-green-500: #5d8203;
+  --ds-green-600: #456800;
+  --ds-green-700: #345500;
+  --ds-green-800: #224100;
+  --ds-green-900: #102d00;
+  --ds-pink-050: #fff5f7;
+  --ds-pink-100: #ffd8e2;
+  --ds-pink-200: #ffb1c6;
+  --ds-pink-300: #f77ca3;
+  --ds-pink-500: #d13e76;
+  --ds-pink-700: #9a0047;
+  --ds-yellow-050: #fff7e7;
+  --ds-yellow-100: #ffdd95;
+  --ds-yellow-200: #fbbd05;
+  --ds-yellow-300: #e49f00;
+  --ds-yellow-500: #a96800;
+  --ds-yellow-700: #7a3c00;
+  --ds-red-200: #ffb3b2;
+  --ds-red-300: #fc7d7f;
+  --ds-red-500: #da3944;
+  --ds-red-700: #9e0006;
+  --ds-blue-200: #8dcdff;
+  --ds-blue-300: #51a9f7;
+  --ds-blue-500: #2a72e5;
+  --ds-blue-700: #0043b3;
+  --ds-yellow-025: #fffdf9;
+  --ds-display-1: 700 2.5rem / 3rem var(--gw-font-sans);
+  --ds-display-1-tracking: -0.01875rem;
+  --ds-title-1: 700 1.75rem / 2.375rem var(--gw-font-sans);
+  --ds-title-1-tracking: -0.01875rem;
+  --ds-heading-1: 700 1.375rem / 2rem var(--gw-font-sans);
+  --ds-heading-1-tracking: -0.01875rem;
+  --ds-heading-2: 700 1.125rem / 1.75rem var(--gw-font-sans);
+  --ds-heading-2-tracking: -0.01875rem;
+  --ds-heading-3: 600 1rem / 1.5rem var(--gw-font-sans);
+  --ds-heading-3-tracking: -0.01875rem;
+  --ds-body-1: 400 1.25rem / 1.875rem var(--gw-font-sans);
+  --ds-body-1-tracking: -0.0375rem;
+  --ds-body-2: 400 1.125rem / 1.75rem var(--gw-font-sans);
+  --ds-body-2-tracking: -0.0375rem;
+  --ds-body-3: 400 1rem / 1.5rem var(--gw-font-sans);
+  --ds-body-3-tracking: -0.0375rem;
+  --ds-body-4: 400 0.875rem / 1.375rem var(--gw-font-sans);
+  --ds-body-4-tracking: -0.0375rem;
+  --ds-caption-1: 400 0.75rem / 1.125rem var(--gw-font-sans);
+  --ds-caption-1-tracking: -0.01875rem;
+}
+
+html { font-family: var(--gw-font-sans); }
+button, input, select, textarea { font-family: inherit; }
+
+.ds-icon { display: inline-block; flex: none; inline-size: 24px; block-size: 24px; background: var(--ds-icon-image) center no-repeat; vertical-align: middle; }
+.ds-icon-home { --ds-icon-image: url("/icons/ds-home.svg"); }
+.ds-icon-search { --ds-icon-image: url("/icons/ds-search.svg"); }
+.ds-icon-vote { --ds-icon-image: url("/icons/ds-vote.svg"); }
+.ds-icon-settings { --ds-icon-image: url("/icons/ds-settings.svg"); }
+.ds-icon-back { --ds-icon-image: url("/icons/ds-back.svg"); }
+.ds-icon-right { --ds-icon-image: url("/icons/ds-right.svg"); }
+.ds-icon-down { --ds-icon-image: url("/icons/ds-down.svg"); }
+.ds-icon-close { --ds-icon-image: url("/icons/ds-close.svg"); }
+.ds-icon-filter { --ds-icon-image: url("/icons/ds-filter.svg"); }
+.ds-icon-check { --ds-icon-image: url("/icons/ds-check.svg"); }
+.ds-icon-plus { --ds-icon-image: url("/icons/ds-plus.svg"); }
+.ds-icon-bell { --ds-icon-image: url("/icons/ds-bell.svg"); }
+.ds-icon-person { --ds-icon-image: url("/icons/ds-person.svg"); }
+.ds-icon-sound { --ds-icon-image: url("/icons/ds-sound.svg"); }
+.ds-icon-help { --ds-icon-image: url("/icons/ds-help.svg"); }
+.ds-icon-record { --ds-icon-image: url("/icons/ds-record.svg"); }
+.ds-icon-home-color { --ds-icon-image: url("/icons/ds-home-color.svg"); }
+.ds-icon-settings-color { --ds-icon-image: url("/icons/ds-settings-color.svg"); }
+.ds-icon-search-color { --ds-icon-image: url("/icons/ds-search-color.svg"); }

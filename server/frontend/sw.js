@@ -9,6 +9,8 @@
 // 캐시 이름은 package.json 버전과 같게 둔다(tests/version.test.js가 확인). 버전이 바뀌면 이전 저장본이 정리된다.
 const VERSION = "gwittum-1.3.2";
 const SHELL = [
+  "/design-system.css",
+  "/PretendardVariable.woff2",
   "/explore",
   "/auth",
   "/offline.html",
