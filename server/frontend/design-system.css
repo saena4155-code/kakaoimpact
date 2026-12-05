@@ -98,6 +98,7 @@
   --ds-radius-24: 24px;
   --ds-radius-32: 32px;
   --ds-radius-36: 36px;
+  --ds-radius-40: 40px;
   --ds-radius-full: 999px;
 }
 
@@ -156,6 +157,8 @@ button, input, select, textarea { font-family: inherit; }
 /* 아이콘 크기: 기본 24px. 16px·40px로 쓸 때는 그림을 상자에 맞춘다. */
 .ds-icon-16 { inline-size: 16px; block-size: 16px; background-size: contain; }
 .ds-icon-40 { inline-size: 40px; block-size: 40px; background-size: contain; }
+/* 같은 아이콘을 다른 색으로 쓸 때: 아이콘 모양만 남기고 글자색(color)으로 칠한다. */
+.ds-icon-mask { background: currentColor; mask: var(--ds-icon-image) center / contain no-repeat; }
 
 /* ── Components › Button ─────────────────────────────────── */
 .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-height: 0; border: 1px solid transparent; font-family: inherit; text-decoration: none; cursor: pointer; }
@@ -227,6 +230,6 @@ button, input, select, textarea { font-family: inherit; }
 /* CardAccess */
 .ds-card-access { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--ds-radius-24); background: var(--ds-white); box-shadow: var(--ds-shadow-btn-the); }
 
-/* CardHero: 사진 + 아래 반투명 검정 글자 영역 */
-.ds-card-hero { position: relative; overflow: hidden; border-radius: var(--ds-radius-36); background: var(--ds-yellow-050); box-shadow: var(--ds-shadow-card); }
+/* CardHero: 사진 + 아래 반투명 검정 글자 영역, 아래쪽 모서리만 둥글다 */
+.ds-card-hero { position: relative; overflow: hidden; border-radius: 0 0 var(--ds-radius-40) var(--ds-radius-40); background: var(--ds-yellow-050); box-shadow: var(--ds-shadow-card); }
 .ds-card-hero-text { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 20px; background: var(--ds-opacity-black-700); color: var(--ds-white); }

@@ -409,21 +409,40 @@ function home() {
   const group = S.groups.find((item) => item.id === S.groupId) || S.groups[0];
   const vote = group && S.homeActivity?.groupId === group.id ? S.homeActivity : null;
   const cover = vote?.visit && (/^data:image\/(?:png|jpe?g|webp);base64,/i.test(vote.image||"") ? vote.image : safeHttpUrl(vote.image));
-  const visitMessage = vote?.days > 0 ? `${vote.days}일 후 방문 예정이에요.` : vote?.days === 0 ? "오늘 방문 예정이에요." : vote?.date ? `${vote.date} 방문 예정이에요.` : "방문할 곳이 정해졌어요.";
-  const art = '<picture><source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-character.png"><source type="image/webp" srcset="/icons/goruda-wave.webp"><img src="/icons/goruda-character.png" alt=""></picture>';
-  const browse = `<button class="goruda-row goruda-home-browse" data-action="page" data-value="search">${group ? "전시 구경하기" : "전시 먼저 구경하기"} <span aria-hidden="true">›</span></button>`;
+  const visitMessage = vote?.days > 0 ? `${vote.days}일 후 방문 예정이에요!` : vote?.days === 0 ? "오늘 방문 예정이에요!" : vote?.date ? `${vote.date} 방문 예정이에요!` : "방문할 곳이 정해졌어요!";
+  // Figma 복지사-홈: 아이콘은 디자인 시스템 모양을 쓰고 색만 글자색으로 칠한다.
+  const icon = (name, cls = "") => `<span class="ds-icon ds-icon-mask ds-icon-${name}${cls ? " " + cls : ""}" aria-hidden="true"></span>`;
+  const arrow = icon("right", "ds-icon-16");
+  const browse = `<button type="button" class="ds-btn ds-btn-list gw-home-browse" data-action="page" data-value="search">${group ? "전시 구경하기" : "전시 먼저 구경하기"}${arrow}</button>`;
   const replyCard = `<div id="gw-home-reply">${typeof GWPlay !== "undefined" ? GWPlay.homeReplyCard() : ""}</div>`;
-  if (!group) return `<section class="goruda-home goruda-home-empty"><header class="goruda-home-heading"><h1>고루다</h1>${proposalAlert()}</header>${art}<div class="panel"><h2>그룹을 만들어 주세요!</h2><p>그룹을 만들고 방문할 곳을 함께 골라봐요.</p>${btn("그룹 만들기 ›","group-create")}</div>${replyCard}${browse}</section>`;
+  if (!group) return `<section class="gw-home gw-home-empty"><header class="goruda-home-heading"><h1>고루다</h1>${proposalAlert()}</header>
+    <div class="gw-home-greet"><img class="gw-home-letter" src="/icons/goruda-character-letter.png" width="124" height="200" alt="">
+      <div class="ds-card gw-home-bubble"><div class="gw-home-bubble-text"><h2 class="ds-card-title">그룹을 만들어 주세요!</h2><p class="ds-card-info">그룹을 만들고 방문할 곳을 함께 골라봐요!</p></div>
+        <button type="button" class="ds-btn ds-btn-mid" data-action="group-create">그룹 만들기${arrow}</button></div></div>
+    ${replyCard}${browse}</section>`;
   const qr = S.groupQr?.id === group.id ? S.groupQr : null;
   const hasMembers = group.memberCount > 0;
-  return `<section class="goruda-home">${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}<div class="goruda-hero${cover ? " goruda-hero-exhibition" : ""}"><div class="goruda-hero-alert">${proposalAlert()}</div>${cover ? `<img class="goruda-cover" src="${h(cover)}" alt="">` : art}
-    <div class="goruda-hero-caption">${vote?.visit ? `<small>${h(group.name)}</small><h2>${h(vote.title || group.name)}</h2><p>${h(visitMessage)}</p>` : `<h2>${h(group.name)}</h2><p>${vote ? "함께 고를 전시가 있어요." : "아직 그룹에 예정된 활동이 없어요."}</p>`}</div></div>
-    ${vote ? `<h3>투표 안내</h3><div class="panel goruda-status"><h4>${vote.visit ? "방문할 곳이 정해졌어요" : "투표를 받고 있어요!"}</h4>${vote.visit ? "" : `<p>${vote.invited}명 중 ${vote.responded}명 참여</p><progress max="${Math.max(1,vote.invited)}" value="${vote.responded}"></progress>`}
-    ${vote.visit ? "" : `<button type="button" class="btn outline goruda-reminder" disabled>참여 독려하기 ↗</button>`}<button class="btn" data-action="result" data-id="${h(vote.id)}">결과 보기 ›</button></div>` : ""}
-    ${!hasMembers ? `<h3>그룹 초대</h3><div class="panel goruda-status goruda-home-invite"><h4>참여자를 초대해 주세요!</h4><div class="goruda-home-qr">${qr?.image && !qr.error ? `<img class="gw-qr-image" src="${h(qr.image)}" alt="${h(group.name)} 참여 QR코드">` : `<p class="sub" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button class="back" data-action="group-qr" data-id="${h(group.id)}">QR코드 다시 불러오기</button>`}<strong>${h(group.code)}</strong><span class="goruda-home-invite-url" title="${h(qr?.url || inviteUrl(group.code))}">${h(qr?.url || inviteUrl(group.code))}</span></div>${qr?.image && !qr.error ? `<button class="back goruda-qr-link" data-action="zoom-qr">QR코드 확대하기</button>` : ""}<button class="btn" data-action="share-invite" data-code="${h(group.code)}">링크 공유하기 ↗</button></div>` : ""}
-    ${replyCard}
-    <h3>그룹 관리</h3><div class="panel goruda-menu"><button class="goruda-row" data-action="page" data-value="groupMembers"><span><i aria-hidden="true">●</i> 멤버</span><span class="goruda-member-count">${group.memberCount}명 <b aria-hidden="true">›</b></span></button>
-    <button class="goruda-row" data-action="page" data-value="groupSettings"><span><i aria-hidden="true">☷</i> 그룹 설정</span><span aria-hidden="true">›</span></button></div>${hasMembers && !vote ? browse : ""}</section>`;
+  const inviteLink = qr?.url || inviteUrl(group.code);
+  const hero = `<div class="ds-card-hero gw-home-hero${cover ? " is-exhibition" : ""}">
+      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.jpg" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.png" alt="">'}
+      <div class="gw-home-hero-alert">${proposalAlert()}</div>
+      <div class="ds-card-hero-text">${vote?.visit ? `<small>${h(group.name)}</small><h2>${h(vote.title || group.name)}</h2><p>${h(visitMessage)}</p>` : `<h2>${h(group.name)}</h2><p>${vote ? "함께 고를 전시가 있어요." : "아직 그룹에 예정된 활동이 없어요."}</p>`}</div></div>`;
+  const voteSection = vote ? `<section class="gw-home-section" aria-labelledby="gw-home-vote"><h3 id="gw-home-vote">투표 안내</h3>
+    <div class="ds-card gw-home-card"><h4 class="ds-card-title">${vote.visit ? "방문할 곳이 정해졌어요!" : "투표를 받고 있어요!"}</h4>
+      ${vote.visit ? "" : `<div class="gw-home-part"><p class="ds-progress-label">${vote.invited}명 중 ${vote.responded}명 참여</p><progress class="ds-progress gw-home-progress" aria-label="투표 참여" max="${Math.max(1, vote.invited)}" value="${vote.responded}"></progress></div>`}
+      <div class="gw-home-buttons">${vote.visit ? "" : `<button type="button" class="ds-btn ds-btn-mid is-secondary" disabled>참여 독려하기${icon("go", "ds-icon-16")}</button>`}<button type="button" class="ds-btn ds-btn-mid" data-action="result" data-id="${h(vote.id)}">결과 보기${arrow}</button></div></div></section>` : "";
+  const inviteSection = hasMembers ? "" : `<section class="gw-home-section" aria-labelledby="gw-home-invite"><h3 id="gw-home-invite">그룹 초대</h3>
+    <div class="ds-card gw-home-card"><h4 class="ds-card-title">참여자를 초대해 주세요!</h4>
+      <div class="ds-code-box gw-home-code">${qr?.image && !qr.error ? `<div class="ds-code-qr gw-home-qr"><img class="gw-qr-image" src="${h(qr.image)}" alt="${h(group.name)} 참여 QR코드"></div>` : `<p class="ds-card-info" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button type="button" class="gw-home-text-link" data-action="group-qr" data-id="${h(group.id)}">QR코드 다시 불러오기</button>`}
+        <div class="gw-home-code-text"><strong class="ds-code">${h(group.code)}</strong><span class="gw-home-link" title="${h(inviteLink)}">${icon("link", "ds-icon-16")}<span>${h(inviteLink)}</span></span></div></div>
+      <div class="gw-home-buttons">${qr?.image && !qr.error ? '<button type="button" class="gw-home-text-link" data-action="zoom-qr">QR코드 확대하기</button>' : ""}<button type="button" class="ds-btn ds-btn-mid" data-action="share-invite" data-code="${h(group.code)}">링크 공유하기${icon("share", "ds-icon-16")}</button></div></div></section>`;
+  const manage = `<section class="gw-home-section" aria-labelledby="gw-home-manage"><h3 id="gw-home-manage">그룹 관리</h3>
+    <div class="ds-card-table gw-home-menu">
+      <button type="button" class="ds-table-row" data-action="page" data-value="groupMembers">${icon("user", "gw-home-row-icon")}<span>멤버</span><small>${group.memberCount}명</small>${arrow}</button><hr>
+      <button type="button" class="ds-table-row" data-action="page" data-value="groupSettings">${icon("filter", "gw-home-row-icon")}<span>그룹 설정</span>${arrow}</button><hr>
+      <button type="button" class="ds-table-row" data-action="worker-group-history">${icon("folder", "gw-home-row-icon")}<span>지난 방문 기록</span>${arrow}</button></div></section>`;
+  return `<section class="gw-home">${hero}${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}
+    ${voteSection}${inviteSection}${replyCard}${manage}${hasMembers && !vote ? browse : ""}</section>`;
 }
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupQrView(group) {
@@ -572,10 +591,14 @@ function groupsView() {
       <div class="worker-profile-colors">${Object.entries(groupProfileColors).map(([color, label]) => `<button type="button" data-action="worker-profile-color" data-id="${h(group.id)}" data-value="${color}" aria-pressed="${currentColor === color}">${groupProfileIcon(color)}<span>${label}</span></button>`).join("")}</div></div>` : ""}
   </section>`;
 }
-const workerHistoryDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
+const workerHistoryDate = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
+// Figma 지난 방문 기록: "11월 28일(토)"
+function workerHistoryDay(date) {
+  const part = Object.fromEntries(workerHistoryDate.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${part.month}월 ${part.day}일(${part.weekday})`;
+}
 
 function workerHistoryView() {
-  const group = S.groups.find((item) => item.id === S.groupId);
   const months = new Map();
   const visits = [...(S.groupVisitHistory || [])].sort((a, b) => (b.visitDate || b.decidedAt).localeCompare(a.visitDate || a.decidedAt));
   for (const visit of visits) {
@@ -583,9 +606,11 @@ function workerHistoryView() {
     if (!months.has(month)) months.set(month, []);
     months.get(month).push(visit);
   }
+  const card = (visit) => `<button type="button" class="worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}"><span class="worker-history-thumb">${visit.image ? `<img src="${h(visit.image)}" alt="">` : ""}</span>
+    <span class="worker-history-text"><span class="worker-history-name"><strong>${h(visit.title)}</strong><span>${h(visit.venue)}</span></span><small>${h(workerHistoryDay(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span></button>`;
   return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
-    <div class="worker-history-group">${group ? `<span class="worker-history-badge"><span class="wire-avatar" aria-hidden="true">${h(group.name.slice(0, 1))}</span>${h(group.name)}</span>` : ""}<span>이 그룹의 기록이에요</span></div>${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p role="status">방문 기록을 불러오는 중이에요.</p>'}
-    ${[...months].map(([month, items]) => `<h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${items.map((visit) => `<button class="worker-setting-row worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}">${visit.image ? `<img src="${h(visit.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span>${h(visit.title)}<small>${h(visit.venue)}</small><small>${h(workerHistoryDate.format(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span><i aria-hidden="true">›</i></button>`).join("")}`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
+    ${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p class="sub" role="status">방문 기록을 불러오는 중이에요.</p>'}
+    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2><div class="worker-history-list">${items.map(card).join("")}</div></section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
 }
 
 function searchEntryView() {

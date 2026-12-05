@@ -164,6 +164,9 @@ const STATIC = {
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
   // 당사자 홈(Figma '당사자 - 홈') 배경·머리 버튼·아래 탭 아이콘
   "/icons/home-landscape.png": "icons/home-landscape.png",
+  "/icons/goruda-hero-sea.jpg": "icons/goruda-hero-sea.jpg",
+  "/icons/goruda-character-stand.png": "icons/goruda-character-stand.png",
+  "/icons/goruda-character-letter.png": "icons/goruda-character-letter.png",
   "/icons/bubble-tail.svg": "icons/bubble-tail.svg",
   "/icons/nav-search.svg": "icons/nav-search.svg",
   "/icons/nav-bell.svg": "icons/nav-bell.svg",
@@ -183,6 +186,7 @@ const MIME = {
   woff2: "font/woff2",
   webmanifest: "application/manifest+json; charset=utf-8",
   png: "image/png",
+  jpg: "image/jpeg",
   webp: "image/webp",
   webm: "video/webm",
   svg: "image/svg+xml",
