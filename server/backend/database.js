@@ -14,6 +14,7 @@ const ADDED_COLUMNS = [
   ["play_responses", "submission", "INTEGER NOT NULL DEFAULT 1"],
   ["ut_sessions", "group_id", "TEXT"],
   ["ut_sessions", "selected_recipients", "INTEGER NOT NULL DEFAULT 0"],
+  ["ut_sessions", "title", "TEXT NOT NULL DEFAULT ''"], // 지원자가 투표를 열 때 붙이는 일정 이름
   // 다시 고르기 라운드의 받는 사람(JSON 배열). NULL이면 투표에 초대된 모두
   ["play_rounds", "recipient_ids", "TEXT"],
   ["ut_groups", "deleted_at", "TEXT"],

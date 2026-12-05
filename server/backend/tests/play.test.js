@@ -453,10 +453,17 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     // 그룹으로 연 투표 두 개: 참여코드 없이 자동으로 할 일에 뜬다
     const s1 = await t.call("POST", "/api/ut/sessions", {
       token,
-      body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: g.json.id },
+      body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: g.json.id, title: "  12월   미술관 나들이 " },
     });
     assert.equal(s1.status, 201);
     assert.equal(s1.json.memberCount, 1);
+    assert.equal(s1.json.title, "12월 미술관 나들이"); // 지원자가 붙인 일정 이름(앞뒤·겹친 공백 정리)
+    const listed = (await t.call("GET", "/api/ut/sessions", { token })).json.items.find((x) => x.id === s1.json.id);
+    assert.equal(listed.title, "12월 미술관 나들이");
+    const tooLong = await t.call("POST", "/api/ut/sessions", {
+      token, body: { eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: g.json.id, title: "가".repeat(41) },
+    });
+    assert.equal(tooLong.status, 400);
     let me = await t.call("GET", "/api/play/me", { token: pt });
     assert.deepEqual(me.json.groups, ["햇살반"]);
     assert.equal(me.json.todo.length, 1);

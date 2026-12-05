@@ -40,6 +40,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     id: r.id,
     code: r.code,
     groupId: r.group_id || null,
+    title: r.title || "",
     groupName: groupName(r.group_id),
     groupDeleted: !!groupRow(r.group_id)?.deleted_at,
     eventIds: play.latestRound(r).eventIds,
@@ -276,6 +277,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         recipients.some((id) => !members.some((member) => member.client_id === id))))
       throw httpError(400, "그룹에서 받을 사람을 선택해 주세요.");
     const restricted = hasRecipientList && recipients.length < members.length;
+    const title = String(input.title ?? "").replace(/\s+/g, " ").trim();
+    if (title.length > 40) throw httpError(400, "일정 이름은 40자까지 쓸 수 있어요.");
     const minutes = Number(input.durationMinutes);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 43200)
       throw httpError(400, "투표 시간은 5분부터 30일까지 설정할 수 있어요.");
@@ -295,8 +298,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
     db.tx(() => {
       db.run(
-        "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id,selected_recipients) VALUES(?,?,?,?,?,?,?,?)",
-        [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null, Number(restricted)],
+        "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id,selected_recipients,title) VALUES(?,?,?,?,?,?,?,?,?)",
+        [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null, Number(restricted), title],
       );
       cards.snapshot(user.id, id, ids);
       play.createFirstRound(id, ids, user.id, createdAt);
@@ -307,6 +310,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       code,
       eventIds: ids,
       expiresAt,
+      title,
       status: "open",
       groupId: group?.id || null,
       groupName: group?.name || "",

@@ -170,6 +170,7 @@ const STATIC = {
   "/icons/home-landscape.png": "icons/home-landscape.png",
   "/icons/goruda-hero-sea.jpg": "icons/goruda-hero-sea.jpg",
   "/icons/goruda-character-stand.png": "icons/goruda-character-stand.png",
+  "/icons/vote-ground.svg": "icons/vote-ground.svg",
   "/icons/goruda-character-letter.png": "icons/goruda-character-letter.png",
   "/icons/bubble-tail.svg": "icons/bubble-tail.svg",
   "/icons/nav-search.svg": "icons/nav-search.svg",

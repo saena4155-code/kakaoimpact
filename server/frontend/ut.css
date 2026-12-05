@@ -3072,3 +3072,39 @@ form.gw-pfind { display: block; margin: 0; }
 #search-form.gw-pfind { display: block; gap: 0; }
 #search-form.gw-pfind .gw-pfind-search input { height: 42px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 #app.gw-participant-find { overflow-x: clip; }
+
+/* ── 지원자 투표 홈 (Figma 567-2434 '투표(홈)', '투표(홈_진행중)', '투표(홈_종료)') ──
+   미색 바탕 · 탭(밑줄 3px green-400) · 카드 322 흰 바탕 green-100 테두리 모서리 12 · 결과 버튼 모서리 20
+   진행 중 = 분홍 버튼 + 빨간 '투표 종료' 배지(누르면 투표 끝내기), 종료 = 회색 버튼 */
+#app[data-goruda-page="sessions"] { background: var(--ds-yellow-025); }
+.wire-vote-home .gw-session-tabs { margin: 0 -20px; padding: 0 20px; border-bottom: 1px solid var(--ds-gray-100); background: var(--ds-white); }
+.wire-vote-home .gw-session-tabs button { min-height: 36px; padding: 4px 16px 8px; border-bottom: 3px solid transparent; color: var(--ds-gray-900); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+.wire-vote-home .gw-session-tabs button.active { border-color: var(--ds-green-400); color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.wire-vote-home #sessions-list { display: flex; flex-direction: column; gap: 16px; padding: 20px 0; }
+.wire-vote-home .wire-vote-item { display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; width: 100%; margin: 0; padding: 16px 20px; border: 1px solid var(--ds-green-100); border-radius: 12px; background: var(--ds-white); text-align: left; }
+.wire-vote-home .wire-vote-item .gw-code-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.wire-vote-home .wire-vote-item h3 { min-width: 0; margin: 0; color: var(--ds-black); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); overflow-wrap: anywhere; }
+.wire-vote-home .wire-vote-meta { display: flex; align-items: center; margin: 0; color: var(--ds-gray-500); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.wire-vote-home .wire-vote-meta .ds-icon { inline-size: 12px; block-size: 12px; }
+.wire-vote-home .gw-end-vote-mini { position: relative; flex: none; min-height: 24px; margin: 0; padding: 2px 6px; border: 1px solid var(--ds-red-500); border-radius: 7px; background: transparent; color: var(--ds-red-500); font: var(--ds-caption-1); letter-spacing: var(--ds-caption-1-tracking); }
+.wire-vote-home .gw-end-vote-mini::before { content: ""; position: absolute; inset: -10px -4px; }
+.wire-vote-home .wire-vote-item .wire-result-btn { width: 100%; min-height: 48px; margin: 6px 0 0; padding: 12px; border-radius: 20px; font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
+.wire-vote-home .wire-vote-item .wire-result-btn.wire-add { border: 1px solid var(--ds-pink-100); background: var(--ds-pink-050); color: var(--ds-pink-700); }
+.wire-vote-home .wire-vote-closed .wire-result-btn { margin-top: 4px; border: 1px solid var(--ds-gray-100); background: var(--ds-gray-050); color: var(--ds-gray-700); }
+.wire-vote-home .wire-vote-item .wire-vote-audience, .wire-vote-home .wire-vote-item .invite-list-actions { margin-top: 6px; }
+/* 진행 중인 투표가 없을 때: 서 있는 수달 136×200 + 연두 바닥 그림자, 글 가운데 */
+.wire-vote-home.is-empty #sessions-list { display: grid; place-items: center; padding: 20px 0; }
+.wire-vote-home .wire-vote-empty { display: flex; flex-direction: column; align-items: center; padding: 0; }
+.wire-vote-stand { position: relative; display: block; width: 136px; height: 200px; }
+.wire-vote-stand::before { content: ""; position: absolute; left: 50%; bottom: -19px; width: 179px; height: 30px; transform: translateX(-50%); background: url("/icons/vote-ground.svg") center / 100% 100% no-repeat; }
+.wire-vote-stand img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
+.wire-vote-home .wire-vote-empty h2 { margin: 20px 0 0; color: #293126; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.wire-vote-home .wire-vote-empty p { margin: 4px 0 0; color: #7d8476; font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.wire-vote-home .wire-vote-add { padding: 0 0 40px; }
+.wire-vote-home .wire-vote-add .btn { min-height: 52px; border-radius: 20px; background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); filter: drop-shadow(0 0 4px rgb(0 0 0 / 10%)); }
+/* 투표 만들기: 일정 이름 */
+.gw-session-title-field input { font-size: 16px; }
+.wire-vote-home .wire-vote-add .btn { height: 52px; padding: 12px; }
+.wire-vote-home .gw-end-vote-mini { box-sizing: border-box; height: 24px; min-height: 0; font-size: 12px; line-height: 18px; }
+.wire-vote-home .wire-vote-item .wire-result-btn { box-sizing: border-box; height: 48px; min-height: 0; }
+.wire-vote-home .gw-end-vote-mini { padding: 2px 6px !important; font-size: 12px !important; line-height: 18px !important; }

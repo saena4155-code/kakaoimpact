@@ -1137,7 +1137,7 @@ function chooseView() {
           })
           .join(
             "",
-          )}</div><h3>받는 사람</h3>${
+          )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3>받는 사람</h3>${
             S.groups.length
               ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
@@ -1304,15 +1304,19 @@ async function loadSessions() {
         .filter((x) => x.status === S.sessionFilter)
         .map(
           (x) => {
-            const name = x.groupName ? h(x.groupName) : `참여 코드: ${h(x.code)}`;
-            const summary = `<p class="sub">${h(x.createdAt.slice(0, 10))} · 전시 ${x.eventIds.length}개</p>`;
-            if (x.status !== "open") return `<button class="wire-vote-item wire-vote-closed" data-action="result" data-id="${h(x.id)}"><strong>${name}</strong><span class="sub">${h(x.createdAt.slice(0, 10))} · 전시 ${x.eventIds.length}개</span></button>`;
-            return `<article class="wire-vote-item"><div class="gw-code-line"><h3>${name}${x.groupDeleted ? ' <small class="sub">(종료된 그룹)</small>' : ""}</h3>${x.status === "open" ? `<button class="gw-end-vote-mini" data-action="close-session" data-id="${h(x.id)}">투표 끝내기</button>` : ""}</div>${summary}${x.status === "open" && x.expiresAt ? `<p class="sub">마감 ${h(new Date(x.expiresAt).toLocaleString("ko-KR"))}</p>` : ""}<button class="btn ${x.status === "open" ? "wire-add" : "outline"}" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button>${x.canExpandAudience ? `<div class="wire-vote-audience"><p>지금 있는 멤버와 새로 들어오는 멤버 모두 이 투표에 참여할 수 있어요.</p><button class="btn outline" data-action="expand-vote-audience" data-id="${h(x.id)}">그룹 멤버 모두 참여시키기</button></div>` : ""}${x.groupName ? "" : `<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-invite" data-code="${h(x.code)}" ${x.status !== "open" ? "disabled" : ""}>링크 복사</button></div>`}</article>`;
+            // Figma 567-2434: 카드 제목은 일정 이름(예전 투표는 그룹 이름), 아래 줄에 만든 날짜 · 전시 수
+            const name = h(x.title || x.groupName || `참여 코드: ${x.code}`);
+            const dot = '<span class="ds-icon ds-icon-dot" aria-hidden="true"></span>';
+            const summary = `<p class="wire-vote-meta">${h(x.createdAt.slice(0, 10).replaceAll("-", "."))}${dot}전시 ${x.eventIds.length}개</p>`;
+            const due = x.expiresAt ? new Date(x.expiresAt) : null;
+            const dueText = due ? `${due.getFullYear()}.${String(due.getMonth() + 1).padStart(2, "0")}.${String(due.getDate()).padStart(2, "0")} ${String(due.getHours()).padStart(2, "0")}:${String(due.getMinutes()).padStart(2, "0")}` : "";
+            if (x.status !== "open") return `<article class="wire-vote-item wire-vote-closed"><h3>${name}</h3>${summary}<button class="btn wire-result-btn" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button></article>`;
+            return `<article class="wire-vote-item"><div class="gw-code-line"><h3>${name}${x.groupDeleted ? ' <small class="sub">(종료된 그룹)</small>' : ""}</h3><button class="gw-end-vote-mini" data-action="close-session" data-id="${h(x.id)}" aria-label="투표 끝내기">투표 종료</button></div>${summary}${dueText ? `<p class="wire-vote-meta">마감 ${h(dueText)}</p>` : ""}<button class="btn wire-add wire-result-btn" data-action="result" data-id="${h(x.id)}">투표 결과 보기</button>${x.canExpandAudience ? `<div class="wire-vote-audience"><p>지금 있는 멤버와 새로 들어오는 멤버 모두 이 투표에 참여할 수 있어요.</p><button class="btn outline" data-action="expand-vote-audience" data-id="${h(x.id)}">그룹 멤버 모두 참여시키기</button></div>` : ""}${x.groupName ? "" : `<div class="invite-list-actions"><button class="btn outline" data-action="share-invite" data-code="${h(x.code)}">🔗 초대 링크 공유</button><button class="btn outline" data-action="copy-invite" data-code="${h(x.code)}">링크 복사</button></div>`}</article>`;
           },
         )
         .join("") ||
       (S.sessionFilter === "open"
-        ? `<div class="wire-vote-empty">${workerVoteCharacter()}<h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
+        ? `<div class="wire-vote-empty"><span class="wire-vote-stand"><img src="/icons/goruda-character-stand.png" alt=""></span><h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
         : '<div class="panel">종료된 투표가 없어요. 종료된 투표의 결과는 여기에 보관돼요.</div>');
   } catch (e) {
     const target = $("#sessions-list");
@@ -1904,7 +1908,10 @@ async function run(action, el) {
         render();
         try {
           if (!S.groupId) throw Error("후보를 보낼 그룹을 골라 주세요.");
+          const title = String(S.sessionTitle || "").trim();
+          if (!title) throw Error("일정 이름을 적어 주세요.");
           const created = await post("/api/ut/sessions", {
+            title,
             recipientIds: S.recipientIds || [],
             eventIds: S.selected,
             durationMinutes: S.durationMinutes,
@@ -1913,6 +1920,7 @@ async function run(action, el) {
           if (!created.code)
             throw Error("서버가 참여코드를 반환하지 않았어요. 결과 화면에서 생성 여부를 확인해 주세요.");
           S.session = created;
+          S.sessionTitle = "";
           S.recipientIds = [];
           S.inviteOpen = false;
           S.page = "inviteReady";
@@ -2048,6 +2056,7 @@ async function search({ keepResults = false } = {}) {
 }
 app.addEventListener("input", (e) => {
   if (e.target.id === "worker-intro") { S.workerText = e.target.value; }
+  if (e.target.id === "gw-session-title") S.sessionTitle = e.target.value;
 });
 app.addEventListener(
   "error",
