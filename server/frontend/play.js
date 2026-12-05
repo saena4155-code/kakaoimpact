@@ -38,6 +38,8 @@ const COPY = {
   roundAgain: "다시 고르기",
   roundAgainItem: (n) => `지원자 선생님이 전시 ${n}개를 다시 보냈어요`,
   visitDetailHint: "사진을 누르면 전시를 자세히 볼 수 있어요.",
+  greeting: "안녕하세요! 저는 달쏭이에요.",
+  joinFirst: "그룹에 참여해주세요.",
   emptyTitle: "아직 함께 고를 전시가 없어요!",
   emptyBody: "조금만 기다려요!\n곧 재미있는 활동이 찾아올 거예요.",
   todoTitle: "함께 고를 전시가 왔어요!",
@@ -223,23 +225,34 @@ const waveCharacter = (label) => `<picture class="pl-wave-character">
   <source type="image/webp" srcset="/icons/goruda-wave.webp">
   <img src="/icons/goruda-character.png" width="320" height="320" alt="${h(label)}">
 </picture>`;
+// Figma 565-2425 홈 캐릭터: 움직이는 WebP, '동작 줄이기'를 켠 기기에는 멈춘 그림
+const HOME_ART = {
+  backpack: ["goruda-backpack.webp", "goruda-character-stand.png", 352],
+  letter: ["goruda-letter.webp", "goruda-character-letter.png", 287],
+};
+const homeCharacter = (key, label) => {
+  const [moving, still, size] = HOME_ART[key];
+  return `<picture class="pl-home-character is-${key}">
+  <source media="(prefers-reduced-motion: reduce)" srcset="/icons/${still}">
+  <source type="image/webp" srcset="/icons/${moving}">
+  <img src="/icons/${still}" width="${size}" height="${size}" alt="${h(label)}">
+</picture>`;
+};
+const homeBubble = (text) => `<div class="goruda-bubble pl-home-bubble" aria-live="polite"><h1>${h(text)}</h1></div>`;
 function homeTab() {
   const d = P.home;
-  // 그룹 가입 버튼(계정으로 들어온 참여자만). 그룹이 하나라도 생기면 '그룹 추가하기'로 바뀐다
+  // 그룹이 없는 계정 참여자만 '그룹 참여하기' 버튼을 본다(그룹 추가는 설정 › 새 그룹 참여하기)
   const joinPrompt =
-    d.mode === "account" ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(d.groups?.length ? COPY.addGroup : COPY.joinGroup)}</a>` : "";
+    d.mode === "account" && !d.groups?.length ? `<a class="pl-primary pl-wide pl-join-prompt" href="/main#join">${h(COPY.joinGroup)}</a>` : "";
   const groupId = new URLSearchParams(location.search).get("group");
   const activities = groupId ? d.todo.filter((item) => item.groupId === groupId) : d.todo;
   const messageHero = unreadMessages().length ? `<button type="button" class="pl-message-hero" data-act="nav" data-id="messages">
-    <span>메시지가 도착했어요!</span>
-    ${window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? '<img src="/icons/goruda-character.png" alt="">'
-      : '<video src="/icons/goruda-notification.webm" poster="/icons/goruda-character.png" autoplay muted playsinline aria-hidden="true"></video>'}
+    <span>메시지가 도착했어요!</span>${homeCharacter("letter", "")}
   </button>` : "";
   if (!activities.length && messageHero) return `<section class="pl-character-home pl-empty-state">${messageHero}${joinPrompt}</section>`;
-  if (!activities.length && upcomingHomeVisit()) return `<section class="pl-visit-character"><p class="goruda-bubble">함께 갈 전시가 정해졌어요!</p>${waveCharacter("고루다 캐릭터")}</section>`;
+  if (!activities.length && upcomingHomeVisit()) return `<section class="pl-visit-character">${homeCharacter("backpack", "함께 갈 전시가 정해져서 가방을 멘 고루다 캐릭터")}</section>`;
   if (!activities.length)
-    return `<section class="pl-empty-state pl-character-home"><div class="goruda-bubble pl-home-bubble"><h1>${h(d.groups?.length ? COPY.emptyTitle : "그룹에 참여해 주세요.")}</h1>${d.groups?.length ? `<p>${lines(COPY.emptyBody)}</p>` : ""}</div>${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
+    return `<section class="pl-empty-state pl-character-home">${homeBubble(d.groups?.length ? COPY.greeting : COPY.joinFirst)}${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
   // Figma '당사자 - 홈'(전시 선택): 말풍선 → 손짓하는 캐릭터(좌우 반전, 카드 뒤) → 반투명 알약 카드. 그룹 추가 버튼은 없다
   return `<section class="pl-section goruda-ready pl-ready-home">${messageHero || `<div class="goruda-bubble pl-home-bubble" aria-live="polite"><h1>${h(COPY.todoTitle)}</h1></div><picture class="pl-ready-character">
     <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
@@ -358,15 +371,15 @@ function visitsTab() {
     .join("")}</ul></section>${memorySection()}`;
 }
 
-// 아래 바: 홈 · 내 기록 · 받은 메시지 · 갈 곳
+// 아래 바(Figma 565-2425 네비게이션바): 홈 · 내 기록 · 설정. 지금 보는 탭만 초록 아이콘과 글자
 function navView() {
-  const icons = { home: ["home-color", "home"], records: ["record", "record"], settings: ["settings-color", "settings"] };
+  const icons = { home: ["nav-home", "nav-home-off"], records: ["nav-records-on", "nav-records"], settings: ["nav-settings-on", "nav-settings"] };
   const tabs = { home: COPY.tabs.home, records: COPY.tabs.records, settings: "설정" };
   return `<nav class="pl-nav" aria-label="메뉴">${Object.entries(tabs)
     .map(([k, t]) => {
       const on = P.tab === k || (k === "settings" && ["visits", "help"].includes(P.tab));
       const icon = icons[k][on ? 0 : 1];
-      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>${h(t)}</button>`;
+      return `<button data-act="nav" data-id="${k}" class="${on ? "is-on" : ""}" ${on ? 'aria-current="page"' : ""}><span class="pl-nav-icon" aria-hidden="true"><img src="/icons/${icon}.svg" alt=""></span>${h(t)}</button>`;
     })
     .join("")}</nav>`;
 }
@@ -403,12 +416,16 @@ function messagesTab() {
     .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 ${h(visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요")} · ${h(visit.event.title)}</button>`)
     .join("");
   const replyIcon = { like: ICONS.like, think: ICONS.unsure, dislike: ICONS.dislike };
+  const dotDate = (value) => {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+  };
   const list = (P.home?.messages || [])
     .map(
       (m) => `<li class="pl-inbox-message${m.readAt ? "" : " is-new"}">
-      <time class="pl-inbox-date" datetime="${h(m.createdAt)}">${h(new Date(m.createdAt).toLocaleDateString("ko-KR"))}</time>
-      <div class="pl-message-bubble"><div class="pl-message-copy"><small><span class="pl-message-envelope" aria-hidden="true">✉</span> 지원자님이 메시지를 보냈어요</small><p>${h(m.text)}</p></div>
-      ${m.event && m.card ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}">${photoOrEmpty(m.event.image)}<strong>${h(m.event.title)}</strong><span class="pl-arrow" aria-hidden="true">›</span></button>` : ""}</div>
+      <time class="pl-inbox-date" datetime="${h(m.createdAt)}">${h(dotDate(m.createdAt))}</time>
+      <div class="pl-message-bubble${m.event && m.card ? " has-event" : ""}"><div class="pl-message-copy"><small><span class="ds-icon ds-icon-message" aria-hidden="true"></span>지원자님이 메시지를 보냈어요</small><p>${h(m.text)}</p></div>
+      ${m.event && m.card ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}"><span class="pl-message-thumb">${photoOrEmpty(m.event.image)}</span><strong>${h(m.event.title)}</strong><img class="pl-message-arrow" src="/icons/icon-right.svg" width="24" height="24" alt=""></button>` : ""}</div>
       ${
         m.reply
           ? `<div class="pl-message-bubble is-sent"><small>보낸 답장</small><p class="pl-reply-sent">${replyIcon[m.reply]}${h(REPLIES[m.reply])}</p></div>`
@@ -426,23 +443,37 @@ function upcomingHomeVisit() {
   const eligible = (P.home?.visits || []).filter((item) => !item.review && (!item.schedule || (item.schedule.status === "planned" && item.schedule.days >= 0)));
   return eligible.find((item) => item.schedule?.status === "planned") || eligible[0];
 }
+// 방문 날짜: "12월 4일 14:00 (내일)"
+function visitDateText(schedule) {
+  if (!schedule?.date) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(schedule.date);
+  const day = m ? `${Number(m[2])}월 ${Number(m[3])}일` : schedule.date;
+  const near = schedule.days === 0 ? "오늘" : schedule.days === 1 ? "내일" : "";
+  return [day, schedule.time].filter(Boolean).join(" ") + (near ? ` (${near})` : "");
+}
+const bannerKey = (visit) => "goruda-visit-banner:" + visit.sessionId + ":" + visitNoticeKey(visit);
+function visitBannerClosed(visit) {
+  try { return sessionStorage.getItem(bannerKey(visit)) === "1"; } catch { return false; }
+}
+// Figma '홈'(방문 일정): 머리 바로 아래 반투명 알림 줄 — 누르면 전시 간략 소개, ×로 이번에만 닫기
 function visitBanner(visit) {
-  if (!visit) return "";
+  if (!visit || visitBannerClosed(visit)) return "";
   const days = visit.schedule?.days;
   const when = days === 0 ? "오늘" : days === 1 ? "내일" : days > 1 ? days + "일 후" : "방문 확정";
-  return `<div class="pl-visit-banner"><button type="button" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true">⚑</span><span class="pl-visit-when">${when}</span><strong>${h(visit.event.title)}</strong></button></div>`;
+  return `<div class="pl-visit-banner"><button type="button" class="pl-visit-banner-open" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-when">${when}</span><strong>${h(visit.event.title)}</strong></button><button type="button" class="pl-visit-banner-close" data-act="visit-banner-close" data-id="${h(visit.sessionId)}" aria-label="방문 알림 닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>`;
 }
 function openVisitBanner(visit) {
   if (!visit) return;
   const card = visit.card || visit.event;
-  const info = [["▦", visit.schedule?.date ? [visit.schedule.date, visit.schedule.time].filter(Boolean).join(" ") : "날짜를 정하고 있어요"], ["⌖", card.venue], ["●", visit.groupName || (P.home.groups?.length === 1 ? P.home.groups[0] : "")]];
+  const info = [["calendar-color", "날짜", visitDateText(visit.schedule) || "날짜를 정하고 있어요"], ["location", "위치", card.venue], ["person", "그룹", visit.groupName || (P.home.groups?.length === 1 ? P.home.groups[0] : "")]];
   openExhibitionNotice(card, visit.event.image, info);
 }
+// Figma '전시 간략 소개' 팝업: 포스터 · 제목 · 쉬운 설명 · 날짜/위치/그룹 알약
 function openExhibitionNotice(card, image, info) {
   const dialog = document.createElement("dialog");
   dialog.className = "pl-visit-card";
   dialog.setAttribute("aria-labelledby", "pl-visit-card-title");
-  dialog.innerHTML = `<form method="dialog"><button aria-label="닫기" autofocus>×</button></form><div class="pl-visit-card-photo">${photoOrEmpty(card.photos?.[0] || card.image || image)}</div><h2 id="pl-visit-card-title">${h(card.title)}</h2><p>${lines(card.easyExplanation || COPY.noStory)}</p><ul>${info.filter(([,value]) => value).map(([icon,value]) => `<li><span aria-hidden="true">${icon}</span><span>${h(value)}</span></li>`).join("")}</ul>`;
+  dialog.innerHTML = `<form method="dialog"><button class="pl-visit-card-close" aria-label="닫기" autofocus><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></form><div class="pl-visit-card-photo">${photoOrEmpty(card.photos?.[0] || card.image || image)}</div><h2 id="pl-visit-card-title">${h(card.title)}</h2><p>${lines(card.easyExplanation || COPY.noStory)}</p><ul>${info.filter(([, , value]) => value).map(([icon, label, value]) => `<li><span class="pl-visit-card-label"><span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>${h(label)}</span><span class="pl-visit-card-value">${h(value)}</span></li>`).join("")}</ul>`;
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
@@ -882,6 +913,12 @@ async function act(name, el, event) {
       case "visit-banner-open":
         openVisitBanner(P.home?.visits.find((visit) => visit.sessionId === id));
         break;
+      case "visit-banner-close": {
+        const visit = P.home?.visits.find((item) => item.sessionId === id);
+        if (visit) try { sessionStorage.setItem(bannerKey(visit), "1"); } catch {}
+        render();
+        break;
+      }
       case "visit-notice":
         await openTab("visits");
         break;
@@ -946,10 +983,8 @@ async function act(name, el, event) {
         const message = P.home.messages.find((m) => String(m.id) === id);
         if (!message?.card) break;
         const visit = P.home.visits?.find((v) => v.sessionId === message.sessionId && v.event.id === message.card.id);
-        const when = visit?.schedule?.date
-          ? [visit.schedule.date, visit.schedule.time].filter(Boolean).join(" ")
-          : message.card.period;
-        openExhibitionNotice(message.card, message.event?.image, [["▦", when], ["⌖", message.card.venue], ["●", message.groupName]]);
+        const when = visitDateText(visit?.schedule) || message.card.period;
+        openExhibitionNotice(message.card, message.event?.image, [["calendar-color", "날짜", when], ["location", "위치", message.card.venue], ["person", "그룹", message.groupName]]);
         break;
       }
       case "reply": {

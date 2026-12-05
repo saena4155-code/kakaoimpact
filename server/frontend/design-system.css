@@ -143,6 +143,7 @@ button, input, select, textarea { font-family: inherit; }
 .ds-icon-cancel { --ds-icon-image: url("/icons/ds-cancel.svg"); }
 .ds-icon-vote-circle { --ds-icon-image: url("/icons/ds-vote-circle.svg"); }
 .ds-icon-folder { --ds-icon-image: url("/icons/ds-folder.svg"); }
+.ds-icon-heart { --ds-icon-image: url("/icons/ds-heart.svg"); }
 .ds-icon-trip { --ds-icon-image: url("/icons/ds-trip.svg"); }
 .ds-icon-bell-badge { --ds-icon-image: url("/icons/ds-bell-badge.svg"); }
 .ds-icon-visit { --ds-icon-image: url("/icons/ds-visit.svg"); }

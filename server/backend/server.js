@@ -128,6 +128,7 @@ const STATIC = {
   "/icons/ds-text-size.svg": "icons/ds-text-size.svg",
   "/icons/ds-handshake.svg": "icons/ds-handshake.svg",
   "/icons/ds-thumbs-up.svg": "icons/ds-thumbs-up.svg",
+  "/icons/ds-heart.svg": "icons/ds-heart.svg",
   "/PretendardVariable.woff2": "PretendardVariable.woff2",
   // 일반 사용자 탐색 화면(이메일 로그인)
   "/auth": "auth.html",
@@ -162,6 +163,9 @@ const STATIC = {
   "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
+  "/icons/goruda-backpack.webp": "icons/goruda-backpack.webp",
+  "/icons/goruda-letter.webp": "icons/goruda-letter.webp",
+  "/icons/home-sea.webp": "icons/home-sea.webp",
   // 당사자 홈(Figma '당사자 - 홈') 배경·머리 버튼·아래 탭 아이콘
   "/icons/home-landscape.png": "icons/home-landscape.png",
   "/icons/goruda-hero-sea.jpg": "icons/goruda-hero-sea.jpg",
