@@ -1671,3 +1671,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-detail-shell .pl-section-title { padding: 0; border: 0; }
 .pl-detail-shell .is-all .pl-detail-photo { width: min(100%, 266px); max-height: 335px; margin: 0 auto; }
 .pl-detail-shell .pl-detail-page.is-poster .pl-detail-photo { width: min(100%, 266px); height: 259px; max-height: none; aspect-ratio: auto; margin: 0 auto; }
+
+/* ── 스티커를 안 고르고 '선택 완료'를 눌렀을 때 (Figma 566-2428 'choose_01-3') ──
+   배경 70% 검정 · 298 폭 미색 상자(모서리 20, 위 40·아래 28) · 글 heading-2 검정 가운데 · 확인 258×48 green-500 모서리 10 */
+.pl-sticker-notice { box-sizing: border-box; width: min(298px, calc(100% - 40px)); max-width: none; margin: auto; padding: 40px 20px 28px; border: 0; border-radius: 20px; background: var(--ds-yellow-025); color: var(--ds-black); text-align: center; }
+.pl-sticker-notice::backdrop { background: rgb(0 0 0 / 70%); }
+.pl-sticker-notice h2, .pl-sticker-notice p { max-width: 226px; margin-inline: auto; color: var(--ds-black); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.pl-sticker-notice p { margin-top: 20px; }
+.pl-sticker-notice form { margin-top: 40px; }
+.pl-sticker-notice .pl-primary { width: 100%; min-height: 48px; border: 0; border-radius: 10px; background: var(--ds-green-500); color: var(--ds-yellow-025); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
