@@ -2327,7 +2327,7 @@ a {
 .goruda-filter-body legend { margin-bottom: 10px; }
 .goruda-date-range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 2px; padding: 0 4px; border: 1px solid var(--ds-gray-100); border-radius: 14px; background: var(--ds-white); }
 .goruda-date-range .field { margin: 0; min-width: 0; }
-.goruda-date-range input { width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 4px; border: 0; background: transparent; font-size: .84rem; }
+.goruda-date-range input { width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 4px; border: 0; background: transparent; font-size: 1rem; }
 .goruda-visually-hidden, .goruda-facilities input { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .goruda-facilities label:has(:focus-visible) { outline: 2px solid var(--ds-green-700); outline-offset: 2px; }
 #app.goruda-auth { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
@@ -2642,8 +2642,9 @@ html:has(#app.goruda-auth) { scrollbar-gutter: auto; }
   margin: 8px 0 0;
   padding: 10px 16px;
   background: var(--ds-gray-050);
-  font: var(--ds-body-4);
-  letter-spacing: var(--ds-body-4-tracking);
+  /* 16px 미만이면 iPhone이 입력할 때 화면을 확대한다 */
+  font: var(--ds-body-3);
+  letter-spacing: var(--ds-body-3-tracking);
 }
 .goruda-auth :is(#login-form,#register-form) input::placeholder { color: var(--ds-gray-300); }
 .goruda-auth .goruda-auth-role .goruda-role-options { margin-top: clamp(16px, 5svh, 40px); }
