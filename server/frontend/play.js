@@ -61,11 +61,11 @@ const COPY = {
   detailModeLabel: "설명 보는 방식",
   sectionPhoto: "전시 포스터",
   sectionStory: "전시 설명",
-  pagePrev: "‹ 이전",
-  pageNext: "다음 ›",
+  pagePrev: "이전",
+  pageNext: "다음",
   noInfo: "정보 없음",
-  listen: "🔈 읽어 주기",
-  stopListen: "■ 그만 읽기",
+  listen: "읽어주기",
+  stopListen: "그만 읽기",
   close: "닫기",
   doneTop: "투표 결과",
   doneTitle: "다 골랐어요",
@@ -631,7 +631,7 @@ function detailView() {
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
     <section class="pl-detail ${paged ? "is-paged" : "is-all"}">
-    <header class="pl-detail-heading"><h2 id="pl-detail-title">${h(c.title)}</h2><button type="button" data-act="detail-close" aria-label="전시 설명 닫기">×</button></header>
+    <header class="pl-detail-heading"><h2 id="pl-detail-title">${h(c.title)}</h2><button type="button" data-act="detail-close" aria-label="전시 설명 닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></header>
     ${content}
     ${pickable ? `<div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
       <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
@@ -642,7 +642,7 @@ function detailView() {
     </div>` : ""}
     ${paged ? "" : info}
     <div class="pl-detail-actions">
-      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}">${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
+      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-mask ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
   </section></div></div>`;

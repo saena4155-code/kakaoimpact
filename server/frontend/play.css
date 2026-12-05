@@ -1613,3 +1613,61 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-page.pl-inbox-page { padding-top: 0; }
 .pl-inbox-page .pl-section.pl-inbox { padding-top: 0; }
 .pl-inbox .pl-list { display: grid; margin: 0; padding: 0; list-style: none; }
+
+/* ── 전시 자세히 보기 (Figma 566-2426 'choose_02-1', 'choose_02-2-1~3') ──
+   배경 70% 검정 · 시트 #fffdf9 모서리 20 · 보기 방식 회색 알약(흰 알약이 지금 방식) · 글꼴 heading-2/3, body-3
+   한번에 보기도 '전시 포스터'·'전시 설명' 제목은 그대로 두고, 설명글은 왼쪽 정렬 */
+.pl-sheet-backdrop.is-center:has(.pl-detail-shell) { background: rgb(0 0 0 / 70%); }
+.pl-detail-shell { width: min(calc(100% - 40px), 400px); }
+.pl-detail-shell .pl-mode {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0; box-sizing: border-box; width: min(100%, 266px); min-height: 52px; margin: 0 auto 16px; padding: 6px;
+  border: 0; border-radius: 25px; background: #d9d9d9;
+}
+.pl-detail-shell .pl-mode-btn {
+  min-height: 40px; padding: 0 6px; border: 0; border-radius: 20px; background: transparent; box-shadow: none;
+  color: var(--ds-gray-600); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); white-space: nowrap;
+}
+.pl-detail-shell .pl-mode-btn.is-on { background: var(--ds-white); color: var(--ds-black, #000); }
+.pl-detail-shell .pl-detail { padding: 22px 12px 20px; border-radius: 20px; background: var(--ds-yellow-025); color: var(--ds-black, #000); }
+.pl-detail-shell .pl-detail-heading { grid-template-columns: 44px minmax(0, 1fr) 44px; margin-bottom: 20px; }
+.pl-detail-shell .pl-detail-heading h2 { color: var(--ds-black, #000); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.pl-detail-shell .pl-detail-heading button { display: grid; place-items: center end; min-width: 44px; min-height: 44px; margin: -10px 0; padding: 0; color: var(--ds-black, #000); }
+.pl-detail-shell .pl-detail-heading .ds-icon { inline-size: 24px; block-size: 24px; }
+.pl-detail-shell .pl-detail-section { padding: 0 8px; text-align: left; }
+.pl-detail-shell .pl-detail-section + .pl-detail-section { margin-top: 20px; padding-top: 0; border: 0; }
+.pl-detail-shell .pl-section-title { margin: 0 0 10px; color: var(--ds-black, #000); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); text-align: left; }
+.pl-detail-shell .pl-story, .pl-detail-shell .is-all .pl-story {
+  margin: 0; color: var(--ds-black, #000); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); text-align: left;
+}
+/* 이 전시는 어때요? — 연두 상자 안 흰 칸 3개 */
+.pl-detail-shell .pl-detail-pick { margin: 32px 8px 0; }
+.pl-detail-shell .pl-detail-pick > p { margin: 0 0 12px; color: var(--ds-black, #000); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); text-align: center; }
+.pl-detail-shell .pl-detail-pick .pl-tray { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 8px; border-radius: 14px; background: var(--ds-green-050); }
+.pl-detail-shell .pl-detail-pick .pl-tray-btn { min-height: 86px; border-radius: 10px; background: var(--ds-white); }
+.pl-detail-shell .pl-detail-pick .pl-tray-btn small { color: var(--ds-black, #000); font: var(--ds-caption-1); font-weight: 600; letter-spacing: -0.3px; }
+/* 기본 정보 — 한번에 보기는 위에 가는 선 */
+.pl-detail-shell .is-all > .pl-info { margin: 20px 4px 0; padding: 24px 12px 0; border-top: 1px solid var(--ds-gray-100); }
+.pl-detail-shell .pl-info { display: grid; gap: 14px; }
+.pl-detail-shell .is-paged .pl-info { gap: 10px; }
+.pl-detail-shell .pl-info-row { display: flex; align-items: baseline; gap: 32px; margin: 0; padding: 0; border: 0; text-align: left; }
+.pl-detail-shell .pl-info-row span { flex: none; color: var(--ds-black, #000); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+.pl-detail-shell .pl-info-row b { color: var(--ds-black, #000); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+/* 하나씩 보기 — 설명·기본 정보는 흰 카드(모서리 16), 포스터는 카드 없이 */
+.pl-detail-shell .pl-detail-page { min-height: 298px; padding: 20px 8px; border: 1px solid var(--ds-green-050); border-radius: 16px; background: var(--ds-white); }
+.pl-detail-shell .pl-detail-page.is-poster { min-height: 0; padding: 0; border: 0; background: transparent; }
+.pl-detail-shell .pl-detail-page .pl-section-title { margin-bottom: 24px; }
+.pl-detail-shell .pl-detail-page.is-poster .pl-section-title { margin-bottom: 10px; }
+.pl-detail-shell .pl-pager { display: grid; grid-template-columns: 1fr 1fr; margin: 20px 7px 0; }
+.pl-detail-shell .pl-pager button {
+  min-width: 78px; min-height: 44px; padding: 0 16px; border: 1px solid var(--ds-green-100); border-radius: 12px; background: var(--ds-white); background-clip: padding-box;
+  color: var(--ds-green-800); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking);
+}
+/* 읽어주기 · 닫기 */
+.pl-detail-shell .pl-detail-actions { gap: 12px; margin: 32px 0 0; }
+.pl-detail-shell .pl-detail-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 50px; border-radius: 12px; font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.pl-detail-shell .pl-detail-actions .pl-secondary { border: 1px solid var(--ds-green-100); background: var(--ds-white); color: var(--ds-black, #000); }
+.pl-detail-shell .pl-detail-actions .pl-secondary .ds-icon { inline-size: 16px; block-size: 16px; color: var(--ds-green-600); }
+.pl-detail-shell .pl-detail-actions .pl-primary { border: 1px solid var(--ds-green-600); background: var(--ds-green-600); color: var(--ds-white); }
+.pl-detail-shell .pl-section-title { padding: 0; border: 0; }
+.pl-detail-shell .is-all .pl-detail-photo { width: min(100%, 266px); max-height: 335px; margin: 0 auto; }
+.pl-detail-shell .pl-detail-page.is-poster .pl-detail-photo { width: min(100%, 266px); height: 259px; max-height: none; aspect-ratio: auto; margin: 0 auto; }
