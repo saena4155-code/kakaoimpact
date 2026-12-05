@@ -416,6 +416,8 @@ function handler(
         worker.schedule(q, region);
         return send({ queued: true, message: "공공 API 수집 작업을 등록했습니다. 완료되면 목록에 반영됩니다." }, 202);
       }
+      // HEAD는 공개 정적 파일에만 허용한다(GET과 같은 헤더, 본문은 Node가 생략). API·세션 경로는 그대로 405.
+      if (req.method === "HEAD" && STATIC[u.pathname]) return await serveStatic(req, u, send, res);
       if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
 
       // ── 조회 API (DB만 읽음)
