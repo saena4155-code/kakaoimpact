@@ -537,22 +537,40 @@ function groupManageView(members) {
       ? g.members?.map((m) => `<div class="group-wire-row"><span>${h(m.nickname)}</span><button class="back group-wire-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}">제외</button></div>`).join("") || "<p>참여 중인 멤버가 없어요.</p>"
       : [["이름", g.name], ["생성", g.createdAt?.slice(0, 10).replaceAll("-", ".")], ["코드", g.code]].map(([label, value]) => `<div class="group-wire-row"><small>${label}</small><span>${h(value || "")}</span></div>`).join("")}</div>
     ${members ? `<button class="goruda-row group-wire-link" data-action="open-group-code" data-id="${h(g.id)}">참여 코드 <span aria-hidden="true">›</span></button>${sharedDeviceView(g)}`
-      : `<section><h3>전시 탐색 설정</h3>${catalogSettings(g)}</section><button class="goruda-row group-wire-link gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제 <span aria-hidden="true">›</span></button>`}</section>`;
+      : `<section><h3>전시 탐색 설정</h3>${catalogSettings(g)}</section><button type="button" class="goruda-row group-wire-link" data-action="worker-group-history">지난 방문 기록 <span class="ds-icon ds-icon-right" aria-hidden="true"></span></button><button class="goruda-row group-wire-link gw-group-delete" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제 <span aria-hidden="true">›</span></button>`}</section>`;
 }
+const groupProfileColors = { green: "초록색", pink: "분홍색", yellow: "노란색" };
+
+function groupProfileIcon(color) {
+  const variant = Object.hasOwn(groupProfileColors, color) ? color : "green";
+  return `<span class="group-profile-icon group-profile-${variant}"><img src="/icons/group-profile-${variant}.png" alt=""></span>`;
+}
+
 function groupsView() {
   if (S.user.role !== "worker") return home();
   const group = S.groups.find((item) => item.id === S.groupId);
-  const row = (label, action, value = "", detail = "") => `<button type="button" class="worker-setting-row" data-action="${action}" data-value="${value}" ${action === "open-group-code" ? `data-id="${h(group?.id || "")}"` : ""}><span>${label}</span><span>${h(detail)} <span class="ds-icon ds-icon-right" aria-hidden="true"></span></span></button>`;
-  return `<section class="worker-settings"><h1>설정</h1>
-    <h2>현재 그룹</h2><div class="worker-setting-card">${group ? `<div class="worker-setting-current"><span class="wire-avatar" aria-hidden="true">${h(group.name.slice(0, 1))}</span><div><strong>${h(group.name)}</strong><small>지금 보고 있는 그룹</small></div><button type="button" class="worker-switch-group" popovertarget="worker-group-picker">↕ 바꾸기</button></div>
-      ${row("멤버", "page", "groupMembers", group.memberCount + "명")}${row("그룹 설정", "page", "groupSettings")}${row("지난 방문 기록", "worker-group-history")}` : row("새 그룹 만들기", "group-create")}
+  const currentColor = group?.profileColor || "green";
+  return `<section class="worker-settings worker-settings-profile">
+    <section class="worker-profile-summary"><h1>설정</h1>
+      ${group ? `<div class="worker-profile-picture">${groupProfileIcon(currentColor)}
+        <button type="button" class="worker-profile-edit" popovertarget="worker-profile-colors" aria-label="그룹 프로필 사진 편집" ${S.groupProfileSaving ? "disabled" : ""}><img src="/icons/group-profile-edit.svg" width="16" height="16" alt=""></button></div>
+        <button type="button" class="worker-profile-group" popovertarget="worker-group-picker">${h(group.name)}<span class="ds-icon ds-icon-down" aria-hidden="true"></span></button>` : '<button type="button" class="btn" data-action="group-create">새 그룹 만들기</button>'}
+    </section>
+    <section class="worker-profile-section" aria-labelledby="worker-profile-name">
+      <div class="worker-profile-heading"><h2 id="worker-profile-name">내 정보</h2><button type="button" data-action="worker-password" aria-label="비밀번호 수정">수정</button></div>
+      <dl><div><dt>이름 또는 별명</dt><dd>${h(S.user.nickname)}</dd></div><div><dt>아이디</dt><dd>${h(S.user.socialLogin ? "카카오 계정" : S.user.username)}</dd></div><div><dt>비밀번호</dt><dd>${S.user.socialLogin ? "카카오 계정" : "************"}</dd></div></dl>
+    </section>
+    <section class="worker-profile-section" aria-labelledby="worker-profile-account">
+      <h2 id="worker-profile-account">계정</h2>
+      <button type="button" class="worker-setting-row" data-action="logout">로그아웃</button>
+      <button type="button" class="worker-setting-row worker-setting-danger" data-action="withdraw-open">회원 탈퇴</button>
+    </section>
+    <div id="worker-group-picker" class="worker-profile-picker" popover role="dialog" aria-label="그룹 바꾸기"><h2>그룹 바꾸기</h2>${S.groups.map((item) => `<button type="button" class="worker-setting-row worker-profile-option" data-action="worker-switch-group" data-id="${h(item.id)}" aria-current="${item.id === S.groupId}">${groupProfileIcon(item.profileColor)}<span><strong>${h(item.name)}</strong><small>멤버 ${item.memberCount}명</small></span>${item.id === S.groupId ? '<span class="ds-icon ds-icon-check" aria-hidden="true"></span>' : ""}</button>`).join("")}
+      <button type="button" class="worker-setting-row worker-profile-create" data-action="group-create"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span>새 그룹 만들기</button>
     </div>
-    <h2>내 정보</h2><div class="worker-setting-card"><div class="worker-setting-row"><span>이름 또는 별명</span><span>${h(S.user.nickname)}</span></div>
-    <div class="worker-setting-row"><span>아이디</span><span>${h(S.user.socialLogin ? "카카오 계정" : S.user.username)}</span></div><div class="worker-setting-row"><span>역할</span><span>지원자</span></div>${row("비밀번호 변경", "worker-password")}</div><p class="sub">이름 또는 별명은 참여자 화면에 이렇게 보여요.</p>
-    <h2>도움</h2><div class="worker-setting-card">${row("참여 코드 보내는 방법", group ? "open-group-code" : "group-create")}${row("사용 가이드", "worker-guide")}${row("문의하기", "worker-contact")}</div>
-    <h2>계정</h2><div class="worker-setting-card"><button class="worker-setting-row" data-action="logout">로그아웃</button><button class="worker-setting-row worker-setting-danger" data-action="withdraw-open">회원 탈퇴</button></div>
-    <div id="worker-group-picker" popover><h2>그룹 바꾸기</h2>${S.groups.map((item) => `<button class="worker-setting-row" data-action="worker-switch-group" data-id="${h(item.id)}" aria-current="${item.id === S.groupId}"><span class="wire-avatar" aria-hidden="true">${h(item.name.slice(0, 1))}</span><span>${h(item.name)}<small>멤버 ${item.memberCount}명${item.id === S.groupId ? " · 현재 그룹" : ""}</small></span>${item.id === S.groupId ? '<span class="ds-icon ds-icon-check" aria-hidden="true"></span>' : ""}</button>`).join("")}
-    ${row("⊕ 새 그룹 만들기", "group-create")}</div></section>`;
+    ${group ? `<div id="worker-profile-colors" class="worker-profile-picker" popover role="dialog" aria-label="그룹 프로필 사진 색상"><h2>그룹 프로필 사진 편집</h2>
+      <div class="worker-profile-colors">${Object.entries(groupProfileColors).map(([color, label]) => `<button type="button" data-action="worker-profile-color" data-id="${h(group.id)}" data-value="${color}" aria-pressed="${currentColor === color}">${groupProfileIcon(color)}<span>${label}</span></button>`).join("")}</div></div>` : ""}
+  </section>`;
 }
 const workerHistoryDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" });
 
@@ -565,7 +583,7 @@ function workerHistoryView() {
     if (!months.has(month)) months.set(month, []);
     months.get(month).push(visit);
   }
-  return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="groups" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
+  return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
     <div class="worker-history-group">${group ? `<span class="worker-history-badge"><span class="wire-avatar" aria-hidden="true">${h(group.name.slice(0, 1))}</span>${h(group.name)}</span>` : ""}<span>이 그룹의 기록이에요</span></div>${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p role="status">방문 기록을 불러오는 중이에요.</p>'}
     ${[...months].map(([month, items]) => `<h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${items.map((visit) => `<button class="worker-setting-row worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}">${visit.image ? `<img src="${h(visit.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span>${h(visit.title)}<small>${h(visit.venue)}</small><small>${h(workerHistoryDate.format(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span><i aria-hidden="true">›</i></button>`).join("")}`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
 }
@@ -1648,6 +1666,28 @@ async function run(action, el) {
         render();
         break;
       }
+      case "worker-profile-color": {
+        const group = S.groups.find((item) => item.id === id);
+        if (!group || !Object.hasOwn(groupProfileColors, v) || S.groupProfileSaving) break;
+        const previous = group.profileColor;
+        group.profileColor = v;
+        S.groupProfileSaving = true;
+        render();
+        try {
+          const saved = await post("/api/ut/groups/" + encodeURIComponent(id) + "/profile-color", { color: v });
+          group.profileColor = saved.profileColor;
+        } catch (error) {
+          group.profileColor = previous;
+          throw error;
+        } finally {
+          S.groupProfileSaving = false;
+          if (S.page === "groups") {
+            render();
+            $(".worker-profile-edit")?.focus({ preventScroll: true });
+          }
+        }
+        break;
+      }
       case "worker-switch-group":
         if (S.groups.some((group) => group.id === id)) {
           S.groupId = id;
@@ -1656,6 +1696,7 @@ async function run(action, el) {
         }
         break;
       case "worker-group-history": {
+        S.groupHistoryOrigin = S.page;
         const groupId = S.groupId;
         S.groupVisitHistory = null;
         S.groupVisitError = "";

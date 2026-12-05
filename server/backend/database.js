@@ -17,6 +17,7 @@ const ADDED_COLUMNS = [
   // 다시 고르기 라운드의 받는 사람(JSON 배열). NULL이면 투표에 초대된 모두
   ["play_rounds", "recipient_ids", "TEXT"],
   ["ut_groups", "deleted_at", "TEXT"],
+  ["ut_groups", "profile_color", "TEXT NOT NULL DEFAULT 'green' CHECK(profile_color IN ('green','pink','yellow'))"],
   ["gw_access_posts", "author_id", "TEXT"],
   ["gw_access_requests", "requester_id", "TEXT"],
   ["gw_access_requests", "rejected_at", "TEXT"],

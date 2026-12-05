@@ -2742,3 +2742,39 @@ html:has(#app.goruda-auth) { scrollbar-gutter: auto; }
 }
 .goruda-auth #register-form #signupPasswordRules { gap: 6px; font: var(--ds-caption-1); letter-spacing: var(--ds-caption-1-tracking); }
 .goruda-auth #register-form .goruda-register-submit { padding-top: clamp(10px, 2svh, 24px); }
+
+/* Figma 518:2697 · 지원자 설정 */
+.worker-settings-profile { display: grid; gap: 8px; padding-bottom: 0; }
+.worker-settings-profile > section { margin-inline: calc(-1 * var(--gw-gutter)); padding-inline: var(--gw-gutter); background: var(--ds-white); }
+.worker-profile-summary { display: grid; justify-items: center; align-content: start; padding-bottom: 36px; }
+.worker-profile-summary h1 { display: grid; place-items: center; width: 100%; min-height: 64px; margin: 0 0 36px; font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.worker-profile-picture { position: relative; }
+.group-profile-icon { display: grid; flex: none; place-items: center; inline-size: 86px; block-size: 86px; border-radius: 32px; overflow: hidden; }
+.group-profile-icon img { width: 77%; height: 77%; object-fit: contain; }
+.group-profile-green { background: var(--ds-green-200); }
+.group-profile-pink { background: var(--ds-pink-100); }
+.group-profile-yellow { background: var(--ds-yellow-100); }
+.worker-profile-edit { display: grid; place-items: center; position: absolute; inset: auto -4px -6px auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.worker-profile-edit img { padding: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--ds-white); }
+.worker-profile-group { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 12px 0 -8px; border: 0; background: transparent; color: var(--ds-gray-800); font: var(--ds-heading-2); overflow-wrap: anywhere; }
+.worker-profile-section { padding-block: 36px; }
+.worker-profile-section h2, .worker-profile-picker h2 { margin: 0 0 20px; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.worker-profile-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.worker-profile-heading h2 { margin: 0; }
+.worker-profile-heading button { min-height: 28px; padding: 4px 10px; border: 0; border-radius: 999px; background: var(--ds-gray-050); font: var(--ds-caption-1); }
+.worker-profile-section dl { display: grid; gap: 12px; margin: 0; font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+.worker-profile-section dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.worker-profile-section dt { color: var(--ds-gray-500); }
+.worker-profile-section dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.worker-profile-section .worker-setting-row { min-height: 48px; font: var(--ds-body-3); border-bottom: 1px solid var(--ds-gray-100); }
+#worker-group-picker.worker-profile-picker, #worker-profile-colors { inset: auto 0 0; margin: 0 auto; width: min(100%, 600px); max-height: 80dvh; padding: 18px var(--gw-gutter) max(24px, env(safe-area-inset-bottom)); border: 0; border-radius: 20px 20px 0 0; background: var(--ds-white); color: var(--ds-gray-800); }
+.worker-profile-picker::before { content: ""; display: block; width: 48px; height: 5px; margin: 0 auto 20px; border-radius: 999px; background: var(--ds-gray-400); }
+.worker-profile-picker::backdrop { background: color-mix(in srgb, var(--ds-black) 50%, transparent); }
+#worker-group-picker .worker-profile-option { min-height: 76px; gap: 12px; border: 0; border-radius: 12px; }
+.worker-profile-option strong { font: var(--ds-heading-2); }
+.worker-profile-option > .ds-icon { margin-inline-start: auto; }
+.worker-profile-picker .group-profile-icon { inline-size: 56px; block-size: 56px; border-radius: 20px; }
+#worker-group-picker .worker-profile-create { margin-top: 8px; }
+.worker-profile-colors { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.worker-profile-colors button { display: grid; justify-items: center; gap: 8px; padding: 10px 2px; border: 1px solid transparent; border-radius: 12px; background: var(--ds-white); color: var(--ds-gray-900); font: var(--ds-body-4); }
+.worker-profile-colors button[aria-pressed="true"] { border-color: var(--ds-green-500); background: var(--ds-green-050); }

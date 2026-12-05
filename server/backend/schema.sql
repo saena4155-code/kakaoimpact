@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id 
 -- 그 뒤 지원자가 그 그룹으로 연 투표(ut_sessions.group_id)에는 코드 없이 자동으로 초대된다.
 -- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).
 -- 투표를 끝내도 그룹은 그대로다.
-CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT,can_browse_exhibitions INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1)));
+CREATE TABLE IF NOT EXISTS ut_groups(id TEXT PRIMARY KEY,worker_id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,deleted_at TEXT,can_browse_exhibitions INTEGER NOT NULL DEFAULT 0 CHECK(can_browse_exhibitions IN (0,1)),profile_color TEXT NOT NULL DEFAULT 'green' CHECK(profile_color IN ('green','pink','yellow')));
 CREATE TABLE IF NOT EXISTS ut_group_qr(group_id TEXT PRIMARY KEY REFERENCES ut_groups(id),token TEXT NOT NULL UNIQUE);
 CREATE INDEX IF NOT EXISTS ut_groups_worker ON ut_groups(worker_id);
 CREATE TABLE IF NOT EXISTS ut_exhibition_proposals(

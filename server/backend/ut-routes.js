@@ -177,6 +177,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       code: g.code,
       createdAt: g.created_at,
       memberCount: members.length,
+      profileColor: g.profile_color || "green",
       canBrowseExhibitions: Boolean(g.can_browse_exhibitions),
       ...(withMembers ? { members: members.map((m) => ({ nickname: m.nickname, userId: m.user_id || null, joinedAt: m.joined_at,
         clientId: m.client_id, guestClientId: m.user_id ? null : m.client_id,
@@ -505,6 +506,17 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         if (!result.changes) throw httpError(404, "해당 전시의 제안을 찾을 수 없어요.");
         return [200, { ok: true }];
       }
+    }
+    const groupProfile = /^groups\/([0-9a-f-]{36})\/profile-color$/.exec(action);
+    if (groupProfile && req.method === "POST") {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      if (user.role !== "worker") throw httpError(403, "지원자만 그룹 사진을 바꿀 수 있어요.");
+      const { color } = await readJson(req, 1024);
+      if (!["green", "pink", "yellow"].includes(color)) throw httpError(400, "그룹 사진 색을 골라 주세요.");
+      const saved = db.run("UPDATE ut_groups SET profile_color=? WHERE id=? AND worker_id=? AND deleted_at IS NULL",
+        [color, groupProfile[1], user.id]);
+      if (!saved.changes) throw httpError(404, "그룹을 찾을 수 없어요.");
+      return [200, { profileColor: color }];
     }
     const catalogSetting = /^groups\/([0-9a-f-]{36})\/catalog-access$/.exec(action);
     if (catalogSetting && req.method === "POST") {

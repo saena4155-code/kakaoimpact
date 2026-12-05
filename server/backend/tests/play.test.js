@@ -742,6 +742,13 @@ test("그룹과 개인 전시 권한, 제안 중복, 알림, 후보 처리와 �
     const catalog = "/api/ut/catalog/events";
     const get = (path, user = participant) => t.call("GET", path, {token:user.token});
     const groupPath = "/api/ut/groups/"+g.id;
+    const setProfileColor = (user, color) => t.call("POST", groupPath + "/profile-color", { token:user.token, body:{ color } });
+    assert.equal(g.profileColor, "green");
+    assert.equal((await setProfileColor(participant, "pink")).status, 403);
+    assert.equal((await setProfileColor(outsider, "pink")).status, 404);
+    assert.equal((await setProfileColor(worker, "blue")).status, 400);
+    assert.deepEqual((await setProfileColor(worker, "pink")).json, { profileColor:"pink" });
+    assert.equal((await get("/api/ut/groups", worker)).json.items.find(({id}) => id === g.id).profileColor, "pink");
     const set = (actor, enabled, participantId) => t.call("POST", groupPath+"/catalog-access", {
       token:actor.token, body:{enabled,participantId},
     });
