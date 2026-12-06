@@ -3236,3 +3236,11 @@ form.gw-pfind { display: block; margin: 0; }
 #app.gw-worker[data-goruda-page="search"] .event h3 { min-block-size: calc(2 * 1.75rem); }
 #app.gw-worker[data-goruda-page="search"] .event h3 .goruda-event-title { display: block; max-inline-size: 100%; text-align: start; }
 #app.gw-worker[data-goruda-page="search"] .event .gw-event-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+/* Figma 629-2719 '메시지를 보냈어요'(338:2388) · 629-2721 '전시 방문이 결정됐어요'(309:2207) · 629-2722 '투표 개설 완료'(305:2172)
+   캐릭터는 Figma처럼 125×200 틀을 꽉 채워요(원본 그림을 틀에 맞춰 늘림). 캐릭터 아래 20px 뒤 제목(heading-2) · 4px · 안내(body-4 회색-700), 가운데 정렬 */
+.wire-vote-sent-character { width: 125px; height: 200px; aspect-ratio: auto; margin: 0 auto; object-fit: fill; }
+.wire-visit-flow .wire-vote-success { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px 0; text-align: center; }
+.wire-visit-flow .wire-vote-success .wire-vote-sent-character { margin: 0 0 16px; }
+.wire-visit-flow .wire-vote-success h3 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; }
+.wire-visit-flow .wire-vote-success p { margin: 0; color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); word-break: keep-all; }
