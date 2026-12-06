@@ -416,10 +416,13 @@ function messagesTab() {
         <span class="pl-todo-text"><strong>${h(COPY.roundAgain)}</strong><br><small>${h(COPY.roundAgainItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
     )
     .join("");
+  // 방문 일정 안내: 메시지 카드와 같은 틀(흰 카드 · 연두 테두리) — 달력 아이콘 + 안내(굵게) + 전시 이름 + ›
+  const visitTitle = (visit) => visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요";
   const visits = unreadVisits()
-    .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 ${h(visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요")} · ${h(visit.event.title)}</button>`)
+    .map((visit) => `<button class="pl-visit-notice" data-act="visit-notice"><span class="pl-visit-notice-icon" aria-hidden="true"><span class="ds-icon ds-icon-calendar-color"></span></span><span class="pl-visit-notice-text"><strong>${h(visitTitle(visit))}</strong><small>${h(visit.event.title)}</small></span><img class="pl-message-arrow" src="/icons/icon-right.svg" width="24" height="24" alt=""></button>`)
     .join("");
-  const replyIcon = { like: ICONS.like, think: ICONS.unsure, dislike: ICONS.dislike };
+  // Figma 633-2723 '알림' 답장 알약: 테두리 없는 응답 아이콘(ResLike · ResIdk · ResHate) 24px
+  const replyIcon = Object.fromEntries([["like", "like"], ["think", "unsure"], ["dislike", "dislike"]].map(([reply, key]) => [reply, `<img class="pl-icon" src="${RESULT_ICONS[key]}" width="24" height="24" alt="">`]));
   const dotDate = (value) => {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
@@ -439,7 +442,7 @@ function messagesTab() {
       }</li>`,
     )
     .join("");
-  return `<section class="pl-section pl-inbox">${rounds}${visits}
+  return `<section class="pl-section pl-inbox">${rounds}${visits ? `<div class="pl-visit-notices">${visits}</div>` : ""}
     ${list ? `<ul class="pl-list">${list}</ul>` : `<p class="pl-sub">${lines(COPY.messagesEmpty)}</p>`}</section>`;
 }
 
