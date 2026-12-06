@@ -687,6 +687,20 @@ function doneView() {
   </div>`;
 }
 
+function sentView() {
+  // Figma 638-2724 '투표 완료'(542:4708): 알림·하트·위치 그림, 보낸 안내, 아래 '홈으로 가기'. ‹ · ✕ · 홈으로 가기 모두 홈 탭으로 가요
+  return `<div class="pl-page pl-vote-done">
+    <img class="pl-vote-done-glow" src="/icons/vote-done-glow.svg" width="826" height="826" alt="" aria-hidden="true">
+    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>
+    <div class="pl-vote-done-body">
+      <div class="pl-vote-done-art" aria-hidden="true"><img class="is-bell" src="/icons/vote-done-bell.svg" width="40" height="46" alt=""><img class="is-pin" src="/icons/vote-done-pin.svg" width="56" height="64" alt=""><img class="is-heart" src="/icons/vote-done-heart.svg" width="68" height="60" alt=""></div>
+      <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
+      <p class="pl-done-sub" role="status">${h(COPY.doneBody)}</p>
+    </div>
+    <div class="pl-vote-done-cta"><button class="pl-primary" data-act="home">${h(COPY.toHome)}</button></div>
+  </div>`;
+}
+
 function messageView() {
   const m = P.message;
   return `<div class="pl-page"><section class="pl-empty-state"><div class="pl-art" aria-hidden="true">${ART.empty}</div><h1>${h(m.title)}</h1>${m.body ? `<p>${h(m.body)}</p>` : ""}</section></div>`;
@@ -694,7 +708,7 @@ function messageView() {
 
 function render() {
   window.GWTextSize?.apply(true);
-  const view = { tabs: tabsView, round: roundView, done: doneView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
+  const view = { tabs: tabsView, round: roundView, done: doneView, sent: sentView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
   app.innerHTML =
     (P.error && P.view !== "round" ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
     (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
@@ -1158,16 +1172,15 @@ async function act(name, el, event) {
         } finally {
           P.sending = false;
         }
-        // 보낸 뒤에는 고른 것들이 쌓이는 '내 기록' 목록으로 돌아간다(고친 내용은 목록에서 다시 열어 바꿀 수 있다)
-        P.tab = "records";
-        P.flash = COPY.sent;
+        // 보낸 뒤에는 Figma 638-2724 '투표 완료' 화면을 띄운다. '홈으로 가기'(‹ · ✕ 포함)를 누르면 홈 탭으로 간다
+        P.tab = "home";
         P.notice = "";
-        if (location.hash.length > 1) location.hash = ""; // hashchange → route() → 목록
-        else {
-          await loadHome();
-          render();
-          window.scrollTo(0, 0);
-        }
+        P.active = null;
+        P.view = "sent";
+        if (location.hash.length > 1) history.replaceState(history.state, "", location.pathname + location.search); // 새로 고쳐도 투표 화면이 다시 열리지 않게
+        render();
+        window.scrollTo(0, 0);
+        document.querySelector(".pl-vote-done-cta .pl-primary")?.focus();
         break;
       }
       case "leave":
