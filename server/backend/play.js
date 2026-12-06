@@ -338,6 +338,7 @@ function createPlay(db, { events, cards, mobile }) {
           roundNo: r.round_no,
           groupId: s.group_id || null,
           groupName: s.group_name || "",
+          sessionTitle: s.title || "",
           expiresAt: s.expires_at,
           count: r.eventIds.length,
           events: titles,

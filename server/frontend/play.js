@@ -86,9 +86,10 @@ const ART = {
   character: "🌼", // 완료 화면 캐릭터
 };
 const ICONS = {
-  like: `<img class="pl-icon" src="/icons/ds-response-like.svg" width="56" height="56" alt="">`,
-  unsure: `<img class="pl-icon" src="/icons/ds-response-unsure.svg" width="56" height="56" alt="">`,
-  dislike: `<img class="pl-icon" src="/icons/ds-response-hate.svg" width="56" height="56" alt="">`,
+  // Figma 612-2645 'choose_01-1' 스티커(흰 테두리 · 그림자)
+  like: `<img class="pl-icon" src="/icons/sticker-like.svg" width="57" height="57.5" alt="">`,
+  unsure: `<img class="pl-icon" src="/icons/sticker-unsure.svg" width="56" height="59" alt="">`,
+  dislike: `<img class="pl-icon" src="/icons/sticker-hate.svg" width="56" height="57" alt="">`,
 };
 const STICKERS = [
   { key: "like", emoji: ICONS.like, label: "좋아요" },
@@ -269,8 +270,9 @@ function recordsTab() {
   const done = P.home.done;
   const groups = new Map();
   for (const round of done) {
-    const key = round.groupId || round.groupName || "";
-    if (!groups.has(key)) groups.set(key, { name: round.groupName || "함께 고르기", rounds: [] });
+    // 지원자가 투표를 만들 때 적은 일정 이름으로 묶는다(예전 투표는 일정 이름이 없어 그룹 이름을 쓴다).
+    const key = round.sessionTitle ? "session:" + round.sessionId : round.groupId || round.groupName || "";
+    if (!groups.has(key)) groups.set(key, { name: round.sessionTitle || round.groupName || "함께 고르기", rounds: [] });
     groups.get(key).rounds.push(round);
   }
   return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? [...groups.values()]

@@ -1750,3 +1750,17 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* 홈 '그룹에 들어왔어요' 안내: 자리를 차지하지 않고 위에 떠 있어 캐릭터가 밀리지 않는다 */
 .pl-flash-slot { position: relative; z-index: 3; display: flow-root; height: 0; }
+
+/* ── 스티커 고르기 아래 바 (Figma 612-2645 'choose_01-1' SectionBtn) ──
+   연두 상자 안 스티커 3개 + 아래 검정 이름, 오른쪽 초록 '선택 완료' */
+.pl-round-layout .pl-bar { grid-template-columns: minmax(0, 1fr) 90px; gap: 10px; align-items: stretch; padding: 12px 0 calc(20px + env(safe-area-inset-bottom, 0px)); border-top: 0; box-shadow: none; }
+.pl-round-layout .pl-bar .pl-tray { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 6px 6px 8px; border-radius: 16px; background: var(--ds-green-100); }
+.pl-round-layout .pl-bar .pl-tray-btn { gap: 0; min-width: 0; min-height: 0; padding: 2px 0 0; border: 0; border-radius: 12px; background: transparent; box-shadow: none; transform: none; }
+.pl-round-layout .pl-bar .pl-tray-emoji { display: grid; place-items: center; width: 56px; height: 56px; }
+.pl-round-layout .pl-bar .pl-tray-emoji .pl-icon { width: auto; height: auto; max-width: none; transition: transform .15s ease; }
+.pl-round-layout .pl-bar .pl-tray-btn small { color: var(--ds-black, #000); font: var(--ds-body-4); font-weight: 600; letter-spacing: var(--ds-body-4-tracking); white-space: nowrap; }
+.pl-round-layout .pl-bar .pl-tray-btn.is-on { background: color-mix(in srgb, var(--ds-white) 70%, transparent); box-shadow: inset 0 0 0 2px var(--ds-green-500); }
+.pl-round-layout .pl-bar .pl-tray-btn.is-on .pl-icon { transform: translateY(-2px) scale(1.06); }
+.pl-round-layout .pl-done-btn { flex-direction: column; gap: 4px; min-height: 0; padding: 12px 4px; border-radius: 12px; background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.pl-round-layout .pl-done-btn > span { font-size: 1.25rem; line-height: 1; }
+.pl-round-layout .pl-done-btn small { font: var(--ds-caption-1); opacity: .9; }

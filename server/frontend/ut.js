@@ -65,7 +65,7 @@ const invitePanel = (code) =>
   `<section class="panel center invite-panel"><h3>🎟️ 투표 초대가 준비됐어요!</h3><p class="sub">참여코드나 링크를 참여자에게 전달해 주세요.</p>${inviteActions(code)}<p class="sub">링크를 받은 참여자는 로그인 후 해당 투표로 이동해요.</p></section>`;
 // 그룹으로 보낸 투표 안내(참여코드 대신)
 const groupSentPanel = (s) =>
-  `<section class="panel center invite-panel"><h3>✅ ‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">받는 사람 ${Number(s.memberCount) || 0}명의 화면에 자동으로 보여요.</p></section>`;
+  `<section class="panel center invite-panel"><h3>‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">받는 사람의 화면에 자동으로 보여요.</p></section>`;
 const sessionSentPanel = (s) => (s.groupName ? groupSentPanel(s) : invitePanel(s.code));
 const h = (s) =>
   String(s ?? "").replace(
@@ -1122,8 +1122,9 @@ async function openExplanationEditor(id) {
     }).catch(() => {}),
   ]);
 }
-function workerVoteCharacter(animated = false) {
-  return animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? `<video class="wire-vote-character" src="/icons/goruda-notification.webm" poster="/icons/goruda-character.png" autoplay muted playsinline aria-hidden="true"></video>` : `<img class="wire-vote-character" src="/icons/goruda-character.png" alt="">`;
+// Figma ResCharacterNoti — 투명 배경 캐릭터(예전 webm은 iOS에서 배경이 검게 보였어요)
+function workerVoteCharacter() {
+  return `<img class="wire-vote-character wire-vote-sent-character" src="/icons/goruda-vote-sent.webp" width="125" height="200" alt="">`;
 }
 function chooseView() {
   const recipientIds = S.recipientIds || [];
@@ -1145,17 +1146,19 @@ function chooseView() {
             const e = S.details[id] || S.events.find((x) => x.id === id);
             const explanation = explanationState(id).text;
             const facts = [val(e, "venue"), [val(e, "start"), val(e, "end")].filter(Boolean).join(" ~ "), val(e, "price")].filter(Boolean);
-            return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title") || id)}</small>${explanationBadge(id)}
-              <section class="gw-candidate-preview"><h3>보낼 내용 확인</h3>
+            // Figma 305:2089 — 사진 + 이름 카드. 보낼 내용·설명 수정은 ‘보낼 내용 보기’ 안에 접어 둬요(설명이 없으면 바로 작성 버튼을 그대로 보여요).
+            const preview = `<section class="gw-candidate-preview"><h3>보낼 내용 확인</h3>
                 ${facts.length ? `<p class="sub">${facts.map(h).join(" · ")}</p>` : ""}
                 ${explanation ? `<p class="gw-easy-paragraph">${h(explanation)}</p>` : '<p class="sub">저장된 쉬운 소개가 없어요.</p>'}
-              </section><button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ ${explanation ? "설명 수정" : "바로 작성"}</button></div>`;
+              </section>`;
+            const edit = `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">${explanation ? "설명 수정" : "바로 작성"}</button>`;
+            return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title") || id)}</small>${explanation ? `<details class="gw-sheet-more"><summary>보낼 내용 보기</summary>${preview}${edit}</details>` : `${explanationBadge(id)}${edit}`}</div>`;
           })
           .join(
             "",
-          )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3>받는 사람</h3>${
+          )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3 class="gw-sheet-section-title">받는 사람</h3>${
             S.groups.length
-              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
+              ? `<label class="field gw-group-field"><span class="sr-only">보낼 그룹</span><select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" class="ds-check" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" class="ds-check" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
           }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
           [30, "30분"],
@@ -1175,7 +1178,7 @@ function chooseView() {
 }
 function inviteReadyView() {
   if (!S.session?.code) return chooseView();
-  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success">${workerVoteCharacter(true)}${sessionSentPanel(S.session)}</div><div class="wire-bottom"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
+  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success wire-vote-sent"><img class="wire-vote-sent-character" src="/icons/goruda-vote-sent.webp" width="125" height="200" alt="">${sessionSentPanel(S.session)}</div><div class="wire-bottom wire-vote-sent-actions"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
   return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
@@ -1204,7 +1207,10 @@ function resultsDetailView() {
       },
       votes: vs,
     };
-  }); // 후보 순서 그대로 보여준다(좋아요 수로 줄 세우지 않음: 다수결 자동 확정 금지)
+  }).map((item, index) => ({ ...item, index }))
+    // 좋아요가 많은 전시부터 위에 보여 줘요(같으면 싫어요가 적은 순, 그다음 후보 순서). 보여 주는 순서일 뿐, 방문은 지원자가 직접 결정해요.
+    .sort((a, b) => b.counts.like - a.counts.like || a.counts.dislike - b.counts.dislike || a.index - b.index);
+  const topLike = items[0]?.counts.like || 0;
   if (S.resultMode === "shared")
     return `<button class="back" data-action="result-mode" data-value="exhibition">← 투표 결과</button><section class="panel"><h2>결과 함께 보기</h2>${items.map((item) =>
       `<article class="result-event"><div class="result-event-heading">${item.image ? `<img src="${h(item.image)}" alt="">` : ""}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
@@ -1215,7 +1221,7 @@ function resultsDetailView() {
           .map((e) => {
             const n = e.votes.length;
             const metadata = [e.period, e.venue].filter(Boolean).join(" · ");
-            return `<article class="result-event"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
+            return `<article class="result-event${topLike && e.counts.like === topLike ? " is-top" : ""}"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
               ["like", "좋아요"],
               ["dislike", "싫어요"],
               ["unsure", "모르겠어요"],
