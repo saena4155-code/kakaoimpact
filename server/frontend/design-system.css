@@ -150,6 +150,7 @@ button, input, select, textarea { font-family: inherit; }
 .ds-icon-code { --ds-icon-image: url("/icons/ds-code.svg"); }
 .ds-icon-calendar-color { --ds-icon-image: url("/icons/ds-calendar-color.svg"); }
 .ds-icon-location { --ds-icon-image: url("/icons/ds-location.svg"); }
+.ds-icon-time-color { --ds-icon-image: url("/icons/ds-time-color.svg"); }
 .ds-icon-message { --ds-icon-image: url("/icons/ds-message.svg"); }
 .ds-icon-text-size { --ds-icon-image: url("/icons/ds-text-size.svg"); }
 .ds-icon-handshake { --ds-icon-image: url("/icons/ds-handshake.svg"); }

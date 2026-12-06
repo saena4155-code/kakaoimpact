@@ -501,6 +501,10 @@ test("그룹: 초대코드로 가입하면 이후 그룹 투표가 코드 없이
     assert.equal(me.json.todo.length, 1);
     assert.equal(me.json.todo[0].sessionId, s2.json.id);
     assert.equal(me.json.done[0].sessionId, s1.json.id); // 이전 응답은 그대로 남는다
+    assert.equal(me.json.done[0].sessionTitle, "12월 미술관 나들이"); // 내 기록 묶음 이름은 지원자가 적은 일정 이름
+    assert.equal(me.json.todo[0].sessionTitle, "");
+    // 내 기록 > 더보기 '투표 결과' 화면도 같은 일정 이름을 받는다
+    assert.equal((await t.call("GET", "/api/play/rounds/" + me.json.done[0].roundId, { token: pt })).json.sessionTitle, "12월 미술관 나들이");
     const res1 = await t.call("GET", "/api/ut/results/" + s1.json.id, { token });
     assert.equal(res1.json.groupName, "햇살반");
     assert.equal(res1.json.votes.length, 2);

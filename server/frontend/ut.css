@@ -3108,3 +3108,146 @@ form.gw-pfind { display: block; margin: 0; }
 .wire-vote-home .gw-end-vote-mini { box-sizing: border-box; height: 24px; min-height: 0; font-size: 12px; line-height: 18px; }
 .wire-vote-home .wire-vote-item .wire-result-btn { box-sizing: border-box; height: 48px; min-height: 0; }
 .wire-vote-home .gw-end-vote-mini { padding: 2px 6px !important; font-size: 12px !important; line-height: 18px !important; }
+
+/* ── 회원가입 역할 고르기 (Figma 602-2525 '회원가입') ──
+   고른 카드만 초록(바탕 green-050·테두리 green-200·초록 아이콘), 안 고른 카드는 회색 아이콘 */
+.goruda-auth .goruda-role-options .role { color: var(--ds-gray-900); }
+.goruda-auth .goruda-role-options .role small { color: var(--ds-gray-700); }
+.goruda-auth .goruda-role-options .role.active small { color: var(--ds-gray-600); }
+.goruda-auth .goruda-role-options .role.active { border-width: 1px; border-color: var(--ds-green-200); background: var(--ds-green-050); }
+
+/* ── 지원자 설정 > 내 정보 수정 (Figma 602-2529 '설정' 518:2697) ── */
+.gw-account-dialog form { display: grid; gap: 14px; }
+.gw-account-dialog h2 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); }
+.gw-account-dialog .sub { margin: 0; color: var(--ds-gray-600); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.gw-account-dialog fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.gw-account-dialog legend { margin-bottom: 8px; padding: 0; color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.gw-account-dialog .gw-account-password { margin-top: 6px; }
+
+/* 그룹 프로필 사진을 눌러도 사진 색을 고를 수 있다 */
+.worker-profile-photo { display: block; padding: 0; border: 0; border-radius: 32px; background: transparent; cursor: pointer; }
+.worker-profile-photo:focus-visible { outline: 2px solid var(--ds-green-500); outline-offset: 3px; }
+
+/* ── 참여자 전시 찾기 > 전시 상세 (전시 찾기 머리·카드와 같은 틀, 하단바 없음) ── */
+.gw-pdetail { display: grid; gap: 0; padding-bottom: 24px; }
+.gw-pdetail .gw-pfind-head .back { padding: 0; border: 0; background: none; }
+.gw-pdetail .gw-pfind-head .ds-icon { inline-size: 24px; block-size: 24px; }
+.gw-pdetail-poster { margin-top: 8px; border-radius: 24px; background: var(--ds-gray-050); box-shadow: 0 2px 10px rgb(0 0 0 / 10%); overflow: hidden; }
+.gw-pdetail-poster .photo { display: block; width: 100%; height: auto; max-height: 460px; margin: 0; border-radius: 0; object-fit: contain; aspect-ratio: 3 / 4; }
+.gw-pdetail-poster .gw-poster-empty { display: grid; place-items: center; aspect-ratio: 3 / 4; font-size: 2.5rem; }
+.gw-pdetail-title { margin: 24px 0 12px; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); overflow-wrap: anywhere; }
+.gw-pdetail-facts { display: grid; gap: 4px; margin: 0; }
+.gw-pdetail-facts > div { display: flex; align-items: flex-start; gap: 6px; }
+.gw-pdetail-facts dt { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; color: var(--ds-green-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.gw-pdetail-facts dt .ds-icon { inline-size: 24px; block-size: 24px; }
+.gw-pdetail-facts dd { margin: 0; padding: 4px 0 4px 4px; color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); overflow-wrap: anywhere; }
+.gw-pdetail-wish { display: flex; justify-content: flex-start; margin: 20px 0 0; }
+.gw-pdetail-easy { margin-top: 28px; padding: 20px 16px; border-radius: 20px; background: var(--ds-green-050); }
+.gw-pdetail-easy h2 { margin: 0 0 12px; color: var(--ds-green-600); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.gw-pdetail-easy .gw-easy-paragraph { margin: 0; color: var(--ds-gray-900); font: var(--ds-body-2); letter-spacing: var(--ds-body-2-tracking); white-space: pre-line; text-align: left; }
+.gw-pdetail-empty { margin: 0; color: var(--ds-gray-600); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+
+/* ── 쉬운 소개 만들기: 사진 추가는 흰 상자 없이, 설명은 한 줄에 한 문장, 공식 전시 설명은 접어 두고 '더보기' ── */
+.wire-editor .gw-photo-editor { border-radius: 0; background: transparent; box-shadow: none; }
+.gw-photo-option-help { display: grid; gap: 2px; }
+.gw-photo-option-help span { display: block; }
+.wire-official .goruda-intro { margin: 24px 0 0; }
+.wire-official .goruda-intro.is-collapsible .panel { position: relative; }
+.wire-official .goruda-intro.is-collapsible:not(.is-open) .exhibition-description { max-block-size: calc(5 * 1.75rem); overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, var(--ds-black) 60%, transparent); mask-image: linear-gradient(to bottom, var(--ds-black) 60%, transparent); }
+.wire-official .goruda-intro .gw-text-link { display: block; inline-size: 100%; min-block-size: 44px; margin: 8px 0 0; padding: 10px 0; border: 0; background: none; color: var(--ds-gray-700); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); text-align: center; text-decoration: underline; text-underline-position: from-font; cursor: pointer; }
+
+/* Figma 305:2172 '투표 개설 완료' — 투명 배경 캐릭터 · 제목 · 안내 · 버튼 2개 */
+.wire-vote-success.wire-vote-sent { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; flex: 1; padding: 24px 0; }
+.wire-vote-sent-character { display: block; width: 125px; height: 200px; object-fit: contain; }
+.wire-vote-sent .invite-panel { display: grid; gap: 4px; margin: 0; }
+.wire-vote-sent .invite-panel h3 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; }
+.wire-vote-sent .invite-panel > .sub { margin: 0; color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.gw-worker:has(> .wire-vote-sent) { display: flex; flex-direction: column; }
+.wire-vote-sent-actions { display: grid; gap: 10px; padding: 0 0 5px; }
+.wire-vote-sent-actions .btn { width: 100%; min-height: 0; margin: 0; padding: 12px; border: 0; border-radius: 20px; }
+.wire-vote-sent-actions .btn.wire-add { background: var(--ds-pink-100); color: var(--ds-pink-700); box-shadow: none; }
+.wire-vote-sent-actions .btn.wire-primary { background: var(--ds-green-500); color: var(--ds-white); box-shadow: 0 0 4px rgba(0, 0, 0, .1); }
+
+/* Figma 305:2089 '보내는 콘텐츠 후보' 시트 — 사진 2×2 · 받는 사람 목록 */
+.wire-recipient-sheet { padding: 20px 20px calc(40px + env(safe-area-inset-bottom, 0px)); border-radius: 24px 24px 0 0; }
+.wire-recipient-sheet .sheet-handle { width: 80px; margin: 0 auto 40px; }
+.wire-recipient-sheet .wire-sheet-close { top: 52px; right: 16px; }
+.wire-recipient-sheet > h3 { margin: 0; padding-right: 40px; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.wire-recipient-sheet > h3 + .sub { margin: 4px 0 0; color: var(--ds-gray-500); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.wire-recipient-sheet .sheet-grid { gap: 16px; margin: 20px 0 32px; }
+.wire-recipient-sheet .gw-sheet-item { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.wire-recipient-sheet .sheet-image { height: 100px; margin: 0; border: 1px solid rgba(0, 0, 0, .1); border-radius: 12px; object-fit: cover; }
+.wire-recipient-sheet .gw-sheet-item small { margin: 0; color: var(--ds-gray-900); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); text-align: center; word-break: keep-all; }
+.wire-recipient-sheet .gw-sheet-item .gw-explain-missing, .wire-recipient-sheet .gw-sheet-item .gw-explain-pending { font: var(--ds-caption-1); }
+.wire-recipient-sheet .gw-sheet-more > summary { min-height: 32px; color: var(--ds-gray-500); font: var(--ds-caption-1); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; list-style: none; }
+.wire-recipient-sheet .gw-sheet-more > summary::-webkit-details-marker { display: none; }
+.wire-recipient-sheet .gw-sheet-more[open] > summary { color: var(--ds-green-700); }
+.wire-recipient-sheet .gw-sheet-more .gw-candidate-preview { margin: 4px 0 8px; padding: 10px; font-weight: 400; cursor: default; }
+.wire-recipient-sheet .gw-sheet-more .gw-candidate-preview h3 { margin: 0 0 4px; font: var(--ds-body-4); font-weight: 700; color: var(--ds-gray-900); }
+.wire-recipient-sheet .gw-sheet-more .gw-candidate-preview p { margin: 0; font: var(--ds-caption-1); color: var(--ds-gray-700); overflow-wrap: anywhere; }
+.wire-recipient-sheet .gw-edit-shortcut { width: 100%; }
+.wire-recipient-sheet .gw-sheet-section-title { margin: 32px 0 20px; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.wire-recipient-sheet .gw-group-field { margin: 0; }
+.wire-recipient-sheet .gw-group-field select { appearance: none; width: 100%; min-height: 60px; margin: 0; padding: 16px 44px 16px 16px; border: 1px solid var(--ds-green-200); border-radius: 12px; background: var(--ds-green-100) url("/icons/ds-down.svg") right 16px center / 16px no-repeat; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.wire-recipient-sheet .wire-recipients { gap: 12px; margin: 12px 0 24px; }
+.wire-recipient-sheet .wire-recipients label { grid-template-columns: 40px minmax(0, 1fr) 24px; gap: 12px; min-height: 66px; padding: 12px; border: 1px solid var(--ds-green-100); border-radius: 12px; background: var(--ds-white); cursor: pointer; }
+.wire-recipient-sheet .wire-recipients .wire-select-all { grid-template-columns: minmax(0, 1fr) 24px; min-height: 54px; border-color: var(--ds-gray-100); background: var(--ds-gray-050); }
+.wire-recipient-sheet .wire-recipients strong { color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); overflow-wrap: anywhere; }
+.wire-recipient-sheet .wire-recipients .wire-avatar { width: 40px; height: 40px; background: var(--ds-green-050); color: var(--ds-green-700); font: var(--ds-heading-3); }
+.wire-recipient-sheet .wire-send { width: 100%; margin-top: 24px; padding: 12px; border-radius: 20px; box-shadow: 0 0 8px rgba(0, 0, 0, .1); }
+.wire-recipient-sheet .wire-recipients { margin-top: 0; }
+.wire-recipient-sheet .gw-group-field + .wire-recipients { margin-top: 12px; }
+.wire-recipient-sheet .field:has(#gw-duration) { color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.wire-recipient-sheet #gw-duration { appearance: none; min-height: 56px; padding: 16px 44px 16px 16px; border: 1px solid var(--ds-green-100); border-radius: 12px; background: var(--ds-white) url("/icons/ds-down.svg") right 16px center / 16px no-repeat; color: var(--ds-gray-900); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+.wire-recipient-sheet #gw-duration + * , .wire-recipient-sheet .field:has(#gw-duration) + .sub { color: var(--ds-gray-500); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+
+/* Figma 309:1875 '투표결과_전시별' — 좋아요가 가장 많은 전시 카드 강조 */
+.wire-results .result-event.is-top { border-color: var(--ds-green-200); background: var(--ds-green-050); }
+.wire-results .result-event.is-top .wire-visit-thumb { background: var(--ds-white); }
+/* Figma 335:2292 '조율하기' — 메시지 내용 안내 글씨는 회색 */
+.wire-coordinate textarea[name="message"]::placeholder { color: var(--ds-gray-400, #9a9a9a); opacity: 1; }
+
+/* Figma 501:2864 지난 방문 기록 — 월 아래 일정 이름, 그 아래 방문한 전시 카드 */
+.worker-history-session { display: flex; flex-direction: column; gap: 12px; }
+.worker-history-session + .worker-history-session { margin-block-start: 8px; }
+.worker-history-session > h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ds-green-700); font: var(--ds-body-4); font-weight: 600; letter-spacing: var(--ds-body-4-tracking); overflow-wrap: anywhere; }
+.worker-history-session > h3::before { content: ""; flex: none; inline-size: 4px; block-size: 14px; border-radius: 2px; background: var(--ds-green-500); }
+.worker-history-visit { box-shadow: 0 0 5px rgba(0, 0, 0, .06); }
+
+/* 전시 상세(지원자): 확인 안 된 편의시설 안내는 한 줄만, 상태 글자색 — 이용 불가 핑크 · 이용 가능 초록(하단바 색) · 확인 필요 회색
+   회색이던 글씨(장소·마감일, 항목 이름, 안내, 출처, 후기·질문)와 전시 원문 설명은 검은색 */
+#app.gw-worker[data-goruda-page="detail"] .access-notice.is-unmatched p { margin: 0; color: var(--ds-black); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+#app.gw-worker[data-goruda-page="detail"] .access-status.available { color: var(--ds-green-500); font-weight: 700; }
+#app.gw-worker[data-goruda-page="detail"] .access-status.unavailable { color: var(--ds-pink-500); font-weight: 700; }
+#app.gw-worker[data-goruda-page="detail"] .access-status.unknown { color: var(--ds-gray-500); }
+#app.gw-worker[data-goruda-page="detail"] :is(.goruda-detail-meta, .goruda-detail-facts .line b, .goruda-detail-facts .line .sub, .access-notice, .access-notice p, .access-item strong, .access-footnote, .access-section > a, .event-links .sub, .gw-access-meta, .gw-access-answer .gw-access-body, .goruda-intro > .panel, .goruda-intro .exhibition-description, .goruda-intro .exhibition-description p) { color: var(--ds-black); }
+.wire-official :is(.goruda-intro > .panel, .exhibition-description, .exhibition-description p, dd) { color: var(--ds-black); }
+
+/* 콘텐츠 후보 카드: 넓은 화면(2열)·휴대폰(1열) 모두 같은 크기. 제목은 두 줄까지, 장소는 한 줄까지 보이고 넘치면 … (전체 이름은 상세에서 보여요) */
+.wire-candidate-page .candidate-list { align-items: stretch; }
+.wire-candidate-page .candidate-card { box-sizing: border-box; min-height: 132px; }
+.wire-candidate-page .candidate-thumb { flex: none; }
+.wire-candidate-page .candidate-body :is(.gw-candidate-heading, .wire-card-edit) { min-width: 0; max-width: 100%; }
+.wire-candidate-page .candidate-body .gw-candidate-name { color: inherit; font: inherit; letter-spacing: inherit; white-space: normal; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wire-candidate-page .candidate-body > small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 전시 찾기 결과 카드(지원자): 제목은 두 줄까지 보이고 넘치면 …, 한 줄 제목도 두 줄 자리를 차지해 카드 높이가 같아요 */
+#app.gw-worker[data-goruda-page="search"] .event h3 { min-block-size: calc(2 * 1.75rem); }
+#app.gw-worker[data-goruda-page="search"] .event h3 .goruda-event-title { display: block; max-inline-size: 100%; text-align: start; }
+#app.gw-worker[data-goruda-page="search"] .event .gw-event-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+/* Figma 629-2719 '메시지를 보냈어요'(338:2388) · 629-2721 '전시 방문이 결정됐어요'(309:2207) · 629-2722 '투표 개설 완료'(305:2172)
+   캐릭터는 Figma처럼 125×200 틀을 꽉 채워요(원본 그림을 틀에 맞춰 늘림). 캐릭터 아래 20px 뒤 제목(heading-2) · 4px · 안내(body-4 회색-700), 가운데 정렬 */
+.wire-vote-sent-character { width: 125px; height: 200px; aspect-ratio: auto; margin: 0 auto; object-fit: fill; }
+.wire-visit-flow .wire-vote-success { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px 0; text-align: center; }
+.wire-visit-flow .wire-vote-success .wire-vote-sent-character { margin: 0 0 16px; }
+.wire-visit-flow .wire-vote-success h3 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; }
+.wire-visit-flow .wire-vote-success p { margin: 0; color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); word-break: keep-all; }
+
+/* 전시 탭 > 검색(지원자): 뒤로 가기 ‹ 를 '검색' 제목 위 줄 왼쪽에(다른 화면 머리처럼 44px 누름 영역, 화살표 24px, 회색-900) */
+#app.gw-worker .goruda-search-entry > .gw-group-header { display: grid; grid-template-columns: 1fr; grid-template-rows: auto auto; align-items: center; justify-items: start; gap: 4px; min-block-size: 0; margin: 0 0 16px; }
+#app.gw-worker .goruda-search-entry > .gw-group-header > .gw-group-icon-btn { grid-row: 1; grid-column: 1; inline-size: 44px; block-size: 44px; margin-inline-start: -10px; place-items: center; color: var(--ds-gray-900); }
+#app.gw-worker .goruda-search-entry > .gw-group-header > .gw-group-icon-btn .ds-icon { inline-size: 24px; block-size: 24px; }
+#app.gw-worker .goruda-search-entry > .gw-group-header h2 { grid-row: 2; grid-column: 1; margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); text-align: start; }
+#app.gw-worker .goruda-search-entry > .gw-group-header > span:empty { display: none; }

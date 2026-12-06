@@ -5,7 +5,7 @@
 //   탭 화면(아래 네비게이션 바): 홈 · 내 기록 · 갈 곳
 //     머리: 프로필 사진(없으면 이름 첫 글자) + "○○와 함께 / 나만의 공간" + 알림 설정
 //     홈: 고를 것이 있으면 목록, 없으면 빈 화면(캐릭터 그림 자리 + 안내 문구)
-//   카드 화면: "어느 전시에 가고 싶어요?" + 카드 2열
+//   카드 화면: "어떤 전시에 가고 싶어요?" + 카드 2열
 //     아래 고정 바: 스티커 트레이(좋아요·모르겠어요·싫어요) + 선택 완료
 //     스티커를 고르고 카드를 누르면 붙고, 스티커 없이 카드를 누르면 설명 카드가 뒤집혀 열린다.
 //   완료 화면: "다 골랐어요" + 고른 결과. 선택을 마친 뒤에는 스티커를 옮기거나 다시 고를 수 없다.
@@ -48,31 +48,29 @@ const COPY = {
   recordsEmpty: "아직 고른 것이 없어요.",
   visitsTitle: "가기로 한 곳",
   visitsEmpty: "아직 가기로 한 곳이 없어요.\n지원자와 함께 정하면 여기에 보여요.",
-  question: "어느 전시에 가고 싶어요?",
-  howTo: "사진을 누르고 스티커를 골라요. 스티커를 먼저 고르고 사진을 눌러도 돼요.",
+  question: "어떤 전시에 가고 싶어요?",
+  // Figma 619-2650 'choose_01-1' 제목 아래 안내(초록 글씨 한 줄)
+  howTo: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   pickTitle: "이 전시는 어때요?",
   allPicked: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   sent: "선택을 보냈어요. ‘내가 고른 것’에 쌓여요.",
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
-  detailRows: { period: "기간", hours: "시간", venue: "장소" },
-  detailModes: { all: "한번에 보기", pages: "하나씩 보기" },
+  detailRows: { period: ["calendar-color", "기간"], hours: ["time-color", "시간"], venue: ["location", "위치"] },
+  detailModes: { pages: "하나씩 보기", all: "한번에 보기" },
   detailModeLabel: "설명 보는 방식",
   sectionPhoto: "전시 포스터",
   sectionStory: "전시 설명",
   pagePrev: "이전",
   pageNext: "다음",
   noInfo: "정보 없음",
-  listen: "읽어주기",
+  listen: "읽어 주기",
   stopListen: "그만 읽기",
   close: "닫기",
-  doneTop: "투표 결과",
-  doneTitle: "다 골랐어요",
-  doneBody: "지원자와 함께 확인해 볼게요",
-  doneHint: "고른 결과가 지원자 선생님께 전해졌어요.",
+  doneTitle: "고른 것을 보냈어요!",
+  doneBody: "갈 곳이 정해지면 알려 줄게요.",
   toHome: "홈으로 가기",
-  closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
   restored: "전에 붙이던 스티커를 다시 가져왔어요.",
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
@@ -89,9 +87,10 @@ const ART = {
   character: "🌼", // 완료 화면 캐릭터
 };
 const ICONS = {
-  like: `<img class="pl-icon" src="/icons/ds-response-like.svg" width="56" height="56" alt="">`,
-  unsure: `<img class="pl-icon" src="/icons/ds-response-unsure.svg" width="56" height="56" alt="">`,
-  dislike: `<img class="pl-icon" src="/icons/ds-response-hate.svg" width="56" height="56" alt="">`,
+  // Figma 612-2645 'choose_01-1' 스티커(흰 테두리 · 그림자)
+  like: `<img class="pl-icon" src="/icons/sticker-like.svg" width="57" height="57.5" alt="">`,
+  unsure: `<img class="pl-icon" src="/icons/sticker-unsure.svg" width="56" height="59" alt="">`,
+  dislike: `<img class="pl-icon" src="/icons/sticker-hate.svg" width="56" height="57" alt="">`,
 };
 const STICKERS = [
   { key: "like", emoji: ICONS.like, label: "좋아요" },
@@ -185,9 +184,13 @@ async function api(path, opts = {}) {
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
 const photoOrEmpty = (src, alt = "") =>
   safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+// Figma 619-2650: 사진에 붙은 스티커는 연두 원 배지(46px)로, 사진 오른쪽 위 모서리에 살짝 걸쳐 붙어요
+const STICKER_ON = { like: "/icons/ds-sticker-on-like.svg", unsure: "/icons/ds-sticker-on-unsure.svg", dislike: "/icons/ds-sticker-on-hate.svg" };
 const stickerChip = (key, cls = "") => {
   const s = stickerOf(key);
-  return s ? `<span class="pl-sticker ${cls}" data-sticker="${s.key}" aria-hidden="true">${s.emoji}</span>` : "";
+  if (!s) return "";
+  const inner = cls.includes("pl-sticker-on") ? `<img src="${STICKER_ON[s.key]}" width="46" height="46" alt="">` : s.emoji;
+  return `<span class="pl-sticker ${cls}" data-sticker="${s.key}" aria-hidden="true">${inner}</span>`;
 };
 
 // ── 탭 화면 ─────────────────────────────────────────────────────────────────
@@ -204,7 +207,7 @@ function headerView() {
       P.home?.canBrowseExhibitions
         ? `<a class="pl-home-pill" href="/main#exhibitions"><span class="pl-home-pill-icon" aria-hidden="true"><span class="ds-icon ds-icon-search-color" aria-hidden="true"></span></span>전시 찾기</a>`
         : `<span></span>`
-    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="ds-icon ds-icon-bell" aria-hidden="true"></span>알림${unread ? `<i aria-hidden="true"></i><span class="pl-sr">새 알림 있음</span>` : ""}</button>
+    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="ds-icon ds-icon-bell${unread ? "-badge" : ""}" aria-hidden="true"></span>알림${unread ? `<span class="pl-sr">새 알림 있음</span>` : ""}</button>
   </header>`;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
@@ -272,8 +275,9 @@ function recordsTab() {
   const done = P.home.done;
   const groups = new Map();
   for (const round of done) {
-    const key = round.groupId || round.groupName || "";
-    if (!groups.has(key)) groups.set(key, { name: round.groupName || "함께 고르기", rounds: [] });
+    // 지원자가 투표를 만들 때 적은 일정 이름으로 묶는다(예전 투표는 일정 이름이 없어 그룹 이름을 쓴다).
+    const key = round.sessionTitle ? "session:" + round.sessionId : round.groupId || round.groupName || "";
+    if (!groups.has(key)) groups.set(key, { name: round.sessionTitle || round.groupName || "함께 고르기", rounds: [] });
     groups.get(key).rounds.push(round);
   }
   return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? [...groups.values()]
@@ -412,10 +416,13 @@ function messagesTab() {
         <span class="pl-todo-text"><strong>${h(COPY.roundAgain)}</strong><br><small>${h(COPY.roundAgainItem(t.count))}</small></span><span class="pl-arrow" aria-hidden="true">›</span></button>`,
     )
     .join("");
+  // 방문 일정 안내: 메시지 카드와 같은 틀(흰 카드 · 연두 테두리) — 달력 아이콘 + 안내(굵게) + 전시 이름 + ›
+  const visitTitle = (visit) => visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요";
   const visits = unreadVisits()
-    .map((visit) => `<button class="pl-secondary pl-wide" data-act="visit-notice">📍 ${h(visit.schedule?.status === "cancelled" ? "방문 일정이 취소됐어요" : visit.schedule?.status === "completed" ? "다녀온 곳을 기록해 볼까요?" : visit.schedule?.days === 0 ? "떠나는 날이에요!" : [7, 3, 1].includes(visit.schedule?.days) ? visit.schedule.days + "일 뒤에 전시를 보러 가요" : "방문 일정을 확인해 주세요")} · ${h(visit.event.title)}</button>`)
+    .map((visit) => `<button class="pl-visit-notice" data-act="visit-notice"><span class="pl-visit-notice-icon" aria-hidden="true"><span class="ds-icon ds-icon-calendar-color"></span></span><span class="pl-visit-notice-text"><strong>${h(visitTitle(visit))}</strong><small>${h(visit.event.title)}</small></span><img class="pl-message-arrow" src="/icons/icon-right.svg" width="24" height="24" alt=""></button>`)
     .join("");
-  const replyIcon = { like: ICONS.like, think: ICONS.unsure, dislike: ICONS.dislike };
+  // Figma 633-2723 '알림' 답장 알약: 테두리 없는 응답 아이콘(ResLike · ResIdk · ResHate) 24px
+  const replyIcon = Object.fromEntries([["like", "like"], ["think", "unsure"], ["dislike", "dislike"]].map(([reply, key]) => [reply, `<img class="pl-icon" src="${RESULT_ICONS[key]}" width="24" height="24" alt="">`]));
   const dotDate = (value) => {
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
@@ -435,7 +442,7 @@ function messagesTab() {
       }</li>`,
     )
     .join("");
-  return `<section class="pl-section pl-inbox">${rounds}${visits}
+  return `<section class="pl-section pl-inbox">${rounds}${visits ? `<div class="pl-visit-notices">${visits}</div>` : ""}
     ${list ? `<ul class="pl-list">${list}</ul>` : `<p class="pl-sub">${lines(COPY.messagesEmpty)}</p>`}</section>`;
 }
 
@@ -492,25 +499,28 @@ function settingsTab() {
     ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
+// Figma 602-2527 '사용 방법' — 단계마다 실제 화면을 잘라 둔 그림(icons/help-step-N.webp)
 const helpSteps = [
-  ["그룹에 참여해요", "지원자가 보낸 참여 코드를 넣어요.", "⌨"],
-  ["함께 고를 전시를 봐요", "지원자가 준비한 전시를 봐요.", "▤"],
-  ["마음에 드는 전시를 골라요", "가고 싶은 전시에 스티커를 붙여요.", ICONS.like],
-  ["갈 곳이 정해져요", "달쏭이가 가는 날을 알려 줘요.", '<img src="/icons/goruda-character.png" alt="">'],
-  ["다녀와서 기록해요", "본 전시를 기록으로 남겨요.", '<img src="/icons/nav-records-on.svg" alt="">'],
+  ["그룹에 참여해요", "지원자가 보낸 참여 코드를 넣어요."],
+  ["함께 고를 전시를 봐요", "지원자가 준비한 전시를 봐요."],
+  ["마음에 드는 전시를 골라요", "가고 싶은 전시에 스티커를 붙여요."],
+  ["갈 곳이 정해져요", "달쏭이가 가는 날을 알려 줘요."],
+  ["내 기록을 봐요", "내가 고른 것이 기록에 남아요."],
 ];
 
 function helpTab() {
   return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h1>사용 방법</h1></header>
-    ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="ds-icon ds-icon-sound" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
-    <h2>이렇게 하면 돼요</h2><ol>${helpSteps.map(([title, description, visual], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><div class="pl-help-visual" aria-hidden="true">${visual}</div><p>${h(description)}</p></li>`).join("")}</ol>
+    <div class="pl-help-title"><h2>이렇게 하면 돼요</h2>${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="ds-icon ds-icon-sound" aria-hidden="true"></i>${P.speaking === "help" ? "그만 읽기" : "읽어 주기"}</button>` : ""}</div>
+    <ol>${helpSteps.map(([title, description], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><img class="pl-help-shot" src="/icons/help-step-${index + 1}.webp" width="144" height="192" alt="" loading="lazy"><p>${h(description)}</p></li>`).join("")}</ol>
     </section>`;
 }
 
 function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab, help: helpTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
-  const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
+  // 홈에서는 '그룹에 들어왔어요' 안내가 잠깐 떠 있다 사라져도 캐릭터가 밀리지 않도록 높이 0인 자리에 띄운다.
+  const flashNote = P.flash ? `<p class="pl-note pl-flash" role="status" data-act="flash-hide" title="누르면 닫혀요">${h(P.flash)}</p>` : "";
+  const flash = flashNote && P.tab === "home" ? `<div class="pl-flash-slot">${flashNote}</div>` : flashNote;
   const showHeader = P.tab !== "help" && (!["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account");
   const inbox = P.tab === "messages";
   return `<div class="pl-page ${inbox ? "pl-inbox-page" : "with-nav"} ${P.tab === "home" ? "goruda-landscape" : ""}">${showHeader ? headerView() : ""}${flash}${schedule}${body}</div>${inbox ? "" : navView()}${P.detail && P.detailCard ? detailView() : ""}`;
@@ -612,7 +622,7 @@ function detailView() {
   const photos = c.photos.map(safeImg).filter(Boolean);
   const idx = Math.min(P.photoIdx[c.id] || 0, Math.max(0, photos.length - 1));
   const rows = Object.entries(COPY.detailRows)
-    .map(([k, label]) => `<div class="pl-info-row"><span>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
+    .map(([k, [icon, label]]) => `<div class="pl-info-row"><span><i class="ds-icon ds-icon-${icon}" aria-hidden="true"></i>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
     .join("");
   const speaking = P.speaking === c.id;
   const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
@@ -627,7 +637,7 @@ function detailView() {
   const paged = P.detailMode === "pages";
   const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, pages.length - 1) : 0;
   const pagerButton = (direction, label) => `<button class="pl-secondary" data-act="detail-page" data-id="${direction}">${h(label)}</button>`;
-  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : section(COPY.sectionPhoto, photo) + section(COPY.sectionStory, story);
+  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : pages.join("");
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
     <section class="pl-detail ${paged ? "is-paged" : "is-all"}">
@@ -640,39 +650,40 @@ function detailView() {
           `<button class="pl-tray-btn ${P.draft[c.id] === s.key ? "is-on" : ""}" data-act="pick" data-id="${h(c.id)}" data-sticker="${s.key}" aria-pressed="${P.draft[c.id] === s.key}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
       ).join("")}</div>
     </div>` : ""}
-    ${paged ? "" : info}
     <div class="pl-detail-actions">
-      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-mask ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
+      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
   </section></div></div>`;
 }
 
 // ── 완료 화면 ───────────────────────────────────────────────────────────────
+const RESULT_ICONS = { like: "/icons/ds-response-like.svg", unsure: "/icons/ds-response-unsure.svg", dislike: "/icons/ds-response-hate.svg" };
+const resultDate = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const part = Object.fromEntries(new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul" }).formatToParts(date).map(({ type, value: v }) => [type, v]));
+  return `${part.year}. ${part.month}. ${part.day}`;
+};
 function doneView() {
+  // Figma 585:2592 '투표 결과'(내 기록 > 더보기): 일정 이름 · 보낸 날짜 · 고른 전시와 스티커 · 전해졌다는 안내 · 아래 '뒤로 가기'
+  // 위의 ‹ 버튼은 아래 '뒤로 가기'와 겹쳐서 빼요.
   const r = P.round;
-  const answers = r.confirmed?.answers || {};
-  const editable = r.open;
-  // 선택을 마친 결과는 보기만 한다(스티커를 옮길 수 없다).
-  const tiles = r.cards
-    .map((c) => {
-      const s = stickerOf(answers[c.id]);
-      return `<div class="pl-result" data-card="${h(c.id)}">
-        <span class="pl-result-photo">${photoOrEmpty(c.photos[0])}${stickerChip(answers[c.id], "pl-sticker-sm")}</span>
-        <strong>${h(c.title)}</strong><span class="pl-sr">: ${h(s?.label || "")}</span>
-      </div>`;
-    })
-    .join("");
-  return `<div class="pl-page">
-    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>${h(COPY.doneTop)}</strong><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}">✕</button></div>
-    <div class="pl-character" aria-hidden="true"><span>${ART.character}</span></div>
-    <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
-    <p class="pl-done-sub">${h(COPY.doneBody)}</p>
-    <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
-    <p class="pl-hint" role="status">${h(editable ? COPY.doneHint : COPY.closedNote)}</p>
-    <div class="pl-done-actions">
-      <button class="pl-secondary pl-wide" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
-    </div>
+  const answers = r?.confirmed?.answers || {};
+  const cards = (r?.cards || []).map((c) => {
+    const s = stickerOf(answers[c.id]);
+    return `<li class="pl-result-card">${s ? `<span class="pl-result-badge" data-sticker="${s.key}"><img src="${RESULT_ICONS[s.key]}" width="24" height="24" alt=""><span class="pl-sr">${h(s.label)}</span></span>` : ""}
+      <span class="pl-result-photo">${photoOrEmpty(c.photos?.[0])}</span><strong>${h(c.title)}</strong></li>`;
+  }).join("");
+  const date = resultDate(r?.confirmed?.at);
+  return `<div class="pl-page pl-result-page">
+    <header class="pl-result-top"><h1>투표 결과</h1><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></header>
+    <section class="pl-result-body">
+      <div class="pl-result-head">${r?.sessionTitle ? `<p class="pl-result-title">${h(r.sessionTitle)}</p>` : ""}${date ? `<p class="pl-result-date">${h(date)}</p>` : ""}</div>
+      <ul class="pl-result-grid">${cards}</ul>
+      <p class="pl-result-sent" role="status"><img src="/icons/ds-sound.svg" width="20" height="18" alt="">고른 결과가 사회복지사님께 전해졌어요.</p>
+    </section>
+    <div class="pl-result-cta"><button class="pl-primary" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : "뒤로 가기"}</button></div>
   </div>`;
 }
 
@@ -691,8 +702,29 @@ function render() {
   const detail = app.querySelector(".pl-detail");
   if (detail && flippedDetail === P.detail) detail.classList.add("is-still");
   flippedDetail = detail ? P.detail : null;
+  armFlash();
 }
 let flippedDetail = null;
+// 참여자 화면의 알림 배너(위 토스트 · 탭 위 안내)는 모두 10초 동안 보여요. 먼저 누르면 바로 사라져요.
+const NOTICE_MS = 10000;
+let flashTimer = 0;
+let flashShown = "";
+function hideFlash() {
+  clearTimeout(flashTimer);
+  P.flash = "";
+  flashShown = "";
+  document.querySelectorAll(".pl-flash").forEach((note) => {
+    note.classList.add("is-out");
+    setTimeout(() => note.remove(), 300);
+  });
+}
+function armFlash() {
+  if (!P.flash) { clearTimeout(flashTimer); flashShown = ""; return; }
+  if (P.flash === flashShown) return;
+  flashShown = P.flash;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(hideFlash, NOTICE_MS);
+}
 
 // ── 연출 ────────────────────────────────────────────────────────────────────
 const stickerEl = (eventId) => app.querySelector(`[data-card="${CSS.escape(eventId)}"] .pl-sticker`);
@@ -706,8 +738,8 @@ function flyFrom(eventId, fromRect, duration = 420) {
   target.animate(
     [
       { transform: `translate(${dx}px, ${dy}px) scale(0.7)`, opacity: 0.7 },
-      { transform: "translate(0, 0) scale(1.2) rotate(-12deg)", opacity: 1, offset: 0.75 },
-      { transform: "translate(0, 0) scale(1) rotate(-8deg)", opacity: 1 },
+      { transform: "translate(0, 0) scale(1.15)", opacity: 1, offset: 0.75 },
+      { transform: "translate(0, 0) scale(1)", opacity: 1 },
     ],
     { duration, easing: "cubic-bezier(.2,.8,.3,1.2)" },
   );
@@ -835,7 +867,7 @@ function showToast(text) {
   toastTimer = setTimeout(() => {
     toast.classList.add("is-out");
     setTimeout(() => toast.remove(), 300);
-  }, 5000);
+  }, NOTICE_MS);
 }
 
 async function openRound(roundId, { edit = false } = {}) {
@@ -909,6 +941,9 @@ async function act(name, el, event) {
         P.view = "tabs";
         P.tab = "visits";
         render();
+        break;
+      case "flash-hide":
+        hideFlash();
         break;
       case "visit-banner-open":
         openVisitBanner(P.home?.visits.find((visit) => visit.sessionId === id));
@@ -1029,7 +1064,7 @@ async function act(name, el, event) {
         const from = app.querySelector(`.pl-tray-btn[data-id="${P.active}"]`)?.getBoundingClientRect();
         P.draft[id] = P.active;
         P.active = null; // 한 번 붙이면 트레이는 비운다(다음에 카드를 누르면 설명이 열린다)
-        P.notice = P.round.cards.every((c) => P.draft[c.id]) ? COPY.allPicked : "";
+        P.notice = ""; // 안내는 제목 아래 한 줄로만 보여요(Figma 619-2650)
         store.save(P.round.roundId, P.draft);
         render();
         flyFrom(id, from);
@@ -1044,7 +1079,7 @@ async function act(name, el, event) {
         stopSpeaking();
         const next = P.round.cards.find((c) => !P.draft[c.id]);
         P.detail = next ? next.id : null;
-        P.notice = next ? "" : COPY.allPicked;
+        P.notice = "";
         render();
         if (next) app.querySelector(".pl-detail")?.scrollTo?.(0, 0);
         else app.querySelector(".pl-done-btn")?.focus();

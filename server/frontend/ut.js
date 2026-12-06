@@ -65,7 +65,7 @@ const invitePanel = (code) =>
   `<section class="panel center invite-panel"><h3>🎟️ 투표 초대가 준비됐어요!</h3><p class="sub">참여코드나 링크를 참여자에게 전달해 주세요.</p>${inviteActions(code)}<p class="sub">링크를 받은 참여자는 로그인 후 해당 투표로 이동해요.</p></section>`;
 // 그룹으로 보낸 투표 안내(참여코드 대신)
 const groupSentPanel = (s) =>
-  `<section class="panel center invite-panel"><h3>✅ ‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">받는 사람 ${Number(s.memberCount) || 0}명의 화면에 자동으로 보여요.</p></section>`;
+  `<section class="panel center invite-panel"><h3>‘${h(s.groupName)}’ 그룹에 후보를 보냈어요!</h3><p class="sub">받는 사람의 화면에 자동으로 보여요.</p></section>`;
 const sessionSentPanel = (s) => (s.groupName ? groupSentPanel(s) : invitePanel(s.code));
 const h = (s) =>
   String(s ?? "").replace(
@@ -381,7 +381,7 @@ function card(e) {
     badge = `<span class="goruda-visually-hidden gw-dday gw-dday-${h(schedule.status)}">${h(label)}</span>`;
   }
   const suggested = proposalCount(e.id);
-  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}">${h(val(e, "title") || "제목 미확인")}</button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
+  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}"><span class="gw-event-name">${h(val(e, "title") || "제목 미확인")}</span></button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
 }
 function authView() {
   if (S.page === "login") {
@@ -399,7 +399,7 @@ function authView() {
       <label class="field">사용할 이름<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
       <div class="goruda-register-submit"><button class="btn" type="submit">시작하기</button></div></form></section>`;
   if (S.page === "signup-role")
-    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span>참여자<small>참여하고 싶은<br>활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker.svg" alt=""></span>지원자<small>활동 후보를<br>준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
+    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span>참여자<small>참여하고 싶은<br>활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span>지원자<small>활동 후보를<br>준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
   return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form></section>`;
 }
 // 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
@@ -581,12 +581,12 @@ function groupsView() {
   const currentColor = group?.profileColor || "green";
   return `<section class="worker-settings worker-settings-profile">
     <section class="worker-profile-summary"><h1>설정</h1>
-      ${group ? `<div class="worker-profile-picture">${groupProfileIcon(currentColor)}
+      ${group ? `<div class="worker-profile-picture"><button type="button" class="worker-profile-photo" popovertarget="worker-profile-colors" aria-label="그룹 프로필 사진 바꾸기" ${S.groupProfileSaving ? "disabled" : ""}>${groupProfileIcon(currentColor)}</button>
         <button type="button" class="worker-profile-edit" popovertarget="worker-profile-colors" aria-label="그룹 프로필 사진 편집" ${S.groupProfileSaving ? "disabled" : ""}><img src="/icons/group-profile-edit.svg" width="16" height="16" alt=""></button></div>
         <button type="button" class="worker-profile-group" popovertarget="worker-group-picker">${h(group.name)}<span class="ds-icon ds-icon-down" aria-hidden="true"></span></button>` : '<button type="button" class="btn" data-action="group-create">새 그룹 만들기</button>'}
     </section>
     <section class="worker-profile-section" aria-labelledby="worker-profile-name">
-      <div class="worker-profile-heading"><h2 id="worker-profile-name">내 정보</h2><button type="button" data-action="worker-password" aria-label="비밀번호 수정">수정</button></div>
+      <div class="worker-profile-heading"><h2 id="worker-profile-name">내 정보</h2><button type="button" data-action="worker-account-edit" aria-label="내 정보 수정">수정</button></div>
       <dl><div><dt>이름 또는 별명</dt><dd>${h(S.user.nickname)}</dd></div><div><dt>아이디</dt><dd>${h(S.user.socialLogin ? "카카오 계정" : S.user.username)}</dd></div><div><dt>비밀번호</dt><dd>${S.user.socialLogin ? "카카오 계정" : "************"}</dd></div></dl>
     </section>
     <section class="worker-profile-section" aria-labelledby="worker-profile-account">
@@ -608,6 +608,16 @@ function workerHistoryDay(date) {
   return `${part.month}월 ${part.day}일(${part.weekday})`;
 }
 
+// 월 안에서 지원자가 적은 일정 이름으로 한 번 더 묶어요(이름이 없던 예전 일정은 제목 없이 보여요).
+function workerHistorySessions(items) {
+  const sessions = new Map();
+  for (const visit of items) {
+    const key = visit.sessionTitle ? "session:" + (visit.sessionId || visit.sessionTitle) : "untitled:" + (visit.sessionId || visit.id);
+    if (!sessions.has(key)) sessions.set(key, { title: visit.sessionTitle || "", visits: [] });
+    sessions.get(key).visits.push(visit);
+  }
+  return [...sessions.values()];
+}
 function workerHistoryView() {
   const months = new Map();
   const visits = [...(S.groupVisitHistory || [])].sort((a, b) => (b.visitDate || b.decidedAt).localeCompare(a.visitDate || a.decidedAt));
@@ -620,13 +630,13 @@ function workerHistoryView() {
     <span class="worker-history-text"><span class="worker-history-name"><strong>${h(visit.title)}</strong><span>${h(visit.venue)}</span></span><small>${h(workerHistoryDay(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span></button>`;
   return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
     ${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p class="sub" role="status">방문 기록을 불러오는 중이에요.</p>'}
-    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2><div class="worker-history-list">${items.map(card).join("")}</div></section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
+    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${workerHistorySessions(items).map(({ title, visits }) => `<div class="worker-history-session">${title ? `<h3>${h(title)}</h3>` : ""}<div class="worker-history-list">${visits.map(card).join("")}</div></div>`).join("")}</section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
 }
 
 function searchEntryView() {
   return `<section class="goruda-flow goruda-search-entry">${groupHeader("검색", { back: 'data-action="page" data-value="search"' })}
     <form id="goruda-keyword" class="gw-catalog-bar"><div class="search"><input name="q" type="search" value="${h(S.q)}" placeholder="전시, 장소 검색" aria-label="전시, 장소 검색" enterkeyhint="search"><button type="submit" class="goruda-search-icon" aria-label="검색"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-search" aria-hidden="true"></span></button></div></form>
-    <h3>이런 단어로 찾아보세요</h3><div class="goruda-keywords">${["크리스마스","캐릭터","일러스트","마포구","음악","겨울","성수동"].map(word=>`<button type="button" class="ds-btn ds-btn-round" data-action="catalog-keyword" data-value="${word}">${word}</button>`).join("")}</div></section>`;
+    <h3>이런 단어로 찾아보세요</h3><div class="goruda-keywords">${["개인전","테마","마포구","국중박","계절","고흐","이중섭"].map(word=>`<button type="button" class="ds-btn ds-btn-round" data-action="catalog-keyword" data-value="${word}">${word}</button>`).join("")}</div></section>`;
 }
 const catalogSortOptions = [["", "기본순"], ["ending", "마감 빠른순"], ["new", "최근 시작순"]];
 // 기본순일 때는 시안처럼 "정렬"만 보여 주고, 다른 순서를 고르면 그 이름을 보여 준다.
@@ -961,11 +971,11 @@ function exhibitionDescription(text) {
 }
 
 // collapsible이면 시안처럼 세 줄만 보여 주고 "전체보기"로 펼친다(상세 기본 정보 탭).
-function officialExhibitionIntro(e, collapsible = false) {
+function officialExhibitionIntro(e, collapsible = false, moreLabel = "전체보기") {
   const original = (e.descriptionText ?? val(e, "description"))?.trim();
   const description = exhibitionDescription(original);
   const toggle = collapsible && original?.length > 80;
-  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? '<button type="button" class="gw-text-link" data-action="intro-toggle" aria-expanded="false">전체보기</button>' : ""}</div></section>`;
+  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? `<button type="button" class="gw-text-link" data-action="intro-toggle" data-label="${h(moreLabel)}" aria-expanded="false">${h(moreLabel)}</button>` : ""}</div></section>`;
 }
 
 function workerEditView() {
@@ -978,7 +988,7 @@ function workerEditView() {
     <button class="btn wire-add wire-editor-generate" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI로 생성하기"}</button>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
     ${photoEditor(e)}
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
-    </dl>${officialExhibitionIntro(e)}</section><button class="btn wire-primary wire-editor-save" type="submit" form="worker-edit-form" ${S.easyLoading || S.easySaving ? "disabled" : ""}>저장하기</button></section>`;
+    </dl>${officialExhibitionIntro(e, true, "더보기")}</section><button class="btn wire-primary wire-editor-save" type="submit" form="worker-edit-form" ${S.easyLoading || S.easySaving ? "disabled" : ""}>저장하기</button></section>`;
 }
 let workerTextRevision = 0;
 async function loadWorkerText() {
@@ -1002,20 +1012,27 @@ async function loadWorkerText() {
 function photoEditor(e) {
   const photos = S.photoGallery[e.id] || [];
   const checked = photos.length === 0 || S.includeOriginal[e.id] !== false;
-  return `<section class="panel gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub">선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요. 선택하지 않으면 추가한 사진만 보여줘요.</p><input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
+  return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
 }
 function detailView() {
   const e = S.current;
   if (!e) return home();
-  if (S.user?.role === "participant") return `<button class="back" data-action="page" data-value="search">← 전시 목록</button>
-    <section class="panel gw-participant-exhibit">${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2>
-    <p>${h(facilityName(e))}</p>${subVenue(e) ? `<p>${h(subVenue(e))}</p>` : ""}${val(e,"artist") ? `<p>작가 ${h(val(e,"artist"))}</p>` : ""}${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` :
-      `<p class="sub">${({
-        source_missing:"한국어 전시 소개를 아직 찾지 못했어요.",
-        permission_review:"쉬운 소개를 만들 수 있는지 확인하고 있어요.",
-        generation_pending:"쉬운 소개를 준비하고 있어요.",
-        not_generated:"쉬운 소개가 아직 없어요.",
-      })[e.easyExplanationStatus] || "쉬운 소개가 아직 없어요."}</p>`}${proposalButton(e)}</section>`;
+  if (S.user?.role === "participant") {
+    // 참여자 전시 찾기 > 전시 상세: 전시 찾기와 같은 머리(뒤로 · 제목), 하단바 없음, design-system 글꼴·색
+    const period = [val(e, "start"), val(e, "end")].filter(Boolean).join(" ~ ");
+    const facts = [
+      ["location", "위치", [facilityName(e), subVenue(e)].filter(Boolean).join(" · ")],
+      ["calendar-color", "기간", period],
+      ["person", "작가", val(e, "artist")],
+    ].filter(([, , value]) => value);
+    return `<section class="gw-pdetail"><header class="gw-pfind-head"><button type="button" class="back" data-action="page" data-value="search" aria-label="전시 목록으로 돌아가기"><span class="ds-icon ds-icon-mask ds-icon-back" aria-hidden="true"></span></button><h2>전시 상세</h2><span aria-hidden="true"></span></header>
+      <div class="gw-pdetail-poster">${poster(e, "photo")}</div>
+      <h1 class="gw-pdetail-title">${h(val(e, "title"))}</h1>
+      ${facts.length ? `<dl class="gw-pdetail-facts">${facts.map(([icon, label, value]) => `<div><dt><span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>${label}</dt><dd>${h(value)}</dd></div>`).join("")}</dl>` : ""}
+      <div class="gw-pdetail-wish">${proposalButton(e)}</div>
+      <section class="gw-pdetail-easy" aria-labelledby="gw-pdetail-easy-title"><h2 id="gw-pdetail-easy-title">쉬운 소개</h2>${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : `<p class="gw-pdetail-empty">${({source_missing:"한국어 전시 소개를 아직 찾지 못했어요.",permission_review:"쉬운 소개를 만들 수 있는지 확인하고 있어요.",generation_pending:"쉬운 소개를 준비하고 있어요."})[e.easyExplanationStatus] || "쉬운 소개가 아직 없어요."}</p>`}</section>
+    </section>`;
+  }
   let content = "";
   let intro = "";
   if (S.tab === "edit") return workerEditView();
@@ -1093,8 +1110,9 @@ async function openExplanationEditor(id) {
     }).catch(() => {}),
   ]);
 }
-function workerVoteCharacter(animated = false) {
-  return animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? `<video class="wire-vote-character" src="/icons/goruda-notification.webm" poster="/icons/goruda-character.png" autoplay muted playsinline aria-hidden="true"></video>` : `<img class="wire-vote-character" src="/icons/goruda-character.png" alt="">`;
+// Figma ResCharacterNoti — 투명 배경 캐릭터(예전 webm은 iOS에서 배경이 검게 보였어요)
+function workerVoteCharacter() {
+  return `<img class="wire-vote-character wire-vote-sent-character" src="/icons/goruda-vote-sent.webp" width="125" height="200" alt="">`;
 }
 function chooseView() {
   const recipientIds = S.recipientIds || [];
@@ -1106,7 +1124,7 @@ function chooseView() {
     .map((id) => {
       const e = S.details[id] || S.events.find((x) => x.id === id);
       const suggested = proposalCount(id);
-      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><button class="goruda-event-title wire-card-edit" data-action="edit-candidate" data-id="${h(id)}">${h(val(e, "title") || id)}</button></div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id, true)}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
+      return `<article class="candidate-card"><div class="candidate-thumb">${poster(e, "candidate-image")}</div><div class="candidate-body"><div class="gw-candidate-heading"><button class="goruda-event-title wire-card-edit" data-action="edit-candidate" data-id="${h(id)}"><span class="gw-candidate-name">${h(val(e, "title") || id)}</span></button></div><small>${h(val(e, "venue") || "장소 미확인")}</small>${suggested ? `<small>♥ 참여자 ${suggested}명 제안</small>` : ""}${explanationBadge(id, true)}</div><button class="candidate-remove" data-action="remove" data-id="${h(id)}" aria-label="후보 제거">×</button></article>`;
     })
     .join("");
   return `<section class="wire-candidate-page"><div class="wire-title wire-candidate-title"><button class="back wire-list-return" data-action="leave-candidates" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>콘텐츠 후보</strong><button class="back" data-action="leave-candidates" aria-label="닫기"><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></div><h2>쉬운 소개를 만들고<br>후보를 등록해 주세요.</h2><p class="sub">동시에 4개까지 후보로 등록할 수 있어요.</p><div class="candidate-list">${cards || '<p class="sub">전시를 선택해 주세요.</p>'}</div><button class="btn wire-add" data-action="page" data-value="search" ${S.selected.length >= 4 ? "disabled" : ""}>후보 추가하기</button><button class="back wire-candidate-proposals" data-action="open-proposals">참여자가 제안한 전시</button><div class="wire-bottom"><button class="btn wire-primary" data-action="invite" ${S.selected.length < 2 || S.selected.length > 4 ? "disabled" : ""}>선호 조사하기</button></div></section>${
@@ -1116,17 +1134,19 @@ function chooseView() {
             const e = S.details[id] || S.events.find((x) => x.id === id);
             const explanation = explanationState(id).text;
             const facts = [val(e, "venue"), [val(e, "start"), val(e, "end")].filter(Boolean).join(" ~ "), val(e, "price")].filter(Boolean);
-            return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title") || id)}</small>${explanationBadge(id)}
-              <section class="gw-candidate-preview"><h3>보낼 내용 확인</h3>
+            // Figma 305:2089 — 사진 + 이름 카드. 보낼 내용·설명 수정은 ‘보낼 내용 보기’ 안에 접어 둬요(설명이 없으면 바로 작성 버튼을 그대로 보여요).
+            const preview = `<section class="gw-candidate-preview"><h3>보낼 내용 확인</h3>
                 ${facts.length ? `<p class="sub">${facts.map(h).join(" · ")}</p>` : ""}
                 ${explanation ? `<p class="gw-easy-paragraph">${h(explanation)}</p>` : '<p class="sub">저장된 쉬운 소개가 없어요.</p>'}
-              </section><button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">✏️ ${explanation ? "설명 수정" : "바로 작성"}</button></div>`;
+              </section>`;
+            const edit = `<button class="gw-edit-shortcut" data-action="edit-candidate" data-id="${h(id)}">${explanation ? "설명 수정" : "바로 작성"}</button>`;
+            return `<div class="gw-sheet-item">${poster(e, "sheet-image")}<small>${h(val(e, "title") || id)}</small>${explanation ? `<details class="gw-sheet-more"><summary>보낼 내용 보기</summary>${preview}${edit}</details>` : `${explanationBadge(id)}${edit}`}</div>`;
           })
           .join(
             "",
-          )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3>받는 사람</h3>${
+          )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3 class="gw-sheet-section-title">받는 사람</h3>${
             S.groups.length
-              ? `<label class="field">보낼 그룹<select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
+              ? `<label class="field gw-group-field"><span class="sr-only">보낼 그룹</span><select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" class="ds-check" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" class="ds-check" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
           }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
           [30, "30분"],
@@ -1146,7 +1166,7 @@ function chooseView() {
 }
 function inviteReadyView() {
   if (!S.session?.code) return chooseView();
-  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success">${workerVoteCharacter(true)}${sessionSentPanel(S.session)}</div><div class="wire-bottom"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
+  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success wire-vote-sent"><img class="wire-vote-sent-character" src="/icons/goruda-vote-sent.webp" width="125" height="200" alt="">${sessionSentPanel(S.session)}</div><div class="wire-bottom wire-vote-sent-actions"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
   return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
@@ -1175,7 +1195,10 @@ function resultsDetailView() {
       },
       votes: vs,
     };
-  }); // 후보 순서 그대로 보여준다(좋아요 수로 줄 세우지 않음: 다수결 자동 확정 금지)
+  }).map((item, index) => ({ ...item, index }))
+    // 좋아요가 많은 전시부터 위에 보여 줘요(같으면 싫어요가 적은 순, 그다음 후보 순서). 보여 주는 순서일 뿐, 방문은 지원자가 직접 결정해요.
+    .sort((a, b) => b.counts.like - a.counts.like || a.counts.dislike - b.counts.dislike || a.index - b.index);
+  const topLike = items[0]?.counts.like || 0;
   if (S.resultMode === "shared")
     return `<button class="back" data-action="result-mode" data-value="exhibition">← 투표 결과</button><section class="panel"><h2>결과 함께 보기</h2>${items.map((item) =>
       `<article class="result-event"><div class="result-event-heading">${item.image ? `<img src="${h(item.image)}" alt="">` : ""}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
@@ -1186,7 +1209,7 @@ function resultsDetailView() {
           .map((e) => {
             const n = e.votes.length;
             const metadata = [e.period, e.venue].filter(Boolean).join(" · ");
-            return `<article class="result-event"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
+            return `<article class="result-event${topLike && e.counts.like === topLike ? " is-top" : ""}"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
               ["like", "좋아요"],
               ["dislike", "싫어요"],
               ["unsure", "모르겠어요"],
@@ -1255,7 +1278,7 @@ function render() {
   const fixedDetailActions = S.user?.role === "worker" && S.page === "detail" && S.tab !== "edit" && !!S.current;
   const worker = S.user?.role === "worker";
   const groupScreen = worker && ["groupCreate", "groupCode", "groupSettings", "groupMembers"].includes(S.page);
-  const participantFind = S.user?.role === "participant" && S.page === "search"; // Figma 512:4139: 머리·하단바 없이 뒤로만
+  const participantFind = S.user?.role === "participant" && ["search", "detail"].includes(S.page); // Figma 512:4139: 머리·하단바 없이 뒤로만
   const showNav = S.user && !S.user.needsNickname && !groupScreen && !participantFind && !["join","searchEntry","withdraw","workerAlerts"].includes(S.page) && (worker ? !["detail","choose","resultDetail","groupHistory"].includes(S.page) : S.page !== "home");
   const added = fixedDetailActions && S.selected.includes(S.current.id);
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions"><button type="button" class="ds-btn ds-btn-large${added ? " is-added" : ""}" data-action="add">${added ? "후보에 담겼어요 · 후보 보기" : "후보 추가하기"}</button></div>` : "";
@@ -1726,7 +1749,7 @@ async function run(action, el) {
       case "intro-toggle": {
         const open = el.getAttribute("aria-expanded") !== "true";
         el.setAttribute("aria-expanded", String(open));
-        el.textContent = open ? "접기" : "전체보기";
+        el.textContent = open ? "접기" : el.dataset.label || "전체보기";
         el.closest(".goruda-intro").classList.toggle("is-open", open);
         break;
       }
@@ -1797,34 +1820,65 @@ async function run(action, el) {
       case "worker-contact":
         alert("문의할 내용과 문제가 발생한 화면을 고루다 운영 담당자에게 알려 주세요.");
         break;
-      case "worker-password": {
-        if (S.user.socialLogin) {
-          alert("카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.");
-          break;
-        }
+      case "worker-account-edit": {
+        // 지원자 설정 > 내 정보 수정: ① 비밀번호 확인 → ② 이름 또는 별명 · 비밀번호 변경
+        const social = S.user.socialLogin;
         const dialog = document.createElement("dialog");
-        dialog.className = "gw-withdraw-dialog";
-        dialog.innerHTML = '<form id="worker-password-form"><h2>비밀번호 변경</h2><label class="field">현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label><label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" required></label><p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button><button type="button" class="btn outline" data-close-password>닫기</button></form>';
-        dialog.querySelector("[data-close-password]").addEventListener("click", () => dialog.close());
+        dialog.className = "gw-withdraw-dialog gw-account-dialog";
+        dialog.setAttribute("aria-labelledby", "gw-account-title");
+        let currentPassword = "";
+        const closeButton = '<button type="button" class="btn outline" data-close-account>닫기</button>';
+        const editForm = () => {
+          dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
+            <label class="field">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required autocomplete="nickname" value="${h(S.user.nickname)}"></label>
+            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend><p class="sub">바꾸지 않으려면 비워 두세요. 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
+              <label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" maxlength="15"></label>
+              <label class="field">새 비밀번호 확인<input type="password" name="newPasswordAgain" autocomplete="new-password" maxlength="15"></label></fieldset>`}
+            <p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button>${closeButton}</form>`;
+          dialog.querySelector('[name="nickname"]').focus();
+        };
+        const checkForm = () => {
+          dialog.innerHTML = `<form id="worker-account-check"><h2 id="gw-account-title">내 정보 수정</h2><p class="sub">정보를 고치려면 비밀번호를 한 번 더 적어 주세요.</p>
+            <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+            <p class="error" role="alert"></p><button type="submit" class="btn">확인</button>${closeButton}</form>`;
+        };
+        dialog.addEventListener("click", (event) => {
+          if (event.target.closest("[data-close-account]")) dialog.close();
+        });
         dialog.addEventListener("close", () => dialog.remove(), { once: true });
-        dialog.querySelector("form").addEventListener("submit", async (event) => {
+        dialog.addEventListener("submit", async (event) => {
           event.preventDefault();
           event.stopPropagation();
-          const form = event.currentTarget;
+          const form = event.target;
           const button = form.querySelector('[type="submit"]');
+          const alertBox = form.querySelector('[role="alert"]');
+          const data = Object.fromEntries(new FormData(form));
           button.disabled = true;
+          alertBox.textContent = "";
           try {
-            await api("/api/mobile/password", { method: "PUT", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+            if (form.id === "worker-account-check") {
+              await post("/api/mobile/password-check", { password: data.password });
+              currentPassword = data.password;
+              editForm();
+              return;
+            }
+            if ((data.newPassword || "") !== (data.newPasswordAgain || "")) throw new Error("새 비밀번호가 서로 달라요.");
+            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify({ currentPassword, nickname: data.nickname, newPassword: data.newPassword || "" }) });
+            S.user = { ...S.user, ...saved.user };
             dialog.close();
-            alert("비밀번호를 바꿨어요.");
+            render();
+            alert(saved.passwordChanged ? "내 정보와 비밀번호를 바꿨어요." : "내 정보를 바꿨어요.");
           } catch (error) {
-            form.querySelector('[role="alert"]').textContent = error.message;
+            alertBox.textContent = error.message;
           } finally {
-            button.disabled = false;
+            if (button.isConnected) button.disabled = false;
           }
         });
+        if (social) editForm();
+        else checkForm();
         app.append(dialog);
         dialog.showModal();
+        if (social) dialog.querySelector('[name="nickname"]').focus();
         break;
       }
       case "visit-questions":

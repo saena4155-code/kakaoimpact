@@ -248,10 +248,11 @@ function createPlay(db, { events, cards, mobile }) {
     return {
       roundId: round.id,
       sessionId: session.id,
+      sessionTitle: session.title || "", // 내 기록 > 더보기 '투표 결과' 화면 제목(지원자가 적은 일정 이름)
       roundNo: round.round_no,
       isLatest: latest.id === round.id,
       open: sessionOpen(session) && latest.id === round.id && canVoteInGroup(session, client),
-      question: "어느 전시에 가고 싶어요?",
+      question: "어떤 전시에 가고 싶어요?",
       cards: round.eventIds.map((id) => cards.card(session.id, id)),
       confirmed: confirmedJson(answers),
     };
@@ -338,6 +339,7 @@ function createPlay(db, { events, cards, mobile }) {
           roundNo: r.round_no,
           groupId: s.group_id || null,
           groupName: s.group_name || "",
+          sessionTitle: s.title || "",
           expiresAt: s.expires_at,
           count: r.eventIds.length,
           events: titles,
