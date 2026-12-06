@@ -24,7 +24,8 @@ const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
 const GALLERY_MAX = 10;
 const validPhoto = (p) => typeof p === "string" && PHOTO_RE.test(p) && p.length <= PHOTO_MAX;
 
-function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy }) {
+function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, requestBasicRefresh }) {
+  const basicRefreshLimit=rateLimiter(12,60*1000);
   const joinLimit = rateLimiter(20, 10 * 60 * 1000);
   const community = createAccessCommunity(db, mobile);
   const requireWorker = (req, msg) => mobile.requireUser(req, "worker", msg);
@@ -429,6 +430,13 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
 
   async function ut(req, action, sameOrigin, url) {
     const user = mobile.requireUser(req);
+    const basicRefresh=/^events\/([^/]+)\/basic-refresh$/u.exec(action);
+    if (basicRefresh && req.method==="POST") {
+      if (!sameOrigin || user.role!=="worker") throw httpError(403,"지원자만 기본정보를 확인할 수 있어요.");
+      if (!basicRefreshLimit(user.id)) throw httpError(429,"잠시 후 다시 확인해 주세요.");
+      const id=requireEvent(decodeURIComponent(basicRefresh[1]));
+      return [200,{pending:!!requestBasicRefresh?.(id)}];
+    }
     const catalog = /^catalog\/events(?:\/([^/]+))?$/.exec(action);
     if (catalog && req.method === "GET") {
       const groups = user.role === "participant" ? catalogGroups(db, user.id) : [];

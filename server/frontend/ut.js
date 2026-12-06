@@ -1014,6 +1014,33 @@ function photoEditor(e) {
   const checked = photos.length === 0 || S.includeOriginal[e.id] !== false;
   return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
 }
+const visibleBasicRefreshes=new Set();
+async function refreshVisibleBasics(event) {
+  if (S.user?.role!=="worker" || !event ||
+      !["hours","price","phone","address"].some(key=>/^(?:정보\s*미확인|미확인|미정|없음|null|[-–—])?$/iu.test(String(val(event,key)).trim()))) return;
+  if (visibleBasicRefreshes.has(event.id)) return;
+  visibleBasicRefreshes.add(event.id);
+  const id=encodeURIComponent(event.id);
+  const stillVisible=()=>S.user?.role==="worker" && S.page==="detail" && S.tab==="basic" && S.current?.id===event.id;
+  try {
+    const result=await post("/api/ut/events/"+id+"/basic-refresh",{});
+    if (!result.pending) return;
+    for (let attempt=0;attempt<7;attempt++) {
+      await new Promise(resolve=>setTimeout(resolve,3500+attempt*1500));
+      if (!stillVisible()) return;
+      const current=await api("/api/events/"+id,{cache:"no-store"});
+      if (!stillVisible()) return;
+      const keys=["hours","price","phone","address"];
+      if (keys.some(key=>val(current,key)!==val(S.current,key))) {
+        S.current=current;
+        S.details[event.id]=current;
+        render();
+      }
+      if (keys.every(key=>!/^(?:정보\s*미확인|미확인|미정|없음|null|[-–—])?$/iu.test(String(val(current,key)).trim()))) return;
+    }
+  } catch { /* Keep the existing card if the optional refresh could not be requested. */ }
+  finally { visibleBasicRefreshes.delete(event.id); }
+}
 function detailView() {
   const e = S.current;
   if (!e) return home();
@@ -1739,6 +1766,7 @@ async function run(action, el) {
         S.workerText = "";
         S.page = "detail";
         render();
+        void refreshVisibleBasics(S.current);
         break;
       case "tab":
         if (v === "access" && S.user?.role === "worker") {
@@ -1747,6 +1775,7 @@ async function run(action, el) {
         }
         S.tab = v;
         render();
+        if (v==="basic") void refreshVisibleBasics(S.current);
         break;
       case "access-sheet":
         el.nextElementSibling.showModal();

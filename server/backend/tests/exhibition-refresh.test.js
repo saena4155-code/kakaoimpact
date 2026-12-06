@@ -371,3 +371,21 @@ test("basic info refresh queues incomplete active exhibitions without a search k
   assert.deepEqual(JSON.parse(db.get("SELECT payload FROM jobs WHERE dedupe=?",["refresh-basic-info:"+missing]).payload),
     {event:missing,basicsOnly:true});
 });
+
+test("opening an incomplete detail promotes its existing job without duplicating it",async t=>{
+  const db=openDatabase(":memory:");
+  t.after(()=>db.close());
+  const core=createCore(db),today=todayKST();
+  const seed=title=>core.merge(title,{title,venue:"전곡선사박물관",region:"경기",genre:"전시",start:today,end:today},{provider:"fixture"});
+  const first=seed("앞 대기 전시"),opened=seed("열어 본 전시");
+  const calls=[];
+  const {createWorker}=require("../worker");
+  const worker=createWorker(core,{},{},{refreshExhibition:async (id,options)=>{calls.push([id,options]);return "no_source";}});
+  assert.equal(worker.scheduleMissingBasics(today).length,2);
+  assert.equal(worker.requestBasicRefresh(opened,today),true);
+  assert.equal(worker.requestBasicRefresh(opened,today),true);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE dedupe=?",["refresh-basic-info:"+opened]).n,1);
+  assert.equal(await worker.processOne(),true);
+  assert.deepEqual(calls,[[opened,{basicsOnly:true}]]);
+  assert.equal(db.get("SELECT status FROM jobs WHERE dedupe=?",["refresh-basic-info:"+first]).status,"queued");
+});

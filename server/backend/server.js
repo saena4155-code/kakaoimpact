@@ -252,7 +252,8 @@ function handler(
   const mobileGrants = new Map();
   const play = createPlay(db, { events, cards, mobile });
   const easy = createEasyDescription(core, events, mobile);
-  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy });
+  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy,
+    requestBasicRefresh:worker.requestBasicRefresh });
 
   const sessionToken = (req) => {
     const t = cookies(req)[SESSION_COOKIE];

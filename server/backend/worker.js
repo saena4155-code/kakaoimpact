@@ -39,6 +39,28 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
   };
   const event = (id) => db.get("SELECT * FROM events WHERE id=?", [id]);
 
+  const missingBasics=fields=>["hours","price","phone","address"].some(key=>
+    /^(?:정보\s*미확인|미확인|미정|없음|null|[-–—])?$/iu.test(String(fields[key]?.value || "").trim()));
+  function requestBasicRefresh(id,today=todayKST(),at=Date.now()) {
+    if (!hooks.refreshExhibition) return false;
+    return db.tx(()=>{
+      const record=event(id);
+      const fields=loads(record?.fields,{});
+      if (!record || !isActiveExhibition(fields,today) || !missingBasics(fields)) return false;
+      const key="refresh-basic-info:"+id;
+      const job=db.get("SELECT status FROM jobs WHERE dedupe=?",[key]);
+      if (["queued","running","retry"].includes(job?.status)) {
+        if (job.status==="queued") db.run("UPDATE jobs SET payload=json_set(payload,'$.viewRequested',1),next_at=0 WHERE dedupe=?",[key]);
+        return true;
+      }
+      const attempt=db.get("SELECT checked_at,value FROM gw_source_facts WHERE event_id=? AND field='basic_info_refresh'",[id]);
+      if (loads(attempt?.value,{})?.version===2 && Date.parse(attempt.checked_at)>at-7*86400000) return false;
+      if (job && !["done","failed"].includes(job.status)) return false;
+      core.enqueue("refresh_exhibition",{event:id,basicsOnly:true,viewRequested:1},key,true);
+      return true;
+    });
+  }
+
   function scheduleMissingBasics(today=todayKST(), at=Date.now()) {
     if (!hooks.refreshExhibition) return [];
     const dueSince=new Date(at-7*86400000).toISOString();
@@ -54,8 +76,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
         ORDER BY f.checked_at,e.id`,[dueSince]);
       for (const row of rows) {
         const fields=loads(row.fields,{});
-        if (!isActiveExhibition(fields,today) || !["hours","price","phone","address"].some(key=>
-          /^(?:정보\s*미확인|미확인|미정|없음|null|[-–—])?$/iu.test(String(fields[key]?.value || "").trim()))) continue;
+        if (!isActiveExhibition(fields,today) || !missingBasics(fields)) continue;
         core.enqueue("refresh_exhibition",{event:row.id,basicsOnly:true},"refresh-basic-info:"+row.id,true,
           at/1000+ids.length*60);
         ids.push(row.id);
@@ -341,7 +362,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
       const join = preferActive ? "LEFT JOIN events e ON e.id=json_extract(CASE WHEN json_valid(j.payload) THEN j.payload END,'$.event')" : "";
       r = db.get(
         `SELECT j.* FROM jobs j ${join} WHERE j.status IN ('queued','retry') AND j.next_at<=? AND ${condition}
-         ORDER BY ${preferActive ? activeFirst : ""} j.id LIMIT 1`,
+         ORDER BY ${preferActive ? activeFirst : ""}${kind==="refresh_exhibition" && preferActive ? "COALESCE(json_extract(j.payload,'$.viewRequested'),0) DESC," : ""} j.id LIMIT 1`,
         [readyAt, ...(kind ? [kind] : scheduledKinds), ...(preferActive ? [todayKST()] : [])],
       );
       if (r) { selectedTurn = index; break; }
@@ -479,6 +500,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
     schedule,
     scheduleNaver,
     scheduleMissingBasics,
+    requestBasicRefresh,
     processOne,
     recover: lease.recover,
     start,
