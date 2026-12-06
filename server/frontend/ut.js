@@ -608,6 +608,16 @@ function workerHistoryDay(date) {
   return `${part.month}월 ${part.day}일(${part.weekday})`;
 }
 
+// 월 안에서 지원자가 적은 일정 이름으로 한 번 더 묶어요(이름이 없던 예전 일정은 제목 없이 보여요).
+function workerHistorySessions(items) {
+  const sessions = new Map();
+  for (const visit of items) {
+    const key = visit.sessionTitle ? "session:" + (visit.sessionId || visit.sessionTitle) : "untitled:" + (visit.sessionId || visit.id);
+    if (!sessions.has(key)) sessions.set(key, { title: visit.sessionTitle || "", visits: [] });
+    sessions.get(key).visits.push(visit);
+  }
+  return [...sessions.values()];
+}
 function workerHistoryView() {
   const months = new Map();
   const visits = [...(S.groupVisitHistory || [])].sort((a, b) => (b.visitDate || b.decidedAt).localeCompare(a.visitDate || a.decidedAt));
@@ -620,7 +630,7 @@ function workerHistoryView() {
     <span class="worker-history-text"><span class="worker-history-name"><strong>${h(visit.title)}</strong><span>${h(visit.venue)}</span></span><small>${h(workerHistoryDay(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span></button>`;
   return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
     ${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p class="sub" role="status">방문 기록을 불러오는 중이에요.</p>'}
-    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2><div class="worker-history-list">${items.map(card).join("")}</div></section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
+    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${workerHistorySessions(items).map(({ title, visits }) => `<div class="worker-history-session">${title ? `<h3>${h(title)}</h3>` : ""}<div class="worker-history-list">${visits.map(card).join("")}</div></div>`).join("")}</section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
 }
 
 function searchEntryView() {

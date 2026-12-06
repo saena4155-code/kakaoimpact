@@ -3207,3 +3207,10 @@ form.gw-pfind { display: block; margin: 0; }
 .wire-results .result-event.is-top .wire-visit-thumb { background: var(--ds-white); }
 /* Figma 335:2292 '조율하기' — 메시지 내용 안내 글씨는 회색 */
 .wire-coordinate textarea[name="message"]::placeholder { color: var(--ds-gray-400, #9a9a9a); opacity: 1; }
+
+/* Figma 501:2864 지난 방문 기록 — 월 아래 일정 이름, 그 아래 방문한 전시 카드 */
+.worker-history-session { display: flex; flex-direction: column; gap: 12px; }
+.worker-history-session + .worker-history-session { margin-block-start: 8px; }
+.worker-history-session > h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ds-green-700); font: var(--ds-body-4); font-weight: 600; letter-spacing: var(--ds-body-4-tracking); overflow-wrap: anywhere; }
+.worker-history-session > h3::before { content: ""; flex: none; inline-size: 4px; block-size: 14px; border-radius: 2px; background: var(--ds-green-500); }
+.worker-history-visit { box-shadow: 0 0 5px rgba(0, 0, 0, .06); }

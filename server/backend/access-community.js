@@ -20,7 +20,7 @@ function createAccessCommunity(db, mobile) {
 
   function visits(workerId, groupId = null) {
     const rows = db.all(
-      `SELECT e.id,e.fields,d.session_id,d.created_at AS decided_at,p.details
+      `SELECT e.id,e.fields,d.session_id,s.title AS session_title,d.created_at AS decided_at,p.details
        FROM play_decisions d JOIN events e ON e.id=d.event_id
        JOIN ut_sessions s ON s.id=d.session_id
        LEFT JOIN ut_groups g ON g.id=s.group_id
@@ -38,7 +38,7 @@ function createAccessCommunity(db, mobile) {
       const key = groupId ? row.session_id : row.id + ":" + status;
       const visitDate = plan.eventId === row.id ? plan.actualDate || plan.date?.[0] || "" : "";
       if (groupId && (status === "cancelled" || (status !== "completed" && (!visitDate || visitDate >= todayKST())))) continue;
-      if (!entries.has(key)) entries.set(key, { id: row.id, fields: JSON.parse(row.fields), decidedAt: row.decided_at, visitDate, status });
+      if (!entries.has(key)) entries.set(key, { id: row.id, fields: JSON.parse(row.fields), sessionId: row.session_id, sessionTitle: row.session_title || "", decidedAt: row.decided_at, visitDate, status });
     }
     return [...entries.values()];
   }
@@ -97,6 +97,7 @@ function createAccessCommunity(db, mobile) {
         throw httpError(404, "그룹을 찾을 수 없어요.");
       return { visits: visits(user.id, groupId).map((entry) => ({
         id: entry.id, title: entry.fields.title?.value || entry.id, venue: entry.fields.venue?.value || "",
+        sessionId: entry.sessionId, sessionTitle: entry.sessionTitle, // 지난 방문 기록에서 지원자가 적은 일정 이름으로 묶어요
         decidedAt: entry.decidedAt,
         visitDate: entry.visitDate,
         image: entry.fields.image?.value || "",

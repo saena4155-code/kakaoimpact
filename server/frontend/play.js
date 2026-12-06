@@ -511,7 +511,7 @@ function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab, help: helpTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
   // 홈에서는 '그룹에 들어왔어요' 안내가 잠깐 떠 있다 사라져도 캐릭터가 밀리지 않도록 높이 0인 자리에 띄운다.
-  const flashNote = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
+  const flashNote = P.flash ? `<p class="pl-note pl-flash" role="status" data-act="flash-hide" title="누르면 닫혀요">${h(P.flash)}</p>` : "";
   const flash = flashNote && P.tab === "home" ? `<div class="pl-flash-slot">${flashNote}</div>` : flashNote;
   const showHeader = P.tab !== "help" && (!["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account");
   const inbox = P.tab === "messages";
@@ -650,17 +650,32 @@ function detailView() {
 }
 
 // ── 완료 화면 ───────────────────────────────────────────────────────────────
+const RESULT_ICONS = { like: "/icons/ds-response-like.svg", unsure: "/icons/ds-response-unsure.svg", dislike: "/icons/ds-response-hate.svg" };
+const resultDate = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const part = Object.fromEntries(new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul" }).formatToParts(date).map(({ type, value: v }) => [type, v]));
+  return `${part.year}. ${part.month}. ${part.day}`;
+};
 function doneView() {
-  // Figma 602-2528 '투표 완료'(542:4708): 알림·하트·위치 그림, 보낸 안내, 아래 '홈으로 가기'
-  return `<div class="pl-page pl-vote-done">
-    <img class="pl-vote-done-glow" src="/icons/vote-done-glow.svg" width="826" height="826" alt="" aria-hidden="true">
-    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>
-    <div class="pl-vote-done-body">
-      <div class="pl-vote-done-art" aria-hidden="true"><img class="is-bell" src="/icons/vote-done-bell.svg" width="40" height="46" alt=""><img class="is-pin" src="/icons/vote-done-pin.svg" width="56" height="64" alt=""><img class="is-heart" src="/icons/vote-done-heart.svg" width="68" height="60" alt=""></div>
-      <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
-      <p class="pl-done-sub" role="status">${h(COPY.doneBody)}</p>
-    </div>
-    <div class="pl-vote-done-cta"><button class="pl-primary" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button></div>
+  // Figma 585:2592 '투표 결과'(내 기록 > 더보기): 일정 이름 · 보낸 날짜 · 고른 전시와 스티커 · 전해졌다는 안내 · 아래 '뒤로 가기'
+  // 위의 ‹ 버튼은 아래 '뒤로 가기'와 겹쳐서 빼요.
+  const r = P.round;
+  const answers = r?.confirmed?.answers || {};
+  const cards = (r?.cards || []).map((c) => {
+    const s = stickerOf(answers[c.id]);
+    return `<li class="pl-result-card">${s ? `<span class="pl-result-badge" data-sticker="${s.key}"><img src="${RESULT_ICONS[s.key]}" width="24" height="24" alt=""><span class="pl-sr">${h(s.label)}</span></span>` : ""}
+      <span class="pl-result-photo">${photoOrEmpty(c.photos?.[0])}</span><strong>${h(c.title)}</strong></li>`;
+  }).join("");
+  const date = resultDate(r?.confirmed?.at);
+  return `<div class="pl-page pl-result-page">
+    <header class="pl-result-top"><h1>투표 결과</h1><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></header>
+    <section class="pl-result-body">
+      <div class="pl-result-head">${r?.sessionTitle ? `<p class="pl-result-title">${h(r.sessionTitle)}</p>` : ""}${date ? `<p class="pl-result-date">${h(date)}</p>` : ""}</div>
+      <ul class="pl-result-grid">${cards}</ul>
+      <p class="pl-result-sent" role="status"><img src="/icons/ds-sound.svg" width="20" height="18" alt="">고른 결과가 사회복지사님께 전해졌어요.</p>
+    </section>
+    <div class="pl-result-cta"><button class="pl-primary" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : "뒤로 가기"}</button></div>
   </div>`;
 }
 
@@ -679,8 +694,29 @@ function render() {
   const detail = app.querySelector(".pl-detail");
   if (detail && flippedDetail === P.detail) detail.classList.add("is-still");
   flippedDetail = detail ? P.detail : null;
+  armFlash();
 }
 let flippedDetail = null;
+// 참여자 화면의 알림 배너(위 토스트 · 탭 위 안내)는 모두 10초 동안 보여요. 먼저 누르면 바로 사라져요.
+const NOTICE_MS = 10000;
+let flashTimer = 0;
+let flashShown = "";
+function hideFlash() {
+  clearTimeout(flashTimer);
+  P.flash = "";
+  flashShown = "";
+  document.querySelectorAll(".pl-flash").forEach((note) => {
+    note.classList.add("is-out");
+    setTimeout(() => note.remove(), 300);
+  });
+}
+function armFlash() {
+  if (!P.flash) { clearTimeout(flashTimer); flashShown = ""; return; }
+  if (P.flash === flashShown) return;
+  flashShown = P.flash;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(hideFlash, NOTICE_MS);
+}
 
 // ── 연출 ────────────────────────────────────────────────────────────────────
 const stickerEl = (eventId) => app.querySelector(`[data-card="${CSS.escape(eventId)}"] .pl-sticker`);
@@ -823,7 +859,7 @@ function showToast(text) {
   toastTimer = setTimeout(() => {
     toast.classList.add("is-out");
     setTimeout(() => toast.remove(), 300);
-  }, 5000);
+  }, NOTICE_MS);
 }
 
 async function openRound(roundId, { edit = false } = {}) {
@@ -897,6 +933,9 @@ async function act(name, el, event) {
         P.view = "tabs";
         P.tab = "visits";
         render();
+        break;
+      case "flash-hide":
+        hideFlash();
         break;
       case "visit-banner-open":
         openVisitBanner(P.home?.visits.find((visit) => visit.sessionId === id));

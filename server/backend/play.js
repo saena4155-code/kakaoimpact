@@ -248,6 +248,7 @@ function createPlay(db, { events, cards, mobile }) {
     return {
       roundId: round.id,
       sessionId: session.id,
+      sessionTitle: session.title || "", // 내 기록 > 더보기 '투표 결과' 화면 제목(지원자가 적은 일정 이름)
       roundNo: round.round_no,
       isLatest: latest.id === round.id,
       open: sessionOpen(session) && latest.id === round.id && canVoteInGroup(session, client),
