@@ -535,6 +535,14 @@ async function enrich(db, id, f, candidates, {
       if (sources.every((page) => compact(page.facts[key]) === compact(value)))
         facts[key] = { value, url: sources[0].url, priority };
     }
+    if (registeredOnly && matched.length) {
+      const matchedOrigins=new Set(matched.map(page=>new URL(page.url).origin));
+      for (const page of pages) {
+        if (!page.candidate.registry || !page.venueGuide || !matchedOrigins.has(new URL(page.url).origin)) continue;
+        for (const key of ["hours","phone"]) if (!facts[key] && !known(latest,key) && page.venueGuide[key])
+          facts[key]={value:page.venueGuide[key],url:page.url,priority:0};
+      }
+    }
     if (admissionOnly) {
       const missing = Object.fromEntries(["price", "phone", "hours", "address", "start", "end"].filter((key) => facts[key] && !known(latest, key))
         .map((key) => [key, facts[key]]));

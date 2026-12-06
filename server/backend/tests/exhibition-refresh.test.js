@@ -363,7 +363,7 @@ test("basic info refresh queues incomplete active exhibitions without a search k
   const missing=core.merge("basic-missing",vals,{provider:"fixture"});
   core.merge("basic-complete",{...vals,title:"완료 전시",price:"무료",hours:"10:00~18:00",phone:"02-555-1234"},{provider:"fixture"});
   const delayed=core.merge("basic-delayed",{...vals,title:"다음 주 재확인 전시"},{provider:"fixture"});
-  db.run("INSERT INTO gw_source_facts VALUES(?,'basic_info_refresh','{}','',?)",[delayed,new Date().toISOString()]);
+  db.run("INSERT INTO gw_source_facts VALUES(?,'basic_info_refresh',?,'',?)",[delayed,JSON.stringify({version:2}),new Date().toISOString()]);
   const {createWorker}=require("../worker");
   const worker=createWorker(core,{},{},{refreshExhibition:async()=>{}});
   assert.deepEqual(worker.scheduleMissingBasics(today),[missing]);

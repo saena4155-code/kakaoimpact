@@ -314,6 +314,21 @@ function parseDocument(html, url, { includeDetails = false, redirects = [] } = {
     result.exhibitionPhone = extractExhibitionPhone(contact);
     result.exhibitionPrice = labeled(String.raw`${admissionLabels}|티켓\s*정보`) || "";
     result.exhibitionHours = labeled(String.raw`전시\s*시간|관람\s*시간|운영\s*시간|공연\s*시간|시간`) || "";
+    if (/^jgpm\.ggcf\.kr$/u.test(sourceAddress.hostname)) {
+      if (/^\/exhibitions\/\d+\/?$/u.test(sourceAddress.pathname) &&
+          $(".like-mark-b").closest("li").next("li").find(".free").text().trim()==="무료")
+        result.exhibitionPrice ||= "무료";
+      if (sourceAddress.pathname==="/") {
+        const hours=normalize($(".guide_title").filter((_,node)=>normalize($(node).text())==="관람시간")
+          .first().next(".guide_text").text());
+        const phoneLine=$("footer li").toArray().map(node=>normalize($(node).text()))
+          .find(text=>/^(?:Tel\.\s*)?대표\s*전화\s*[:：]/iu.test(text));
+        result.venueGuide={
+          hours:/\d{1,2}:\d{2}\s*[~～–-]\s*\d{1,2}:\d{2}/u.test(hours) ? hours : "",
+          phone:extractExhibitionPhone((phoneLine || "").split(/\bFax\b|팩스/iu)[0]),
+        };
+      }
+    }
     result.exhibitionClosed = labeled(String.raw`휴관\s*일|휴관\s*안내|휴관`) || "";
     result.exhibitionStatus = labeled(String.raw`전시\s*상태|진행\s*상태|상태`) || "";
     result.exhibitionAddress = labeled(String.raw`주소|전시\s*장소\s*주소|도로명\s*주소`) || "";

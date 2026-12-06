@@ -49,7 +49,8 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
         LEFT JOIN jobs b ON b.dedupe='refresh-basic-info:'||e.id
         LEFT JOIN gw_source_facts f ON f.event_id=e.id AND f.field='basic_info_refresh'
         WHERE (j.id IS NULL OR j.status IN ('done','failed'))
-          AND (b.id IS NULL OR b.status IN ('done','failed')) AND (f.checked_at IS NULL OR f.checked_at<=?)
+          AND (b.id IS NULL OR b.status IN ('done','failed'))
+          AND (json_extract(f.value,'$.version') IS NOT 2 OR f.checked_at<=?)
         ORDER BY f.checked_at,e.id`,[dueSince]);
       for (const row of rows) {
         const fields=loads(row.fields,{});

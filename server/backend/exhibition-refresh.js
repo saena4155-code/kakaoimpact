@@ -301,7 +301,7 @@ function createExhibitionRefresh(core, accessibility, {
     if (basicsOnly) {
       if (!isActiveExhibition(f)) return "outside_catalog";
       const result=await sources.collectDirect(db,id,f,{admissionOnly:true});
-      fact(id,"basic_info_refresh",JSON.stringify({result}));
+      fact(id,"basic_info_refresh",JSON.stringify({version:2,result}));
       return result;
     }
     allowSearch = allowSearch && isActiveExhibition(f);

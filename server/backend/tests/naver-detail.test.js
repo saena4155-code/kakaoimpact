@@ -400,3 +400,15 @@ test("등록된 박물관 전시 목록에서 제목과 기간이 맞는 상세 
   const view = createEvents(db, { forFields: () => ({}) });
   assert.equal(view.detail("museum").officialEventUrl, detail);
 });
+
+test("Jeongok keeps exhibition admission and museum visitor information separate",()=>{
+  const {parseDocument}=require("../network");
+  const guide=parseDocument(`<main><span class="guide_title">관람시간</span><span class="guide_text">화~일 10:00~18:00</span></main>
+    <footer><ul><li>Tel. 대표전화:031-830-5600 Fax. 031-830-5632</li></ul></footer>`,
+    "https://jgpm.ggcf.kr/",{includeDetails:true});
+  const detail=parseDocument(`<main><ul><li><ul class="like-mark-b"><li>0</li></ul></li><li><div class="free">무료</div></li></ul></main>`,
+    "https://jgpm.ggcf.kr/exhibitions/115",{includeDetails:true});
+  require("node:assert/strict").deepEqual(guide.venueGuide,{hours:"화~일 10:00~18:00",phone:"031-830-5600"});
+  require("node:assert/strict").equal(guide.exhibitionPrice,"");
+  require("node:assert/strict").equal(detail.exhibitionPrice,"무료");
+});
