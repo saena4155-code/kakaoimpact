@@ -13,6 +13,110 @@ const { cleanExhibitionDescription } = require("../exhibition-description");
 
 const GOOD = ["그림을 볼 수 있어요", "그림에는 바다가 있어요", "Overlap은 전시 이름이에요"].map((line) => line + ".");
 
+test("기존 원문을 선별해 큐에 등록하고 변경된 원문·수동 저장·투표 스냅샷을 구분한다", async t => {
+  const { createEasyDescription } = require("../easy-description");
+  const { createEvents } = require("../events");
+  const { createCore } = require("../core");
+  const { createWorker } = require("../worker");
+  const { todayKST } = require("../http");
+  const { SOURCE } = require("../culture-api");
+  const db = openDatabase(":memory:");
+  const old = { aiKey:config.aiKey, model:config.model, backgroundAiDaily:config.backgroundAiDaily };
+  Object.assign(config,{ aiKey:"fixture",model:"fixture",backgroundAiDaily:10 });
+  t.after(() => { Object.assign(config,old); db.close(); });
+  const core = createCore(db), today = todayKST();
+  const original = "그림을 전시합니다. 작품에는 서로 다른 색과 모양이 담겨 있습니다.";
+  const seed = (seq, description, patch = {}) => core.merge(seq,{
+    title:"그림 전시 " + seq,region:"서울",genre:"전시",start:today,end:today,description,...patch,
+  },SOURCE);
+  const verified = (id, text, type) => db.run("INSERT OR REPLACE INTO gw_verified_sources VALUES(?,?,?,?,?)",
+    [id,text,"https://example.org/exhibition",type,today]);
+  const existing = seed("existing",original), review = seed("review",original);
+  const missing = seed("missing",""), manual = seed("manual",original);
+  const ended = seed("ended",original,{ start:"2000-01-01",end:"2000-01-01" });
+  const outside = seed("outside",original,{ region:"부산" });
+  for (const id of [existing,manual,ended,outside]) verified(id,original,"official_api");
+  verified(review,original,"human_verified");
+  db.run("INSERT INTO gw_worker_explanations VALUES(?,?,?,?)",[manual,"supporter","직접 저장한 설명이에요.",today]);
+  db.run("INSERT INTO gw_session_explanations VALUES(?,?,?)",["vote",existing,"투표에 보낸 설명이에요."]);
+  let calls=0;
+  const easy = createEasyDescription(core,createEvents(db),undefined,{
+    easyDescription:async () => { calls++; return GOOD[0]; },
+  });
+  const worker = createWorker(core,{}, {},{ generateEasy:easy.generateAutomatic });
+  const scan = (enqueue = false) => Object.fromEntries(easy.scanAutomatic({ enqueue }).map(r=>[r.id,r]));
+  const planned = scan(true);
+  assert.equal(planned[existing].queued,true);
+  assert.equal(planned[review].status,"source_review");
+  assert.equal(planned[missing].status,"source_missing");
+  assert.equal(planned[manual].status,"worker_explanation");
+  assert.equal(planned[ended],undefined);
+  assert.equal(planned[outside],undefined);
+  assert.equal(scan(true)[existing].queued,false);
+  assert.equal(await worker.processOne(),true);
+  assert.equal(scan()[existing].status,"cached_result");
+  assert.equal(easy.cachedText(existing),GOOD[0]);
+  assert.equal(calls,1);
+  const edited = "새로운 그림을 전시합니다. 이번 작품에는 바다가 담겨 있습니다.";
+  core.merge("existing",{description:edited},SOURCE);
+  verified(existing,edited,"official_api");
+  assert.equal(easy.cachedText(existing),"");
+  assert.equal(scan(true)[existing].queued,true);
+  assert.equal(await worker.processOne(),true);
+  assert.equal(calls,2);
+  assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache WHERE event_id=?",[existing]).n,2);
+  assert.equal(db.get("SELECT explanation FROM gw_session_explanations").explanation,"투표에 보낸 설명이에요.");
+  assert.equal(db.get("SELECT explanation FROM gw_worker_explanations").explanation,"직접 저장한 설명이에요.");
+  easy.allowSource(review,"https://example.org/terms");
+  assert.equal(scan()[review].status,"eligible");
+  verified(review,edited,"human_verified");
+  assert.equal(scan()[review].status,"source_review");
+  assert.equal((await easy.generate(missing))[0],422);
+  assert.equal(calls,2);
+});
+
+test("지원자 요청은 다른 전시의 백그라운드 생성을 기다리지 않고 같은 전시 요청만 공유한다", async t => {
+  const { createEasyDescription } = require("../easy-description");
+  const db = openDatabase(":memory:");
+  const oldKey = config.aiKey;
+  config.aiKey = "fixture";
+  t.after(() => { config.aiKey = oldKey; db.close(); });
+  const core = { db };
+  const events = {
+    exists: () => true,
+    easySource: id => ({ descriptionText:"그림을 전시합니다.", fields:{ title:{ value:id } },
+      verifiedSource:{original:"그림을 전시합니다.",source_url:"https://example.com/"+id} }),
+  };
+  for (const id of ["background", "direct"])
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,'{}','t')", [id,id]);
+  let release;
+  const gate = new Promise(resolve => { release=resolve; });
+  const calls = [];
+  const ai = { easyDescription:async ({ title }) => {
+    calls.push(title);
+    if (title === "background") await gate;
+    return GOOD.join("\n");
+  }};
+  const background = createEasyDescription(core, events, undefined, ai);
+  const web = createEasyDescription(core, events, { requireUser:() => ({ id:"worker" }) }, ai);
+  for (const id of ["background","direct"]) background.allowSource(id,"https://example.com/terms");
+  const request = async id => {
+    let status;
+    await web.route({ req:{ method:"POST" }, u:{ pathname:"/api/easy-description/"+id }, send:(_, s) => { status=s; } });
+    return status;
+  };
+  const running = background.generate("background");
+  const same = request("background");
+  try {
+    assert.equal(await request("direct"), 200);
+    assert.deepEqual(calls, ["background", "direct"]);
+  } finally {
+    release();
+    await Promise.all([running,same]);
+  }
+  assert.equal(await same, 200);
+});
+
 test("페이지 전체가 한 줄에 저장된 경우 메뉴·일정·후원 정보를 제거한다", () => {
   const intro = "이 전시는 서로 다른 도시에서 살아온 작가들의 작품과 이야기를 소개합니다.";
   const original = "전시 제목 기관 소개 관람 안내 단체 관람 오시는 길 소장품 검색 회원가입 로그인 KR EN 전시 장소 전시실 일시 2026. 11. 5.—2027. 3. 28. 참여작가 작가 이름 " +
@@ -69,7 +173,7 @@ test("쉬운 글 작성 가이드 검사: 1~3문장·45자·해요체·문장 �
   assert.equal(followsEasyDescriptionRules("가".repeat(44) + "요."), false); // 46자
 });
 
-test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고, 지원자가 저장한 설명은 남긴다", () => {
+test("가이드 마이그레이션은 예전 AI 캐시와 지원자가 저장한 설명을 보존한다", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-easy-"));
   const file = path.join(dir, "t.sqlite3");
   try {
@@ -80,13 +184,13 @@ test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고
     db.run("INSERT INTO gw_worker_explanations(event_id,worker_id,explanation,updated_at) VALUES('ev','w','지원자 글','t')");
     db.close();
     db = openDatabase(file);
-    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 0);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
     assert.equal(db.get("SELECT count(*) AS n FROM gw_worker_explanations").n, 1);
     // 리셋은 한 번만: 새 가이드로 만든 캐시는 다시 열어도 남는다
     db.run("INSERT INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES('new','ev','m','새 글','t')");
     db.close();
     db = openDatabase(file);
-    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 2);
 
     db.close();
   } finally {
@@ -97,7 +201,8 @@ test("가이드가 바뀌면 예전 AI 쉬운 글 캐시는 한 번만 비우고
 test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시 써서 Gemini를 한 번만 부른다", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-easy-"));
   const db = openDatabase(path.join(dir, "t.sqlite3"));
-  const saved = { request: network.request, aiKey: config.aiKey, model: config.model, provider: config.aiProvider };
+  const saved = { request: network.request, aiKey: config.aiKey, model: config.model, provider: config.aiProvider,
+    backgroundAiDaily: config.backgroundAiDaily };
   const prompts = [];
   let reply = { sentences: ["당신은 바다 그림을 볼 수 있어요.", "그림은 파란색이에요!", "당신은 큰 그림도 볼 수 있어요"] };
   network.request = async (url, opts) => {
@@ -106,11 +211,15 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     const text = JSON.stringify(reply);
     return { raw: Buffer.from(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] })) };
   };
-  Object.assign(config, { aiKey: "test-key", model: "test-model", aiProvider: "gemini" });
+  Object.assign(config, { aiKey: "test-key", model: "test-model", aiProvider: "gemini", backgroundAiDaily:10 });
   // server.js는 network.request를 쓰는 AI를 만들 때 읽으므로 스텁을 넣은 뒤에 불러온다
   const { createCore } = require("../core");
+  const { createEvents } = require("../events");
+  const { createEasyDescription } = require("../easy-description");
+  const { background } = require("../api-policy");
   const { handler } = require("../server");
-  const server = http.createServer(handler(createCore(db), { schedule() {} }, { diagnostics: () => ({}) }));
+  const core = createCore(db);
+  const server = http.createServer(handler(core, { schedule() {} }, { diagnostics: () => ({}) }));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const call = (method, p, { token, body } = {}) =>
     new Promise((resolve, reject) => {
@@ -128,7 +237,7 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     });
   try {
     db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-sea','s1',?,?)", [
-      JSON.stringify({ title: { value: "바다 전시" }, genre: { value: "전시" },
+      JSON.stringify({ title: { value: "바다 전시" }, genre: { value: "전시" }, region:{ value:"서울" },
         start: { value: "2020-01-01" }, end: { value: "2099-12-31" } }),
       new Date().toISOString(),
     ]);
@@ -139,12 +248,16 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
       body: { username: "worker1", password: "River123!Stone", nickname: "지원자1", role: "worker" },
     });
     const token = reg.json.token;
+    assert.equal((await call("GET", "/api/easy-description/ev-sea")).status, 401);
 
-    const first = await call("GET", "/api/easy-description/ev-sea", { token });
-    assert.equal(first.status, 200);
-    assert.equal(first.json.cached, false);
-    // 문장 끝에 마침표를 하나씩 붙여 저장한다
-    assert.equal(first.json.text, "바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n큰 그림도 볼 수 있어요.");
+    const automatic = createEasyDescription(core,createEvents(db));
+    automatic.allowSource("ev-sea","https://example.com/terms");
+    assert.equal(await background.run(true,()=>automatic.generateAutomatic("ev-sea")),"api_success");
+    const workerPath = "/api/worker/explanations/ev-sea";
+    const workerDetail = await call("GET","/api/events/ev-sea",{ token });
+    assert.equal(workerDetail.json.descriptionText,"바다를 그린 그림을 전시합니다.");
+    assert.equal(workerDetail.json.easyExplanation,undefined);
+    assert.deepEqual((await call("GET",workerPath,{ token })).json,{ text:"",updatedAt:null });
     assert.match(prompts[0], /한자어, 약어, 속어, 은어, 외국어는 쓰지 않는다/);
     assert.match(prompts[0], /특수문자와 문장부호/);
     assert.match(prompts[0], /관람객을 직접 부르지 않는다/);
@@ -160,11 +273,32 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     const participantPath = "/api/ut/catalog/events/ev-sea";
     assert.equal((await call("GET", "/api/easy-description/ev-sea", { token: participant.token })).status, 403);
     const cachedCard = await call("GET", participantPath, { token: participant.token });
-    assert.equal(cachedCard.json.easyExplanation, first.json.text);
+    assert.equal(cachedCard.json.easyExplanation, "바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n큰 그림도 볼 수 있어요.");
     assert.equal(cachedCard.json.fields.description, undefined);
-    assert.equal((await call("POST", "/api/worker/explanations/ev-sea", {
+    assert.equal(cachedCard.json.descriptionText,undefined);
+
+    const first = await call("POST","/api/easy-description/ev-sea",{ token,body:{} });
+    assert.equal(first.status,200);
+    assert.equal(first.json.cached,true);
+    assert.equal(first.json.text,cachedCard.json.easyExplanation);
+    automatic.recordPermission("ev-sea","unconfirmed","https://example.com/review");
+    const review = automatic.scanAutomatic().find(row=>row.id==="ev-sea");
+    assert.equal(review.verifiedOriginal,true);
+    assert.equal(review.cacheReview,"review_required");
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,first.json.text);
+    automatic.recordPermission("ev-sea","kogl2","https://example.com/terms");
+    assert.equal(automatic.scanAutomatic().find(row=>row.id==="ev-sea").permission.state,"review_required");
+    automatic.recordPermission("ev-sea","kogl4","https://example.com/terms");
+    assert.equal(automatic.scanAutomatic().find(row=>row.id==="ev-sea").cacheReview,"restricted");
+    assert.equal((await call("POST","/api/easy-description/ev-sea",{token})).json.code,"SOURCE_PERMISSION_REQUIRED");
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,"");
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n,1);
+    automatic.allowSource("ev-sea","https://example.com/explicit-permission");
+    assert.deepEqual((await call("GET",workerPath,{ token })).json,{ text:"",updatedAt:null });
+    assert.equal((await call("POST", workerPath, {
       token, body: { text: "당신은 큰 그림을 봐요." },
     })).status, 200);
+    assert.equal((await call("GET",workerPath,{ token })).json.text,"당신은 큰 그림을 봐요.");
     assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation, "큰 그림을 봐요.");
     assert.equal(prompts.length, 1);
 
@@ -188,6 +322,9 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     db.run("DELETE FROM gw_worker_explanations WHERE event_id='ev-sea'");
     assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation, "");
     assert.equal(prompts.length, 1);
+    assert.equal((await call("POST", "/api/easy-description/ev-sea", {token})).json.code,"SOURCE_PERMISSION_REQUIRED");
+    assert.equal(prompts.length, 1);
+    automatic.allowSource("ev-sea","https://example.com/terms");
     reply = { sentences: ["산, 나무가 있어요", "그림이에요", "크고 넓어요"] };
     const bad = await call("GET", "/api/easy-description/ev-sea", { token });
     assert.equal(bad.status, 502);
@@ -218,15 +355,21 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     ]);
     const detail = await call("GET", "/api/events/ev-walk", { token });
     assert.equal(detail.json.descriptionText, description.slice(0, 2).join("\n"));
+    db.run("INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES('ev-walk',?,'https://example.com/walk','human_verified','t')",
+      [detail.json.descriptionText]);
+    automatic.allowSource("ev-walk","https://example.com/terms");
     reply = { sentences: GOOD };
     const fallback = await call("GET", "/api/easy-description/ev-walk", { token });
     assert.equal(fallback.status, 200);
     assert.match(prompts.at(-1), /걸음의 꼴로 걸음을 보여준다/);
     assert.doesNotMatch(prompts.at(-1), /유료 주차장|전체댓글|정부세종청사/);
     assert.equal((await call("GET", "/api/easy-description/ev-walk", { token })).json.cached, true);
+    assert.equal((await call("GET", "/api/easy-description/ev-walk", { token })).status, 200);
+    assert.equal((await call("POST", "/api/easy-description/ev-walk", { token, body: {} })).status, 429);
+    assert.equal(prompts.length, 4);
   } finally {
     Object.assign(network, { request: saved.request });
-    Object.assign(config, { aiKey: saved.aiKey, model: saved.model, aiProvider: saved.provider });
+    Object.assign(config, { aiKey: saved.aiKey, model: saved.model, aiProvider: saved.provider, backgroundAiDaily:saved.backgroundAiDaily });
     await new Promise((r) => server.close(r));
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

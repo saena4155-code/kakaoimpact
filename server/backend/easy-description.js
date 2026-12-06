@@ -5,7 +5,14 @@
 const crypto = require("node:crypto");
 const { config } = require("./config");
 const { createAI, EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES } = require("./ai");
-const { httpError, nowIso } = require("./http");
+const { httpError, nowIso, rateLimiter, todayKST } = require("./http");
+const { classify, apiError } = require("./api-policy");
+const { isActiveExhibition } = require("./events");
+const { SOURCE } = require("./culture-api");
+const { cleanExhibitionDescription } = require("./exhibition-description");
+const { publicExhibitionUrl } = require("./exhibition-url");
+const { loads } = require("./core");
+const pendingByDatabase = new WeakMap();
 const participantEasyText = (text) => String(text || "").replace(/(^|[.\n])([ \t]*)당신은[ \t]+/gu, "$1$2");
 
 // 쉬운 글 작성 가이드 검사: 1~3문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
@@ -18,13 +25,10 @@ function followsEasyDescriptionRules(text) {
 }
 
 function failureHint(reason) {
-  const provider = config.aiProvider === "openai" ? "OpenAI" : "Gemini";
   if (reason === "EASY_DESCRIPTION_FORMAT") return "생성된 글이 쉬운 글 작성 가이드(문장 수·길이·말투·문장부호)를 지키지 못했어요. 다시 시도하거나 직접 수정해 주세요.";
   if (/max_output_tokens/i.test(reason)) return "출력 토큰 한도에 도달했어요.";
-  if (/404|NOT_FOUND|model/i.test(reason)) return `${provider} 모델 이름과 사용 권한을 확인해 주세요.`;
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return `${provider} 사용량 제한을 확인해 주세요.`;
-  if (/401|403|API_KEY|PERMISSION_DENIED/i.test(reason)) return `${provider} API 키와 권한을 확인해 주세요.`;
-  return "서버 터미널의 [EASY_AI] 오류와 네트워크를 확인해 주세요.";
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(reason)) return "사용량 한도에 도달했어요. 잠시 후 다시 시도해 주세요.";
+  return "잠시 후 다시 시도하거나 쉬운 설명을 직접 작성해 주세요.";
 }
 
 function normalizeEasyDraft(text) {
@@ -35,7 +39,10 @@ function normalizeEasyDraft(text) {
 
 function createEasyDescription(core, events, mobile, ai = createAI(core)) {
   const db = core.db;
-  const inflight = new Map(); // 같은 요청이 동시에 오면 Gemini는 한 번만 부른다
+  if (!pendingByDatabase.has(db)) pendingByDatabase.set(db, new Map());
+  const inflight = pendingByDatabase.get(db);
+  const allowWorker = rateLimiter(10, 15 * 60 * 1000);
+  const allowInteractive = rateLimiter(60, 60 * 1000);
   const cacheKey = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
   function source(eventId) {
@@ -43,21 +50,121 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const { descriptionText: description, verifiedSource: verified } = event;
     const facts = { title: event.fields.title?.value || "", genre: event.fields.genre?.value || "", description };
     const key = cacheKey(JSON.stringify(["easy-description", EASY_GUIDE_VERSION, EASY_DESCRIPTION_RULES, eventId, facts]));
-    const posterApproval=["title","description"].some(field=>event.fields[field]?.actor==="poster-ocr");
-    return { facts, key, verified, posterApproval,posterIntroduction:event.fields.description?.actor==="poster-ocr"&&!verified?.original };
+    const poster = event.fields.description;
+    const approvedSource = verified?.original ? verified :
+      poster?.actor === "poster-ocr" && poster.source?.kind === "approved_poster_ocr" && description ?
+        { original:description, source_url:publicExhibitionUrl(poster.source.url) } : null;
+    return { facts, key, verified, approvedSource, fields:event.fields };
   }
   const cachedAt = (key) => {
     const record = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
     return record && followsEasyDescriptionRules(record.text) ? record : null;
   };
   function cachedText(eventId) {
-    const {key,posterApproval}=source(eventId);
-    const prior=posterApproval?db.get("SELECT text FROM gw_easy_ai_cache WHERE event_id=? ORDER BY created_at DESC LIMIT 1",[eventId]):null;
-    return cachedAt(key)?.text || (prior&&followsEasyDescriptionRules(prior.text)?prior.text:"");
+    const input = source(eventId);
+    return permission(eventId,input).state === "restricted" ? "" : cachedAt(input.key)?.text || "";
   }
 
-  async function generate(eventId) {
-    const { facts, key, verified,posterApproval } = source(eventId);
+  function sourceHash({ approvedSource, fields, facts }) {
+    const field = fields.description;
+    return cacheKey(JSON.stringify(approvedSource?.source_url ? [approvedSource.source_url,approvedSource.original] :
+      [publicExhibitionUrl(field?.source?.url),field?.value || facts.description]));
+  }
+
+  function permission(eventId, input) {
+    const { fields, facts, verified, approvedSource } = input;
+    const hash = sourceHash(input);
+    const decision = db.get("SELECT terms,evidence_url FROM gw_easy_source_decisions WHERE event_id=? AND source_hash=?",[eventId,hash]);
+    if (decision) {
+      const restrictive = ["restricted","kogl3","kogl4"].includes(decision.terms);
+      // 유형 2는 비상업 조건과 출처표시 요건을 별도 확인해야 한다.
+      // 유형 1도 출처표시까지 포함한 별도 사용 승인 전에는 생성하지 않는다.
+      const confirmed = ["explicit","kogl0"].includes(decision.terms) && !!approvedSource?.source_url;
+      return { state:restrictive ? "restricted" : confirmed ? "confirmed" :
+        decision.terms === "unconfirmed" ? "unconfirmed" : "review_required", terms:decision.terms,evidenceUrl:decision.evidence_url };
+    }
+    const originalField = fields.description;
+    const publicDataset = verified?.verification === "official_api" && originalField?.actor === "api" &&
+      originalField.source?.provider === SOURCE.provider &&
+      cleanExhibitionDescription(originalField.value).slice(0,10000) === facts.description;
+    if (approvedSource?.source_url && publicDataset) return {state:"confirmed",terms:"public_dataset",evidenceUrl:SOURCE.catalog};
+    const legacy = approvedSource?.source_url && db.get(
+      "SELECT evidence_url FROM gw_easy_source_permissions WHERE event_id=? AND source_hash=?",[eventId,hash]);
+    return legacy ? {state:"confirmed",terms:"explicit",evidenceUrl:legacy.evidence_url} : {state:"unconfirmed",terms:null};
+  }
+
+  function inspectAutomatic(eventId, today = todayKST()) {
+    const input = source(eventId);
+    const { fields, facts, key, verified } = input;
+    const verifiedOriginal = !!verified?.original;
+    const rights = permission(eventId,input);
+    const allowed = rights.state === "confirmed";
+    const manual = !!db.get("SELECT 1 FROM gw_worker_explanations WHERE event_id=? AND length(trim(explanation))>0 LIMIT 1",[eventId]);
+    const cached = !!cachedAt(key);
+    const legacyCache = !cached && !!db.get("SELECT 1 FROM gw_easy_ai_cache WHERE event_id=? LIMIT 1",[eventId]);
+    const status = !isActiveExhibition(fields,today) ? "outside_catalog" : manual ? "worker_explanation" :
+      cached ? "cached_result" : !facts.description ? "source_missing" : !allowed ? "source_review" : "eligible";
+    return { status, key, hasOriginal:!!facts.description, verifiedOriginal, allowed, manual, cached, legacyCache,
+      permission:rights, cacheReview:cached && !allowed ? (rights.state === "restricted" ? "restricted" : "review_required") : null,
+      sourceChars:[...(facts.description || "")].length };
+  }
+
+  function recordPermission(eventId, terms, evidence) {
+    const input = source(eventId);
+    const url = new URL(evidence);
+    if (!events.exists(eventId) || url.protocol !== "https:" || url.username || url.password)
+      throw Error("전시와 HTTPS 이용허락 근거가 필요합니다.");
+    if (["explicit","kogl0","kogl1"].includes(terms) && !input.approvedSource?.source_url)
+      throw Error("이용허락을 적용할 검증 원문이 필요합니다.");
+    const hash = sourceHash(input);
+    url.hash = "";
+    url.search = "";
+    db.run(`INSERT INTO gw_easy_source_decisions(event_id,source_hash,terms,evidence_url,decided_at) VALUES(?,?,?,?,?)
+      ON CONFLICT(event_id,source_hash) DO UPDATE SET terms=excluded.terms,evidence_url=excluded.evidence_url,decided_at=excluded.decided_at`,
+      [eventId,hash,terms,url.href,nowIso()]);
+  }
+  const allowSource = (eventId,evidence) => recordPermission(eventId,"explicit",evidence);
+
+  function queueAutomatic(eventId, today = todayKST()) {
+    if (!config.aiKey || !config.model || !config.backgroundAiDaily || !config.backgroundEasyConcurrency) return false;
+    return db.tx(() => {
+      const input = inspectAutomatic(eventId,today);
+      if (input.status !== "eligible") return false;
+      const dedupe = "easy_description:" + JSON.stringify({ event:eventId });
+      const job = db.get("SELECT status,payload FROM jobs WHERE dedupe=?",[dedupe]);
+      if (job && (!["done","failed"].includes(job.status) ||
+          (job.status === "failed" && loads(job.payload)?.inputKey === input.key))) return false;
+      core.enqueue("easy_description",{ event:eventId,inputKey:input.key },dedupe,true);
+      return true;
+    });
+  }
+
+  function scanAutomatic({ enqueue = false, today = todayKST() } = {}) {
+    const rows = [];
+    for (const row of db.all("SELECT id,fields FROM events ORDER BY json_extract(fields,'$.start.value'),id")) {
+      const fields = loads(row.fields,{});
+      if (!isActiveExhibition(fields,today)) continue;
+      const input = inspectAutomatic(row.id,today);
+      const dedupe = "easy_description:" + JSON.stringify({ event:row.id });
+      const job = db.get("SELECT status,last_error,completion_reason FROM jobs WHERE dedupe=?",[dedupe]);
+      const queued = enqueue && input.status === "eligible" && queueAutomatic(row.id,today);
+      const { key,...report } = input;
+      const jobStates = { queued:"pending", running:"pending", retry:"pending", failed:"failed",
+        config_wait:"config_wait", admin_review:"admin_review" };
+      const generationStatus = input.cached ? "available" : input.status !== "eligible" ? input.status :
+        queued ? "pending" : jobStates[job?.status] || "ready";
+      rows.push({ id:row.id,...report,generationStatus,queued,job:job || null });
+    }
+    return rows;
+  }
+
+  async function generate(eventId, { automatic = false } = {}) {
+    const input = source(eventId);
+    const { facts, key, verified } = input;
+    const rights = permission(eventId,input);
+    const blocked = () => [422,{code:"SOURCE_PERMISSION_REQUIRED",
+      error:"전시 원문의 이용 범위를 확인한 뒤 AI로 생성할 수 있어요. 쉬운 설명을 직접 작성할 수도 있어요."}];
+    if (rights.state === "restricted") return blocked();
     const description = facts.description;
     if (!description)
       return [
@@ -71,40 +178,71 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const cached = cachedAt(key);
     if (cached)
       return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
-    const oldPosterText=posterApproval&&cachedText(eventId);
-    if(oldPosterText)return [200,{text:oldPosterText,cached:true}];
+    if (rights.state !== "confirmed") return blocked();
     if (!config.aiKey)
       return [
         503,
         {
           configured: false,
-          error: `AI API 키가 설정되지 않았어요. server/.env의 ${config.aiProvider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY"}를 확인해 주세요.`,
+          error: "지금은 AI로 생성할 수 없어요. 잠시 후 다시 시도하거나 쉬운 설명을 직접 작성해 주세요.",
         },
+        apiError("AI_NOT_CONFIGURED", config.aiProvider),
       ];
     try {
       if (!inflight.has(key)) {
+        const verifyCurrentSource = () => {
+          const current = source(eventId);
+          if (current.key !== key || permission(eventId,current).state !== "confirmed")
+            throw Error("EASY_SOURCE_CHANGED");
+          if (automatic && ["outside_catalog","worker_explanation"].includes(inspectAutomatic(eventId).status))
+            throw Error("EASY_SOURCE_CHANGED");
+        };
         const job = ai
           .easyDescription(facts)
           .then(async (draft) => {
             let text = normalizeEasyDraft(draft);
-            if (!followsEasyDescriptionRules(text)) text = normalizeEasyDraft(await ai.easyDescription(facts,draft));
+            if (!followsEasyDescriptionRules(text)) {
+              verifyCurrentSource();
+              text = normalizeEasyDraft(await ai.easyDescription(facts,draft));
+            }
             if (!followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
-            db.run(
-              "INSERT OR REPLACE INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)",
-              [key, eventId, config.model, text, nowIso()],
-            );
-            return text;
+            return db.tx(() => {
+              verifyCurrentSource();
+              const current = cachedAt(key);
+              if (current) return current.text;
+              db.run(
+                "INSERT OR REPLACE INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)",
+                [key,eventId,config.model,text,nowIso()],
+              );
+              return text;
+            });
           })
           .finally(() => inflight.delete(key));
         inflight.set(key, job);
       }
       const text = await inflight.get(key);
-      return [200, { text, source: config.aiProvider, cached: false, ...(verified?.source_url ? { verifiedSourceUrl: verified.source_url } : {}) }];
+      const sourceUrl = publicExhibitionUrl(verified?.source_url);
+      return [200,{text,source:config.aiProvider,cached:false,...(sourceUrl ? {verifiedSourceUrl:sourceUrl} : {})}];
     } catch (err) {
       const reason = String(err.message || err);
-      console.error("[EASY_AI]", reason.slice(0, 200));
-      return [502, { code:reason === "EASY_DESCRIPTION_FORMAT" ? reason : "EASY_GENERATION_FAILED", error: "쉬운 설명 생성 실패: " + failureHint(reason) }];
+      if (reason === "EASY_SOURCE_CHANGED") return [409,{code:reason,error:"전시 원문이 변경되었어요. 다시 시도해 주세요."}];
+      const failure = classify(err);
+      console.error("[EASY_AI]", failure.code);
+      return [502, {
+        code: reason === "EASY_DESCRIPTION_FORMAT" ? reason : "EASY_GENERATION_FAILED",
+        error: "쉬운 설명 생성 실패: " + failureHint(reason),
+      }, err];
     }
+  }
+
+  async function generateAutomatic(eventId) {
+    if (!events.exists(eventId)) return "event_missing";
+    const input = inspectAutomatic(eventId);
+    if (input.status !== "eligible") return input.status;
+    const [status,result,error] = await generate(eventId,{ automatic:true });
+    if (status >= 500) throw error || Error("EASY_DESCRIPTION_TEMPORARY");
+    return status === 200 ? (result.cached ? "cached_result" : "api_success") :
+      status === 409 ? "source_changed" : result.code === "SOURCE_PERMISSION_REQUIRED" ? "source_review" : "source_missing";
   }
 
   async function route({ req, u, send }) {
@@ -112,19 +250,15 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     if (!u.pathname.startsWith(prefix)) return false;
     const refresh = req.method === "POST";
     if (!refresh && req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
-    mobile.requireUser(req, "worker", "지원자만 AI 쉬운 설명을 생성할 수 있어요.");
+    const worker = mobile.requireUser(req, "worker", "지원자만 AI 쉬운 설명을 생성할 수 있어요.");
+    if (!allowWorker(worker.id) || !allowInteractive("interactive"))
+      throw httpError(429, "쉬운 설명 요청이 많아요. 잠시 후 다시 시도해 주세요.");
     const [status, body] = await generate(decodeURIComponent(u.pathname.slice(prefix.length)));
     send(body, status);
     return true;
   }
 
-  async function generateApprovedPoster(eventId) {
-    if(!source(eventId).posterIntroduction || db.get("SELECT 1 FROM gw_worker_explanations WHERE event_id=? LIMIT 1",[eventId]) ||
-       db.get("SELECT 1 FROM gw_easy_ai_cache WHERE event_id=? LIMIT 1",[eventId]))return "preserved";
-    const [status]=await generate(eventId);
-    return status===200?"generated":"unavailable";
-  }
-  return { route, generate, cachedText, generateApprovedPoster };
+  return { route, generate, cachedText, scanAutomatic, queueAutomatic, allowSource, recordPermission, generateAutomatic };
 }
 
 module.exports = { createEasyDescription, followsEasyDescriptionRules, participantEasyText };

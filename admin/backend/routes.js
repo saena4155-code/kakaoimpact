@@ -2,8 +2,9 @@
 const naver = require("./naver-search");
 const { enrich, collectDirect, collectionFingerprint } = require("./naver-auto");
 const { config } = require("../../server/backend/config");
+const { classify } = require("../../server/backend/api-policy");
 const { loads } = require("../../server/backend/core");
-const { isSupportedExhibition } = require("../../server/backend/regions");
+const { isSupportedExhibition, exhibitionRegions, regionKey } = require("../../server/backend/regions");
 const { mapAccessibility } = require("../../server/backend/accessibility-api");
 const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
 const { exhibitionSchedule } = require("../../server/backend/events");
@@ -13,7 +14,7 @@ const { normalizeExhibitionPhone } = require("../../server/backend/exhibition-ph
 const cleanSource = (source) => source ? { ...source, original: cleanExhibitionDescription(source.original) } : null;
 // 관리자 전용 API(/api/super-admin/*). 일반 사용자 라우트와 분리.
 // ctx는 server.js가 넘기는 요청 정보, superAdmin은 관리자 세션, db는 열린 DB.
-async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superAdmin, db, accessibility, naverAuto) {
+async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, scheduleCollection, allowCollection, collectionStatus, eventDiagnostics, easy, events, runAdminSearch }, superAdmin, db, accessibility, naverAuto) {
   const action = u.pathname.slice("/api/super-admin/".length);
   const adminCookie = (value, age) => cookie("gw_super_admin", value, age, secure, "/");
   if (action === "login" && req.method === "POST") {
@@ -27,6 +28,27 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
   if (action === "me" && req.method === "GET")
     return send({ authenticated: superAdmin.valid(cookies(req).gw_super_admin) });
   if (!superAdmin.valid(cookies(req).gw_super_admin)) throw httpError(401, "관리자 로그인이 필요합니다.");
+  if (action === "collection/status" && req.method === "GET")
+    return send({ ...collectionStatus(), coverage:require("../../server/backend/collection-status").coverage(easy.scanAutomatic()) });
+  if (action === "collection/easy-descriptions" && req.method === "GET") return send({ items:easy.scanAutomatic() });
+  if (action === "collection/sync" && req.method === "POST") {
+    if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+    if (!allowCollection()) throw httpError(429, "수집 요청이 너무 많습니다. 잠시 후 다시 시도하세요.");
+    if (!config.apiKey) throw httpError(503, "공공데이터 API 설정을 확인해 주세요.");
+    const input = await readJson(req, 2048);
+    const q = typeof input.q === "string" ? input.q.trim() : "";
+    const region = typeof input.region === "string" ? regionKey(input.region) : "";
+    if ((input.q !== undefined && typeof input.q !== "string") ||
+        (input.region !== undefined && typeof input.region !== "string") ||
+        q.length > 100 || (region && !exhibitionRegions.includes(region)))
+      throw httpError(400, "수집 검색어나 지역을 확인해 주세요.");
+    const result = scheduleCollection(q, region, "super-admin");
+    console.info("관리자 전시 수집 요청", JSON.stringify({
+      at: new Date().toISOString(), actor: "super-admin", status: result.queued.length ? "queued" : "duplicate", ...result,
+    }));
+    if (!result.queued.length) return send({ ...result, error: "같은 조건의 수집 작업이 이미 진행 중이에요." }, 409);
+    return send({ ...result, message: "전시 수집 작업을 등록했어요." }, 202);
+  }
   if (action === "logout" && req.method === "POST") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
     superAdmin.logout(cookies(req).gw_super_admin);
@@ -58,12 +80,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const input=await readJson(req,128000,"요청이 너무 큽니다.");
     if (input.decision) {
       const outcome=require("./poster-decisions").decidePosterField(db,Number(posterImage[1]),input,superAdmin.actor?.()||"super-admin");
-      if(outcome.generate) {
-        const core=require("../../server/backend/core").createCore(db);
-        const events=require("../../server/backend/events").createEvents(db,accessibility);
-        const easy=require("../../server/backend/easy-description").createEasyDescription(core,events);
-        outcome.easy=await easy.generateApprovedPoster(outcome.eventId);
-      }
+      if(outcome.changed.includes("description")) outcome.easyQueued=easy.queueAutomatic(outcome.eventId);
       return send({ok:true,...outcome});
     }
     if (input.reviewed!==true) throw httpError(400,"검토 여부를 확인해 주세요.");
@@ -127,14 +144,16 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
       searched: counts,
       approved,
       auto,
+      ...naver.cacheOverview(db,events),
     });
   }
   if (action.startsWith("naver/event/") && req.method === "GET") {
     const id = decodeURIComponent(action.slice("naver/event/".length));
     const event = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!event) throw httpError(404, "전시를 찾지 못했습니다.");
-    const f = loads(event.fields, {}),
-      row = db.get("SELECT * FROM gw_naver_search WHERE event_id=?", [id]);
+    const f = loads(event.fields, {});
+    const cache = naver.cacheState(db,id,f);
+    const row = cache.row;
     const approved = db.get("SELECT * FROM gw_verified_sources WHERE event_id=?", [id]);
     const draft = db.get(
       "SELECT value AS original,source_url FROM gw_source_facts WHERE event_id=? AND field='intro_draft'",
@@ -145,9 +164,10 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
         ? {
             status: row.status,
             searchedAt: row.searched_at,
-            stale: row.fingerprint !== naver.fingerprint(f),
+            stale: !cache.valid,
+            expiresAt:Number.isFinite(cache.expiresAt) ? new Date(cache.expiresAt).toISOString() : null,
             candidates: loads(row.candidates, []).slice(0, naver.candidateLimit),
-            error: row.error,
+            error: row.error ? classify(Object.assign(Error(row.error),{provider:"naver"})).code : "",
           }
         : null,
       approved: cleanSource(approved),
@@ -159,54 +179,42 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     const id = decodeURIComponent(action.slice("naver/search/".length));
     const event = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!event) throw httpError(404, "전시를 찾지 못했습니다.");
-    const f = loads(event.fields, {}),
-      fp = naver.fingerprint(f);
-    const prev = db.get("SELECT * FROM gw_naver_search WHERE event_id=?", [id]);
+    const f = loads(event.fields, {});
     const input = await readJson(req, 1024, "요청이 너무 큽니다.");
-    const force = input.force === true;
-    const before = { ...f };
-    const seen = new Set();
-    const finishSearch = (cached, candidates, status, collection) => {
-      const matched = ["official_website", "public_api_detail", "seoul_culture_portal", "naver_search"].includes(collection);
-      const filled = Object.fromEntries(Object.entries(f).filter(([key, field]) =>
-        field.actor === "naver-auto" && before[key]?.value !== field.value)
-        .map(([key, field]) => [key, field.value]));
-      if (Object.hasOwn(filled, "description")) filled.description = cleanExhibitionDescription(filled.description);
-      db.run(
-        "INSERT INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?, '') ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked_at=excluded.checked_at,result=excluded.result,error=excluded.error",
-        [id, collectionFingerprint(db, id, f), new Date().toISOString(), matched ? collection : "unavailable"],
-      );
-      return send({ cached, candidates, status, matched, filled, collection });
-    };
-    const direct = await collectDirect(db, id, f, { seen, refresh: force });
-    if (direct !== "unavailable") return finishSearch(false, [], "ok", direct);
-    const fromSearch = async (cached, candidates, status) => finishSearch(cached, candidates, status,
-      candidates.length ? await enrich(db, id, f, candidates, { stage: "naver_search", seen, refresh: force }) : "unavailable");
-    if (prev && prev.fingerprint === fp && prev.status !== "error" && !force)
-      return fromSearch(true, loads(prev.candidates, []).slice(0, naver.candidateLimit), prev.status);
-    if (!config.naverId || !config.naverSecret) throw httpError(503, "네이버 인증키를 server/.env에 설정해 주세요.");
-    const title = String(f.title?.value || "").trim();
-    if (!title) throw httpError(422, "전시 제목이 없습니다.");
-    // 요청 전에 사용량을 기록하여 실패 및 재검색도 실제 호출로 계산합니다.
-    if (!naver.reserve(db, id)) throw httpError(429, "오늘의 네이버 검색 한도에 도달했습니다.");
-    // 실패도 기록하여 자동 반복 요청을 방지합니다.
-    let candidates = [],
-      status = "ok",
-      error = "";
-    try {
-      candidates = await naver.lookup(title, String(f.venue?.value || ""), String(f.start?.value || "").slice(0, 4));
-      status = candidates.length ? "ok" : "empty";
-    } catch (e) {
-      status = "error";
-      error = String(e.message || e).slice(0, 200);
-    }
-    db.run(
-      "INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates,error=excluded.error",
-      [id, fp, new Date().toISOString(), status, JSON.stringify(candidates), error],
-    );
-    if (error === "HTTP_429") throw httpError(429, "네이버 API의 요청 한도에 도달했습니다.");
-    if (status === "error") throw httpError(502, "네이버 검색 실패: " + error);
-    return fromSearch(false, candidates, status);
+    return runAdminSearch(id, async () => {
+      const force = input.force === true;
+      const before = { ...f };
+      const seen = new Set();
+      const finishSearch = (cached, candidates, status, collection) => {
+        const matched = ["official_website", "public_api_detail", "seoul_culture_portal", "naver_search"].includes(collection);
+        const filled = Object.fromEntries(Object.entries(f).filter(([key, field]) =>
+          field.actor === "naver-auto" && before[key]?.value !== field.value)
+          .map(([key, field]) => [key, field.value]));
+        if (Object.hasOwn(filled, "description")) filled.description = cleanExhibitionDescription(filled.description);
+        db.run(
+          "INSERT INTO gw_naver_auto(event_id,fingerprint,checked_at,result,error) VALUES(?,?,?,?, '') ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked_at=excluded.checked_at,result=excluded.result,error=excluded.error",
+          [id, collectionFingerprint(db, id, f), new Date().toISOString(), matched ? collection : "unavailable"],
+        );
+        return send({ cached, candidates, status, matched, filled, collection });
+      };
+      const direct = await collectDirect(db, id, f, { seen, refresh: force });
+      if (direct !== "unavailable") return finishSearch(false, [], "ok", direct);
+      const fromSearch = async (cached, candidates, status) => finishSearch(cached, candidates, status,
+        candidates.length ? await enrich(db, id, f, candidates, { stage: "naver_search", seen, refresh: force }) : "unavailable");
+      const title = String(f.title?.value || "").trim();
+      if (!title) throw httpError(422, "전시 제목이 없습니다.");
+      let search;
+      try {
+        search = await naver.searchEvent(db,id,f,{force});
+      } catch (error) {
+        const failure=classify(error);
+        if (failure.type==="rate_limit") throw httpError(429,"네이버 검색 한도에 도달했습니다.");
+        if (failure.type==="config_wait") throw httpError(503,"네이버 인증키 설정을 확인해 주세요.");
+        if (failure.type==="admin_review") throw httpError(503,"네이버 인증과 권한을 관리자에게 확인해 주세요.");
+        throw httpError(502,"네이버 검색 실패: "+failure.code);
+      }
+      return fromSearch(search.cached,search.candidates,search.status);
+    });
   }
   if (action.startsWith("naver/approve/") && req.method === "POST") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
@@ -288,7 +296,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip }, superA
     if (fields.description?.value) fields.description.value = cleanExhibitionDescription(fields.description.value);
     if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
     const descriptionText = cleanExhibitionDescription(row.original) || fields.description?.value || "";
-    return send({ id: row.id, fields, descriptionText, unavailableUrls: unavailableExhibitionUrls(id), accessibility: accessibility.forFields(fields, id) });
+    return send({ id: row.id, fields, descriptionText, unavailableUrls: unavailableExhibitionUrls(id),
+      accessibility: accessibility.forFields(fields, id), ...(eventDiagnostics?.(id) || {}) });
   }
   if (action.startsWith("accessibility/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");

@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY,event_id TEXT,field TE
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,kind TEXT,target TEXT,field TEXT,base TEXT,proposed TEXT,evidence TEXT,status TEXT DEFAULT 'pending',created TEXT,decided TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS pending_unique ON reviews(kind,target,field,proposed) WHERE status='pending';
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,kind TEXT,payload TEXT,dedupe TEXT UNIQUE,status TEXT DEFAULT 'queued',attempts INTEGER DEFAULT 0,next_at REAL DEFAULT 0,last_error TEXT,updated TEXT);
+CREATE TABLE IF NOT EXISTS gw_job_attempts(
+  id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+  outcome TEXT, provider TEXT, error_code TEXT, retry_at REAL
+);
+CREATE INDEX IF NOT EXISTS gw_job_attempts_job ON gw_job_attempts(job_id,id);
+CREATE TABLE IF NOT EXISTS gw_api_metrics(
+  day TEXT NOT NULL, provider TEXT NOT NULL, traffic TEXT NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, rate_limited INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(day,provider,traffic)
+);
+CREATE TABLE IF NOT EXISTS gw_api_holds(provider TEXT PRIMARY KEY, reason TEXT NOT NULL, retry_at INTEGER);
 CREATE TABLE IF NOT EXISTS usage(day TEXT,kind TEXT,count INTEGER,PRIMARY KEY(day,kind));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
 
@@ -89,6 +101,18 @@ CREATE TABLE IF NOT EXISTS gw_session_photos(session_id TEXT NOT NULL,event_id T
 CREATE TABLE IF NOT EXISTS gw_session_photo_settings(session_id TEXT NOT NULL,event_id TEXT NOT NULL,include_original INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(session_id,event_id));
 CREATE TABLE IF NOT EXISTS gw_session_photo_gallery(session_id TEXT NOT NULL,event_id TEXT NOT NULL,position INTEGER NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(session_id,event_id,position));
 CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id TEXT NOT NULL,model TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gw_easy_source_permissions(
+  event_id TEXT NOT NULL, source_hash TEXT NOT NULL, evidence_url TEXT NOT NULL, approved_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,source_hash)
+);
+CREATE TABLE IF NOT EXISTS gw_easy_source_decisions(
+  event_id TEXT NOT NULL,
+  source_hash TEXT NOT NULL,
+  terms TEXT NOT NULL CHECK(terms IN ('explicit','kogl0','kogl1','kogl2','kogl3','kogl4','restricted','review_required','unconfirmed')),
+  evidence_url TEXT NOT NULL,
+  decided_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,source_hash)
+);
 -- 그룹: 지원자가 그룹명을 정하고 초대코드를 만든다. 참여자는 초대코드로 그룹에 들어가고,
 -- 그 뒤 지원자가 그 그룹으로 연 투표(ut_sessions.group_id)에는 코드 없이 자동으로 초대된다.
 -- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).
@@ -146,6 +170,10 @@ CREATE TABLE IF NOT EXISTS gw_naver_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,e
 CREATE TABLE IF NOT EXISTS gw_naver_auto(event_id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,checked_at TEXT NOT NULL,result TEXT NOT NULL,error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS gw_culture_detail_attempts(event_id TEXT PRIMARY KEY,checked_at TEXT NOT NULL,status TEXT NOT NULL,error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS gw_source_facts(event_id TEXT NOT NULL,field TEXT NOT NULL,value TEXT NOT NULL,source_url TEXT NOT NULL,checked_at TEXT NOT NULL,PRIMARY KEY(event_id,field));
+CREATE TABLE IF NOT EXISTS gw_external_event_links(
+  provider TEXT NOT NULL, source_key TEXT NOT NULL, event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  PRIMARY KEY(provider,source_key)
+);
 CREATE TABLE IF NOT EXISTS gw_auto_migrations(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS play_visit_reviews(session_id TEXT NOT NULL,client_id TEXT NOT NULL,event_id TEXT NOT NULL,mood TEXT NOT NULL,photos TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(session_id,client_id,event_id));
 CREATE TABLE IF NOT EXISTS play_visit_prep(session_id TEXT PRIMARY KEY,details TEXT NOT NULL);
@@ -172,3 +200,14 @@ CREATE TABLE IF NOT EXISTS mobile_deletion_records(user_id TEXT PRIMARY KEY,succ
 CREATE TABLE IF NOT EXISTS kakao_unlink_jobs(provider_id TEXT PRIMARY KEY);
 
 CREATE TABLE IF NOT EXISTS mobile_preferences(user_id TEXT PRIMARY KEY REFERENCES mobile_users(id) ON DELETE CASCADE,read_aloud INTEGER NOT NULL DEFAULT 1 CHECK(read_aloud IN (0,1)),alerts INTEGER NOT NULL DEFAULT 1 CHECK(alerts IN (0,1)));
+CREATE TABLE IF NOT EXISTS gw_collection_observations (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL,
+  region TEXT NOT NULL,
+  batch TEXT,
+  state TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gw_collection_source_region ON gw_collection_observations(source,region,id);
+CREATE INDEX IF NOT EXISTS gw_collection_batch ON gw_collection_observations(source,batch,state);

@@ -71,9 +71,9 @@ function createPosterReview(core,{prepare=preparePoster,read=createAI(core).read
       status="ocr_failed";
       result.error=/^[A-Z0-9_]+$/u.test(error.code||error.message)?error.code||error.message:"OCR_PROVIDER_ERROR";
     }
-    const row=db.get(`INSERT INTO gw_poster_reviews(event_id,source_url,image_hash,mime,image,result,status,checked_at) VALUES(?,?,?,?,?,?,?,?)
+    const row=db.tx(() => db.get(`INSERT INTO gw_poster_reviews(event_id,source_url,image_hash,mime,image,result,status,checked_at) VALUES(?,?,?,?,?,?,?,?)
       ON CONFLICT(event_id,source_url,image_hash) DO UPDATE SET result=excluded.result,status=excluded.status,checked_at=excluded.checked_at RETURNING id`,
-      [eventId,sourceUrl,imageHash,mime,raw,JSON.stringify(result),status,new Date().toISOString()]);
+      [eventId,sourceUrl,imageHash,mime,raw,JSON.stringify(result),status,new Date().toISOString()]));
     return {id:row.id,status,...result};
   };
 }

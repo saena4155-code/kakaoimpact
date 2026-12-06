@@ -22,6 +22,33 @@ function exhibitionSchedule(start, end, today) {
   return { status: "ongoing", days: daysBetween(today, end), startsToday: start === today };
 }
 
+function isActiveExhibition(fields, today = todayKST()) {
+  const value = key => fields[key]?.value;
+  const schedule = exhibitionSchedule(value("start"), value("end"), today);
+  return value("exhibitionStatus") !== "cancelled" &&
+    isSupportedExhibition(value("region"),value("genre"),value("title")) && !!schedule && schedule.status !== "ended";
+}
+
+const publicUrlFields = new Set(["eventUrl","url","placeUrl","image","imageUrl","photo","poster","thumbnail","img"]);
+function publicExhibitionFields(fields) {
+  return Object.fromEntries(Object.entries(fields).flatMap(([key,field]) => {
+    if (!field || !["string","number","boolean"].includes(typeof field.value)) return [];
+    return [[key,{value:publicUrlFields.has(key) ? publicExhibitionUrl(field.value) : field.value}]];
+  }));
+}
+function publicExhibition(event) {
+  const { fields,venueIdentity,verifiedSource,institution,...view } = event;
+  return {
+    ...view,
+    fields:publicExhibitionFields(fields),
+    ...(venueIdentity && { venueIdentity:{kind:venueIdentity.kind,facilityName:venueIdentity.facilityName,subVenue:venueIdentity.subVenue} }),
+    ...(verifiedSource && { verifiedSource:{original:verifiedSource.original,source_url:publicExhibitionUrl(verifiedSource.source_url)} }),
+    ...(institution && { institution:{name:institution.name,phone:institution.phone,
+      ...(institution.status === "approved" ? {status:"approved"} : {}),
+      official_url:publicExhibitionUrl(institution.official_url)} }),
+  };
+}
+
 function createEvents(db, accessibility) {
   const attachVenueIdentity = (event) => {
     const fact = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[event.id]);
@@ -37,14 +64,13 @@ function createEvents(db, accessibility) {
     return {
       id: r.id,
       fields,
-      firstSeen: r.created,
-      lastSeen: r.last_seen,
-      apiCheckedAt: r.api_checked,
-      officialCheckedAt: r.official_checked,
     };
   };
 
   const exists = (id) => !!db.get("SELECT 1 AS x FROM events WHERE id=?", [id]);
+  const isCancelled = (id) => db.get(
+    "SELECT json_extract(fields,'$.exhibitionStatus.value') AS status FROM events WHERE id=?", [id],
+  )?.status === "cancelled";
 
   // GET /api/events: 검색·필터 → 정렬 → 추천 순위 → 24건 페이지
   function list(q) {
@@ -192,16 +218,24 @@ function createEvents(db, accessibility) {
       }) || "";
     const physicalFields = out.venueIdentity?.facilityName ? {...out.fields,venue:{value:out.venueIdentity.facilityName}} : out.fields;
     out.accessibility = out.venueIdentity?.kind === "online" ? {state:"not_applicable",items:{}} : accessibility.forFields(physicalFields, id);
-    out.history = db.all(
+    return out;
+  }
+
+  function diagnostics(id) {
+    const timestamps = db.get(
+      "SELECT created AS firstSeen,last_seen AS lastSeen,api_checked AS apiCheckedAt,official_checked AS officialCheckedAt FROM events WHERE id=?",
+      [id],
+    );
+    const history = db.all(
       "SELECT field,old_value,new_value,actor,created FROM changes WHERE event_id=? ORDER BY id DESC LIMIT 100",
       [id],
     );
-    out.pendingChanges = db.get("SELECT count(*) AS n FROM reviews WHERE target=? AND status='pending'", [id]).n;
-    out.jobs = db.all(
+    const pendingChanges = db.get("SELECT count(*) AS n FROM reviews WHERE target=? AND status='pending'", [id]).n;
+    const jobs = db.all(
       "SELECT kind,status,attempts,updated FROM jobs WHERE json_extract(payload,'$.event')=? ORDER BY id DESC LIMIT 5",
       [id],
     );
-    return out;
+    return { ...timestamps, history, pendingChanges, jobs };
   }
 
   // 카드·결과 화면에서 쓰는 가벼운 조회(관련 이력·작업은 읽지 않는다)
@@ -222,7 +256,10 @@ function createEvents(db, accessibility) {
         db.all("SELECT status,count(*) AS n FROM jobs GROUP BY status").map((r) => [r.status, r.n]),
       ),
       pendingReviews: db.get("SELECT count(*) AS n FROM reviews WHERE status='pending'").n,
-      lastCompleteSync: db.get("SELECT value FROM meta WHERE key='last_sync_complete'")?.value || null,
+      ...require("./collection-status").readCollection(db),
+      apiMetrics: db.all("SELECT * FROM gw_api_metrics WHERE day=? ORDER BY provider,traffic", [todayKST()]),
+      apiHolds: db.all("SELECT provider,reason,retry_at FROM gw_api_holds WHERE retry_at IS NULL OR retry_at>?", [Date.now()]),
+      backgroundAiDaily: config.backgroundAiDaily,
       contentPolicy: {
         allowed: ["D000", "F000", "G000", "A000", "B000"],
         defaultPriority: ["D000", "F000", "G000", "A000", "B000"],
@@ -232,7 +269,7 @@ function createEvents(db, accessibility) {
     };
   }
 
-  return { list, detail, easySource, brief, exists, status, publicEvent };
+  return { list, detail, diagnostics, easySource, brief, exists, isCancelled, status, publicEvent };
 }
 
-module.exports = { createEvents, PAGE_SIZE, exhibitionSchedule };
+module.exports = { createEvents, PAGE_SIZE, exhibitionSchedule, isActiveExhibition, publicExhibition, publicExhibitionFields };

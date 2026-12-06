@@ -223,11 +223,17 @@ function createAccessibilityStore(db) {
   const forFields = (fields, eventId) => {
     const place = placeOf(fields);
     const catalog = eventId && db.get(
-      "SELECT i.id,i.name,i.api_address,i.catalog_access FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.catalog_region IS NOT NULL",
+      "SELECT i.id,i.name,i.api_address,i.catalog_access,i.catalog_aliases FROM institutions i JOIN links l ON l.institution_id=i.id WHERE l.event_id=? AND i.catalog_region IS NOT NULL",
       [eventId],
     );
     let result;
-    if (catalog) {
+    const matchingAddress = catalog && addressAgrees(place.address,catalog.api_address);
+    const conflictingAddress = catalog && place.address && catalog.api_address && !matchingAddress;
+    const matchingName = catalog && [catalog.name,...JSON.parse(catalog.catalog_aliases || "[]")]
+      .some(name => normalize(name) === normalize(place.venue));
+    const branch = name => normalize(name).match(/(?:\d+관|본관|분관|별관|본점|지점)$/u)?.[0];
+    if (catalog && !conflictingAddress && (matchingName || (matchingAddress && branch(place.venue) === branch(catalog.name) &&
+      matchFacility(place.venue,place.address,[{id:catalog.id,시설명:catalog.name,도로명주소:catalog.api_address}])))) {
       const access = JSON.parse(catalog.catalog_access || "{}");
       const primary = lookup(place.venue, place.address || catalog.api_address);
       const fallback = primary.state !== "matched" && catalog.api_address && normalize(place.venue)!==normalize(catalog.name)

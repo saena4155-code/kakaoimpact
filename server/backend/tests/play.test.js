@@ -91,6 +91,28 @@ async function registerParticipant(t, username, nickname = username) {
   });
 }
 
+test("공식 취소 전시는 새 활동 선택에서 제외하고 기존 투표·저장 설명은 유지한다", async () => {
+  const t = await setup();
+  try {
+    const { token,session } = await workerWithSession(t);
+    const before = t.db.all("SELECT * FROM gw_session_explanations WHERE session_id=? ORDER BY event_id",[session.id]);
+    const { recordExternal } = require("../seoul-portal");
+    const publicId = "ev-a";
+    const fields = JSON.parse(t.db.get("SELECT fields FROM events WHERE id=?",[publicId]).fields);
+    const input = Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,field.value]));
+    const linked = recordExternal(t.db,"seoul:cancel-fixture","https://culture.seoul.go.kr/?cultcode=99",
+      {...input,exhibitionStatus:"cancelled"},"seoul_culture_portal");
+    assert.equal(linked.id,publicId);
+    assert.equal((await t.call("POST","/api/ut/sessions",{token,body:{eventIds:t.ids.slice(0,2),durationMinutes:30}})).status,409);
+    const base = "/api/play/sessions/"+session.id;
+    assert.equal((await t.call("POST",base+"/rounds",{token,body:{eventIds:t.ids.slice(0,2)}})).status,409);
+    assert.equal((await t.call("POST",base+"/decisions",{token,body:{decision:"visit",eventId:publicId}})).status,409);
+    assert.equal((await t.call("GET",base,{token})).status,200);
+    assert.deepEqual(t.db.all("SELECT * FROM gw_session_explanations WHERE session_id=? ORDER BY event_id",[session.id]),before);
+    assert.equal((await t.call("GET","/api/worker/explanations/"+publicId,{token})).json.text,publicId+" 쉬운 설명");
+  } finally { await t.done(); }
+});
+
 test("링크 진입 → 스티커 일괄 확정(전체 필수, 한 번만) → 홈", async () => {
   const t = await setup();
   try {

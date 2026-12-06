@@ -5,7 +5,13 @@ const crypto = require("node:crypto");
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
-const httpError = (status, message) => Object.assign(Error(message), { status });
+class HttpError extends Error {
+  constructor(status,message) {
+    super(message);
+    this.status = status;
+  }
+}
+const httpError = (status, message) => new HttpError(status,message);
 const etagOf = (buf) => '"' + crypto.createHash("sha1").update(buf).digest("base64url") + '"';
 const secondsUntil = (iso) => Math.max(0, Math.floor((Date.parse(iso) - Date.now()) / 1000));
 const nowIso = () => new Date().toISOString();
@@ -94,6 +100,7 @@ function responder(res) {
 const pathTail = (pathname, prefix) => decodeURIComponent(pathname.slice(prefix.length));
 
 module.exports = {
+  HttpError,
   httpError,
   etagOf,
   secondsUntil,

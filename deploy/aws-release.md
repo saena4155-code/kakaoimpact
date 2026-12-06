@@ -1,0 +1,48 @@
+# AWS 배포 및 복구
+
+아래 명령은 승인 후에만 사용한다. 배포 대상 인스턴스와 체크아웃 경로, PM2 서비스 계정·프로세스 이름, SQLite 실경로는 운영 설정에서 확인한다. 저장소의 로컬 DB를 운영 DB로 복사하지 않는다. 운영 환경 파일과 관리자 인증 파일은 기존 보관 위치와 권한을 유지한다.
+
+## 릴리스 확인
+
+- 커밋 SHA에 승인된 변경과 신규 테스트 파일이 모두 포함됐는지 확인한다. 운영 인스턴스의 작업 트리가 깨끗하고 배포 대상 커밋을 가져올 수 있어야 한다.
+- 운영과 같은 Node.js 버전에서 배포 후보와 운영 DB 복제본으로 마이그레이션을 두 번 검증한다. SQLite 검사, 레코드 보존, 운영 환경변수 존재 여부 및 승인된 표시 정책을 확인한다.
+- 환경변수와 관리자 인증 파일의 내용은 출력하지 않는다. Nginx와 Tailscale의 접근 설정은 기존 상태로 유지한다.
+
+## Session Manager와 서버 작업
+
+```bash
+aws ssm start-session --target "$INSTANCE_ID" --region "$AWS_REGION"
+```
+
+Session Manager 접속 후 기존 PM2 서비스 계정에서 실행한다. `APP_ROOT`, `PM2_APP`, `DB_PATH`, `BACKUP_DIR`, `RELEASE_SHA`는 실제 값으로 설정한다. `BACKUP_DIR`는 접근이 제한된 저장소이며 운영 체크아웃 밖에 둔다. 복제 DB로 먼저 검증하고, 운영에서는 요청과 별도 배치 쓰기를 중지한 뒤 진행한다.
+
+```bash
+set -euo pipefail
+umask 077
+cd "$APP_ROOT"
+test -z "$(git status --porcelain)"
+test -f "$DB_PATH"
+test -d "$BACKUP_DIR"
+PREVIOUS_SHA=$(git rev-parse HEAD)
+git fetch origin
+git cat-file -e "${RELEASE_SHA}^{commit}"
+BACKUP="$BACKUP_DIR/goruda-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+test ! -e "$BACKUP"
+pm2 stop "$PM2_APP"
+sqlite3 "$DB_PATH" -cmd ".timeout 10000" ".backup '$BACKUP'"
+test "$(sqlite3 -readonly "$BACKUP" 'PRAGMA quick_check;')" = ok
+printf 'Previous commit %s\nBackup %s\n' "$PREVIOUS_SHA" "$BACKUP"
+git switch --detach "$RELEASE_SHA"
+npm --prefix server ci
+node -e 'const {openDatabase}=require("./server/backend/database"); openDatabase(process.argv[1]).close()' "$DB_PATH"
+test "$(sqlite3 -readonly "$DB_PATH" 'PRAGMA quick_check;')" = ok
+pm2 restart "$PM2_APP"
+```
+
+트래픽을 다시 열기 전에 운영과 동일한 진입 경로에서 비로그인 전시 조회, 참여자 조회, 지원자 로그인 및 쉬운 설명, 허용된 관리자 경로 및 비인가 접근 거절을 확인한다. 새로 이용허락을 기록하거나 생성성 API를 점검할 때는 승인된 테스트 전시를 사용한다.
+
+## 장애 복구
+
+1. 서비스 프로세스와 별도 DB 쓰기를 중지한다. 문제가 발생한 DB와 로그는 접근이 제한된 위치에 보존한다.
+2. 스키마 검증이 성공했고 이전 코드가 확장된 스키마와 호환된다면 먼저 코드를 복구한다. `git switch --detach "$PREVIOUS_SHA"`, `npm --prefix server ci`, `pm2 restart "$PM2_APP"` 순서로 실행하고 트래픽을 열기 전에 다시 확인한다.
+3. DB 복원이 필요한 경우 배포 이후 새 데이터가 있는지 확인한다. 신규 투표·설명·회원 데이터가 있으면 이전 백업으로 덮어쓰기 전에 보존 및 병합 방식을 결정한다. 배포 전 백업이 복구 기준으로 승인되면, 연결이 없는 상태에서 현재 DB 파일과 WAL/SHM을 함께 별도 위치에 보존하고 검증된 백업을 운영 경로에 복사한다. 소유자와 권한, `PRAGMA quick_check`를 확인한 후 이전 코드를 시작한다.

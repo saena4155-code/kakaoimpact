@@ -12,7 +12,7 @@ const { httpError, readJson, pathTail, nowIso, rateLimiter, todayKST } = require
 const { createAccessCommunity } = require("./access-community");
 const { catalogGroups, canReadGroupActivity } = require("./catalog-access");
 const { participantEasyText } = require("./easy-description");
-const { exhibitionSchedule } = require("./events");
+const { exhibitionSchedule, publicExhibitionFields } = require("./events");
 const isDiscoverable = ({ fields }) => {
   if (fields.exhibitionStatus?.value === "cancelled") return false;
   const schedule = exhibitionSchedule(fields.start?.value, fields.end?.value, todayKST());
@@ -297,6 +297,7 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     const createdAt = nowIso();
     const expiresAt = new Date(Date.now() + minutes * 60000).toISOString();
     db.tx(() => {
+      if (ids.some(events.isCancelled)) throw httpError(409,"취소된 전시는 새로운 투표에 넣을 수 없어요.");
       db.run(
         "INSERT INTO ut_sessions(id,code,worker_id,event_ids,created_at,expires_at,group_id,selected_recipients,title) VALUES(?,?,?,?,?,?,?,?,?)",
         [id, code, user.id, JSON.stringify(ids), createdAt, expiresAt, group?.id || null, Number(restricted), title],
@@ -438,8 +439,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       const participantEvent = (event) => ({
         id: event.id,
         venueIdentity: event.venueIdentity ? {kind:event.venueIdentity.kind,facilityName:event.venueIdentity.facilityName,subVenue:event.venueIdentity.subVenue} : undefined,
-        fields: Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail"].map((key) =>
-          [key, { value: event.fields[key]?.value || "" }])),
+        fields: publicExhibitionFields(Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail"].map((key) =>
+          [key, { value: event.fields[key]?.value || "" }]))),
         easyExplanation: participantEasyText(cards.workerExplanation(group.worker_id, event.id) || easy.cachedText(event.id)),
         proposed: Boolean(db.get("SELECT 1 FROM ut_exhibition_proposals WHERE group_id=? AND participant_id=? AND event_id=?",
           [group.id, user.id, event.id])),

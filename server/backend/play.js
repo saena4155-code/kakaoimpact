@@ -661,6 +661,7 @@ function createPlay(db, { events, cards, mobile }) {
         if (decision === "visit" && saved.event_id === eventId) return { ok: true, decision: saved };
         throw httpError(409, "이번 라운드의 방문할 곳은 이미 확정됐어요.");
       }
+      if (decision === "visit" && events.isCancelled(eventId)) throw httpError(409,"취소된 전시는 방문할 곳으로 정할 수 없어요.");
       db.run(
         "INSERT INTO play_decisions(session_id,round_id,decision,event_id,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
         [s.id, r.id, decision, eventId, reason, workerId, nowIso()],
@@ -710,6 +711,7 @@ function createPlay(db, { events, cards, mobile }) {
     const order = reorderFrom(last.eventIds, ids);
     let round;
     db.tx(() => {
+      if (ids.some(events.isCancelled)) throw httpError(409,"취소된 전시는 새로운 투표에 넣을 수 없어요.");
       // 이미 이 투표에 있던 전시는 보낸 카드를 그대로 쓰고, 새 전시만 지원자 설명을 복사한다.
       if (!shuffle) cards.snapshot(workerId, s.id, ids);
       round = { id: crypto.randomUUID(), no: last.round_no + 1 };

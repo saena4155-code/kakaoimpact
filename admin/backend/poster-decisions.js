@@ -64,7 +64,7 @@ function decidePosterField(db,id,input,actor) {
     }
     db.run(`INSERT INTO gw_poster_decisions(review_id,event_id,field,decision,extracted,approved_value,previous_fields,applied_fields,actor,decided_at)
       VALUES(?,?,?,?,?,?,?,?,?,?)`,[id,row.event_id,field,input.decision,JSON.stringify(evidence),approved,JSON.stringify(previous),JSON.stringify(applied),actor,date]);
-    return {eventId:row.event_id,generate:field==="introduction"&&input.decision==="approve"&&Boolean(applied.description),changed:Object.keys(applied)};
+    return {eventId:row.event_id,changed:Object.keys(applied)};
   });
 }
 

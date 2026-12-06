@@ -9,6 +9,7 @@ const { createAuth, SESSION_MS } = require("../auth");
 const { createCore } = require("../core");
 const { handler, afterLogin } = require("../server");
 const { config } = require("../config");
+const { createWorker } = require("../worker");
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-"));
@@ -43,7 +44,7 @@ test("세션 연장(슬라이딩 만료)과 만료 세션 정리", async () => {
 function call(port, method, p, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const r = http.request(
-      { port, method, path: p, headers: { Host: "localhost:" + config.port, ...headers } },
+      { hostname: "127.0.0.1", port, method, path: p, headers: { Host: "localhost:" + config.port, ...headers } },
       (res) => {
         let data = "";
         res.on("data", (c) => (data += c));
@@ -113,7 +114,7 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
     assert.equal((await call(port, "GET", "/sw.js")).status, 200);
     assert.equal((await call(port, "GET", "/api/events")).headers["cache-control"], "no-store");
 
-    // 그 밖의 경로: 허용되지 않은 Host, 다른 출처의 수집 요청, 키 없는 수집·소셜 로그인, 없는 경로
+    // 허용되지 않은 Host와 폐기된 공개 수집 경로
     assert.equal((await call(port, "GET", "/api/status", { headers: { Host: "evil.example" } })).status, 403);
     assert.equal(
       (
@@ -122,7 +123,7 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
           body: "{}",
         })
       ).status,
-      403,
+      404,
     );
     assert.equal(
       (
@@ -131,7 +132,7 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
           body: "{}",
         })
       ).status,
-      config.apiKey ? 202 : 503,
+      404,
     );
     assert.equal((await call(port, "GET", "/api/oauth/naver")).status, 404);
     assert.equal(
@@ -153,16 +154,141 @@ test("쿠키 로그인 흐름: 가입 → 쿠키 → me → / 자동 이동 → 
       400,
     );
     const st = JSON.parse((await call(port, "GET", "/api/status")).body);
-    assert.deepEqual(Object.keys(st.accessibility.places), ["matched", "not_listed"]);
-    // 전시 상세: 작업 이력은 해당 전시 것만
+    assert.deepEqual(st, { ok: true });
     const id = core.merge("900", { title: "테스트 전시", venue: "어딘가" }, { provider: "test" });
     core.enqueue("detail", { event: id });
     core.enqueue("detail", { event: "culture:other" });
     const detail = JSON.parse((await call(port, "GET", "/api/events/" + encodeURIComponent(id))).body);
-    assert.equal(detail.jobs.length, 1);
+    assert.equal(detail.fields.title.value, "테스트 전시");
+    for (const field of ["jobs", "history", "pendingChanges", "firstSeen", "lastSeen", "apiCheckedAt", "officialCheckedAt"])
+      assert.equal(Object.hasOwn(detail, field), false);
     assert.equal(detail.accessibility.state, "pending");
   } finally {
     await new Promise((r) => server.close(r));
     t.done();
+  }
+});
+
+test("관리자 수집은 권한·출처·중복·호출 한도를 확인하고 공개 조회와 분리된다", async t => {
+  const fixture = setup();
+  const core = createCore(fixture.db);
+  const worker = createWorker(core, {}, {});
+  const admin = { valid: (token) => token === "fixture-admin-session" };
+  let rechecks=0;
+  const naverAuto={ startRecheck:()=>{ rechecks++; return true; }, recheck:{running:false} };
+  const server = http.createServer(handler(core, worker, { diagnostics: () => ({}) }, undefined, undefined, naverAuto, admin));
+  const originalKey = config.apiKey;
+  config.apiKey = "fixture-only";
+  try {
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const port = server.address().port;
+    const origin = "http://localhost:" + config.port;
+    const adminCookie = "gw_super_admin=fixture-admin-session";
+    const endpoint = "/api/super-admin/collection/sync";
+    const post = (p, body, cookie, requestOrigin = origin) => call(port, "POST", p, {
+      headers: { Origin: requestOrigin, "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+      body: JSON.stringify(body),
+    });
+    const conditions = { q: "Gallery", region: "서울" };
+    assert.equal((await post(endpoint, conditions)).status, 401);
+    const user = await post("/api/auth/register", {
+      email: "collection@example.com", password: "River123!Stone", nickname: "일반 사용자",
+    });
+    assert.equal(user.status, 201);
+    const userCookie=user.headers["set-cookie"][0].split(";")[0];
+    assert.equal((await post(endpoint, conditions, userCookie)).status, 401);
+    assert.equal((await post("/api/search", conditions, adminCookie)).status, 404);
+    assert.equal((await post(endpoint, conditions, adminCookie, "https://other.example")).status, 403);
+    assert.equal((await post(endpoint, conditions, adminCookie)).status, 202);
+    assert.equal((await post(endpoint, { ...conditions, q: " gallery " }, adminCookie)).status, 409);
+    fixture.db.run("UPDATE jobs SET status='running' WHERE kind='sync'");
+    assert.equal((await post(endpoint, conditions, adminCookie)).status, 409);
+    assert.equal(fixture.db.get("SELECT COUNT(*) AS n FROM jobs WHERE kind='sync'").n, 1);
+    assert.equal((await post(endpoint, { q: "Next", region: "경기" }, adminCookie)).status, 202);
+    assert.equal((await post(endpoint, { q: "Another", region: "서울" }, adminCookie)).status, 202);
+    assert.equal((await post(endpoint, { q: "Limited", region: "서울" }, adminCookie)).status, 429);
+    const status = "/api/super-admin/collection/status";
+    assert.equal((await call(port, "GET", status)).status, 401);
+    assert.equal((await call(port, "GET", status, { headers: { Cookie: adminCookie } })).status, 200);
+    for(const route of ["collection/easy-descriptions","naver/status","naver/recheck"]) {
+      const path="/api/super-admin/"+route;
+      assert.equal((await call(port,"GET",path)).status,401);
+      assert.equal((await call(port,"GET",path,{headers:{Cookie:userCookie}})).status,401);
+      const authorized=await call(port,"GET",path,{headers:{Cookie:adminCookie}});
+      assert.equal(authorized.status,200);
+      assert.equal(authorized.headers["cache-control"],"no-store");
+    }
+    const recheck="/api/super-admin/naver/recheck";
+    assert.equal((await post(recheck,{},userCookie)).status,401);
+    assert.equal((await post(recheck,{},adminCookie,"https://other.example")).status,403);
+    assert.equal((await post(recheck,{},adminCookie,"")).status,403);
+    assert.equal(rechecks,0);
+    assert.equal((await post(recheck,{},adminCookie)).status,202);
+    assert.equal(rechecks,1);
+    const previousRecheck=naverAuto.startRecheck;
+    naverAuto.startRecheck=()=>{ throw Object.assign(Error("private-upstream-fixture"),{status:502}); };
+    const failure=await post(recheck,{},adminCookie);
+    assert.equal(failure.status,500);
+    assert.doesNotMatch(failure.body,/private-upstream-fixture|logs|jobs/i);
+    naverAuto.startRecheck=previousRecheck;
+    for(const path of ["/server/.env","/admin/backend/admin-credentials.json","/server/data/museum.sqlite3"])
+      assert.equal((await call(port,"GET",path)).status,404);
+    const id = core.merge("901", {
+      title: "Gallery exhibition", venue: "Test venue", region: "서울", genre: "전시",
+      start: "2020-01-01", end: "2099-12-31",
+    }, { provider:"test",token:"private-source-fixture" });
+    const url="https://venue.example/exhibitions/1?exNo=7&serviceKey=private-key-fixture";
+    const fields=JSON.parse(fixture.db.get("SELECT fields FROM events WHERE id=?",[id]).fields);
+    fields.eventUrl={value:url,source:{url,posterId:42},actor:"fixture-user"};
+    fixture.db.run("UPDATE events SET fields=? WHERE id=?",[JSON.stringify(fields),id]);
+    fixture.db.run("INSERT INTO gw_verified_sources VALUES(?,?,?,?,?)",[id,"공식 전시 소개입니다.",url,"human_verified","fixture"]);
+    fixture.db.run("INSERT INTO gw_source_facts VALUES(?,?,?,?,?)",[id,"venue_identity",
+      JSON.stringify({kind:"offline",facilityName:"Test venue",reason:"private-match-fixture"}),url,"fixture"]);
+    const list = await call(port, "GET", "/api/events?q=Gallery&region=" + encodeURIComponent("서울"));
+    assert.equal(list.status, 200);
+    assert.match(list.body, /Gallery exhibition/);
+    const publicDetail=await call(port,"GET","/api/events/"+encodeURIComponent(id));
+    assert.equal(publicDetail.status,200);
+    for(const response of [list,publicDetail])
+      assert.doesNotMatch(response.body,/private-key-fixture|private-source-fixture|private-match-fixture|fixture-user|posterId|human_verified/);
+    const publicData=JSON.parse(publicDetail.body);
+    assert.equal(publicData.fields.eventUrl.value,"https://venue.example/exhibitions/1?exNo=7");
+    assert.equal(publicData.descriptionText,"공식 전시 소개입니다.");
+    const adminDetail = await call(port, "GET", "/api/super-admin/event/" + encodeURIComponent(id), {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(adminDetail.status, 200);
+    const diagnostics = JSON.parse(adminDetail.body);
+    assert.ok(Array.isArray(diagnostics.jobs));
+    assert.ok(Array.isArray(diagnostics.history));
+    assert.equal(diagnostics.pendingChanges, 0);
+    assert.equal(diagnostics.fields.eventUrl.source.posterId,42);
+
+    const testId=core.merge("902",{title:"수동 검색 검증",venue:"Test venue",region:"서울",genre:"전시"},{});
+    const naver=require("../../../admin/backend/naver-search");
+    let entered,release;
+    const started=new Promise(resolve=>{entered=resolve;});
+    const blocked=new Promise(resolve=>{release=resolve;});
+    const mocked=t.mock.method(naver,"searchEvent",async()=>{
+      entered();
+      await blocked;
+      return { cached:true,candidates:[],status:"empty" };
+    });
+    const manual="/api/super-admin/naver/search/"+encodeURIComponent(testId);
+    const first=post(manual,{},adminCookie);
+    try {
+      await Promise.race([started,first.then(result=>assert.fail("관리자 검색이 시작되기 전에 종료됨: "+result.status))]);
+      assert.equal((await post(manual,{},adminCookie)).status,409);
+      assert.equal(mocked.mock.callCount(),1);
+    } finally {
+      release();
+      await first;
+    }
+    for(let i=0;i<9;i++) assert.equal((await post(manual,{},adminCookie)).status,200);
+    assert.equal((await post(manual,{},adminCookie)).status,429);
+  } finally {
+    config.apiKey = originalKey;
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    fixture.done();
   }
 });

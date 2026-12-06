@@ -17,7 +17,7 @@
      node -e "require('./server/backend/auth').passwordHash(process.argv[2]).then(h=>require('fs').writeFileSync('admin/backend/admin-credentials.json',JSON.stringify({username:process.argv[1],password_hash:h},null,2)+'\n'))" <아이디> <비밀번호>
      ```
    - 일반 탐색 화면(이메일 로그인): http://localhost:3001/explore
-5. 확인: `npm test`(테스트 45개), `npm run check`(문법 검사), `npm run format`(코드 형식 맞추기, prettier)
+5. `server`에서 `npm test`로 회귀 테스트를 실행하고 `npm run check`로 문법을 확인합니다. 선택적 브라우저 테스트는 `GORUDA_TEST_BROWSER=1`을 설정한 뒤 실행합니다. PowerShell에서는 `$env:GORUDA_TEST_BROWSER = '1'`을 사용합니다.
 6. 관리자 명령줄(선택): `npm run admin -- <명령>` — `reviews`, `show <id>`, `approve <id>`, `reject <id>`, `approve-many`, `institutions`, `jobs`, `sync`(수집 작업 등록), `work`(대기 작업 바로 처리), `retry <id>`, `rediscover`, `history culture:<번호>`
 
 ### 휴대폰·카톡으로 테스트할 때 (HTTPS 필요)
@@ -29,7 +29,7 @@ cloudflared tunnel --url http://localhost:3001
 # 나온 https://xxxx.trycloudflare.com 주소를 .env에 추가하고 서버 재시작
 PUBLIC_ORIGINS=http://localhost:3001,https://xxxx.trycloudflare.com
 ```
-`PUBLIC_ORIGINS`에 없는 주소로 들어오면 쿠키를 쓰는 기능(/j 링크, /play, 이메일 로그인, 관리자)이 403으로 막힙니다. 당사자 링크 주소도 이 값으로 만들어집니다.
+허용할 서비스 주소는 `PUBLIC_ORIGINS`에 넣습니다. 외부에 공유하는 참여 링크의 기준 주소를 지정하려면 `PUBLIC_BASE_URL`도 설정합니다.
 
 ## 폴더 구조
 
@@ -51,7 +51,10 @@ server/
     access-community.js  접근성 후기·질문·답변·수정 요청(/api/ut/access-community)
     exhibition-description.js  전시 원문 정리(문의·출처·예매 안내·일정표 잘라내기)
     auth.js, social-oauth.js   이메일·소셜 로그인
-    worker.js, culture-api.js, accessibility-*.js, ai.js, network.js   수집·외부 API
+    worker.js, job-lease.js   수집 작업 등록·순환 실행·중단 복구
+    culture-api.js, seoul-portal.js, exhibition-refresh.js   전시 목록·상세·원문 수집
+    api-policy.js, collection-status.js   외부 API 오류·사용량·수집 상태
+    accessibility-*.js, ai.js, network.js   배리어프리·AI·외부 요청
     schema.sql           모든 테이블(관리자 테이블 포함, 서버 시작 시 자동 생성)
     database.js          SQLite 열기 + 빠진 컬럼 자동 추가
     tests/               node:test 테스트
@@ -76,11 +79,13 @@ admin/
     naver-auto.js        공식 페이지 후보 자동 찾기(연도·회차 확인 후 보수적으로 추출)
     museum-websites.js, museum-websites.json   서울·경기 박물관·미술관 공식 사이트 목록(원문 찾기에 사용)
   frontend/              admin-console.html·js·css (/admin)
+deploy/
+  aws-release.md         AWS 배포·백업·복구 절차
 ```
 
 ## 코드 규칙
 
-- **버전은 `server/package.json` 한곳**이 기준입니다. 올릴 때 `package-lock.json`(`npm install --package-lock-only`), `frontend/sw.js`의 `VERSION`, `frontend/ut-sw.js`의 `CACHE`, 이 README 제목을 같이 바꾸세요. 하나라도 빠지면 `tests/version.test.js`가 실패합니다. `/api/status`의 `version`은 package.json을 그대로 읽습니다.
+- **버전은 `server/package.json` 한곳**이 기준입니다. 올릴 때 `package-lock.json`(`npm install --package-lock-only`), `frontend/sw.js`의 `VERSION`, `frontend/ut-sw.js`의 `CACHE`, 이 README 제목을 같이 바꾸세요. 하나라도 빠지면 `tests/version.test.js`가 실패합니다. 관리자 수집 상태의 `version`은 package.json을 그대로 읽습니다.
 - HTML에 `?v=` 캐시 문자열을 붙이지 않습니다. 서버가 ETag로 바뀐 파일을 바로 내려줍니다.
 - 테이블은 `schema.sql`에만 정의합니다. 예전 DB에 컬럼을 더할 때는 `database.js`의 `ADDED_COLUMNS`에 한 줄 추가합니다.
 - 공용 도우미(오류, JSON 읽기, 쿠키, 해시, 토큰, 속도 제한)는 `backend/http.js`에서 가져다 씁니다.
@@ -98,7 +103,19 @@ admin/
 
 AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 `OPENAI_API_KEY`를 씁니다. Gemini로 돌리려면 `AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 넣습니다(모델 기본값 `gemini-3.5-flash-lite`, 예전 이름 `GEMINI_MODEL`도 읽지만 `AI_MODEL`이 우선). 두 제공자 모두 응답 출력 한도는 4000토큰입니다. 이미 만든 쉬운 글 캐시는 제공자를 바꿔도 그대로 다시 씁니다. 수집 설정(`LOOKBACK_DAYS`, `LOOKAHEAD_DAYS`, `SYNC_INTERVAL_HOURS` 등)은 `server/.env.example`을 보세요. 각 API 제공자의 계정별 요청 한도는 적용됩니다.
 
+- `AI_BACKGROUND_DAILY_REQUESTS`는 공급자 한도와 별개인 앱의 백그라운드 AI 일일 요청 예산입니다. 한국 시간 기준으로 집계합니다. 기본값 `0`에서는 캐시가 없는 백그라운드 요청을 보류합니다. 공급자 콘솔에서 실제 한도를 확인하고 지원자 요청 여유를 남긴 값으로 설정하세요.
+- 설정 누락으로 보류된 작업은 설정을 반영한 프로세스에서 다시 선택됩니다. 인증·권한 또는 결제 확인으로 보류된 경우 설정을 확인한 뒤 `node server/backend/admin.js resume-api <culture|naver|naver_local|openai|gemini>`로 해제할 수 있습니다.
+- `node server/backend/admin.js job-attempts <작업ID>`에서 종료된 작업도 시도별 결과를 볼 수 있습니다. 관리자 수집 상태 API는 당일 제공자별 요청·성공·실패·한도 초과 집계를 제공합니다.
+- 서버 프로세스마다 워커 하나가 실행됩니다. 같은 SQLite 파일을 쓰는 여러 프로세스는 작업별 실행 토큰으로 소유권을 확인합니다. 작업 임대는 60초이며 정상 실행 중 10초마다 갱신합니다. 세 번째 중단이 감지된 작업은 `admin_review`에서 멈춥니다. 중단 원인을 확인한 뒤 `node server/backend/admin.js retry <작업ID>`로 다시 등록할 수 있습니다.
+- `jobs`에서 생성·등록·실행 시작·종료 시각과 종료 사유를 확인합니다. 이전 데이터에서 확인할 수 없는 시각과 종료 사유는 빈 값입니다. `job-attempts`의 복구 감지 시각은 실제 중단 시각과 별개입니다.
+- `node server/backend/admin.js generate-easy-exhibitions --dry-run`은 기존 원문을 포함해 자동 생성 후보를 집계합니다. `--dry-run`을 빼면 기존 워커 큐에만 등록합니다. 관리자는 `GET /api/super-admin/collection/easy-descriptions`에서 항목별 원문·캐시·작업 상태를 확인할 수 있습니다.
+- 자동 생성과 지원자 직접 AI 생성에는 동일한 이용허락 검사가 적용됩니다. 공식 사이트 일치나 OCR 승인만으로 이용허락을 부여하지 않습니다. `node server/backend/admin.js allow-easy-source <전시ID> <HTTPS-근거-URL>`은 변경, 공개 및 AI 처리에 필요한 조건을 실제로 확인한 담당자가 현재 원문 버전에 한해 사용합니다.
+- `node server/backend/admin.js record-easy-permission <전시ID> <조건> <HTTPS-근거-URL>`은 권리 조건을 기록합니다. 조건은 `kogl0`–`kogl4`, `restricted`, `review_required`, `unconfirmed`입니다. 1유형은 출처표시, 2유형은 출처표시와 비상업 조건 확인까지 보류합니다. 3·4유형은 변경금지로 처리합니다. 관리자 조회의 `permission`과 `cacheReview`는 원문 검증 여부와 별개입니다. 이용허락 기록이 없는 기존 캐시는 검토 대상으로 표시하고 기존 열람 동작을 유지합니다. 변경금지나 사용 제한을 기록한 자료의 AI 캐시는 표시하지 않고 DB에는 보존합니다.
+- 자동 쉬운 설명은 기존 일일 AI 예산을 공유하며 `AI_BACKGROUND_EASY_CONCURRENCY`로 같은 DB의 동시 작업 수를 제한합니다. 기본값은 1이며 0이면 자동 쉬운 설명 작업을 일시 중지합니다.
+
 네이버 지도·네이버 검색 **링크**(API 아님)는 화면에서 위치 확인용으로만 씁니다.
+
+네이버 검색 캐시는 빈 결과 24시간, 후보가 있는 결과 168시간을 기본으로 사용합니다. `NAVER_EMPTY_CACHE_HOURS`, `NAVER_RESULT_CACHE_HOURS`로 조정합니다. 백그라운드 전시 검색은 `NAVER_BACKGROUND_SPACING_SECONDS` 간격으로 제한하며, 관리자 검색을 포함한 웹·지역 검색은 한국 시간 기준 하루 100회 한도를 공유합니다. 읽기 전용 브라우저 점검은 저장된 캐시를 활용합니다. 새로운 API 검색은 호출량을 기록하는 관리자 검색 경로를 사용합니다.
 
 ## 서버 API
 
@@ -111,7 +128,7 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 | `GET·POST /api/worker/photo-gallery/:eventId` | 지원자 사진(최대 10장) + 원래 사진 포함 여부 |
 | `GET·POST /api/worker/photos/:eventId` | 대표 사진 1장(예전 방식) |
 | `GET /api/worker/accessibility-check`, `POST accessibility-test` | 배리어프리 연결 점검 |
-| `GET /api/easy-description/:eventId` | AI 쉬운 설명 초안 |
+| `POST /api/easy-description/:eventId` · `GET` 호환 경로 | 지원자 AI 쉬운 설명 요청. 유효한 기존 초안을 재사용하며, 새 생성에는 원문 이용허락이 필요합니다. |
 | `GET·POST /api/ut/groups` `{name}` | 그룹 목록(지원자: 내가 만든 그룹·구성원 / 참여자: 가입한 그룹), 그룹 만들기(지원자만) |
 | `POST /api/ut/groups/:id/leave` | 그룹 해제(참여자) |
 | `DELETE /api/ut/groups/:id` | 그룹 삭제(지원자). 구성원 모두 빠지고 진행 중인 그룹 투표는 끝남. 기록은 남음 |
@@ -142,16 +159,21 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 | `POST /api/play/messages/:id/reply` `{reply}` | 당사자 | 메시지에 한 번 답장: `like`(좋아요)·`dislike`(싫어요)·`think`(생각해 볼게요) |
 | `POST /api/play/logout` | 당사자 | 이 기기에서 나가기 |
 
-**쿠키 (/explore)**: `/api/auth/*`, `/api/oauth/*`, `GET /api/status`, `GET /api/events`, `GET /api/events/:id`, `POST /api/search`
+**쿠키 (/explore)**: `/api/auth/*`, `/api/oauth/*`
+
+**공개 조회**: `GET /api/status` (서버 응답 확인), `GET /api/events`, `GET /api/events/:id`
 
 **관리자 쿠키** (`admin/backend/routes.js`)
 
 | 메서드·경로 | 설명 |
 |---|---|
 | `POST /api/super-admin/login` · `logout`, `GET me` | 관리자 로그인 |
+| `POST /api/super-admin/collection/sync` | 관리자 세션과 동일 출처를 확인한 뒤 공공 문화 API 수집을 큐에 등록합니다. 프로세스당 15분에 5회로 제한하며 동일 조건의 작업을 중복 등록하지 않습니다. |
+| `GET /api/super-admin/collection/status` | 출처·지역별 수집 결과, 작업 큐, API 사용량, 원문·검증 원문·쉬운 설명 확보율 |
+| `GET /api/super-admin/collection/easy-descriptions` | 전시별 원문 검증, 이용허락, AI 캐시 검토 상태 및 생성 작업 상태 |
 | `GET /api/super-admin/events?q=&page=&status=` , `GET·PUT event/:id` | 전시 목록(`status`: `ongoing` 진행 중·`upcoming` 예정·`ended` 종료, 화면 기본값은 진행 중)·상세 확인·수정 |
 | `GET /api/super-admin/accessibility-requests`, `PUT accessibility/:id` | 접근성 수정 요청 확인·배리어프리 정보 수정 |
-| `GET /api/super-admin/naver/status` | 네이버 키 설정 여부·오늘 사용량/한도·검색·승인·자동 찾기 집계 |
+| `GET /api/super-admin/naver/status` | 네이버 키 설정·오늘 사용량/한도·검색 결과별 캐시·만료 및 무효화·재검색 대기·최근 검색과 다음 가능 시각·실패 분류 |
 | `GET naver/event/:id`, `POST naver/search/:id`, `POST naver/approve/:id` | 공식 페이지 후보 검색·승인 |
 
 ## 그룹 (지원자·참여자)
@@ -179,8 +201,30 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 - 카드 내용은 `cards.js`의 `card()` 한 곳에서 만듭니다. A의 승인된 카드 데이터가 생기면 이 함수만 바꾸면 됩니다.
 
 ## 자동 수집
-신규 전시는 공공 문화 API, 서울문화포털 공개 전시 목록, CSV에 지정한 공식 전시 목록으로 등록합니다. 서울문화포털과 공식 목록은 서버의 일일 수집 작업에서 갱신합니다. 전시 소개는 전시장 CSV의 공식 사이트·전시 목록, 공공 API 상세, 서울문화포털 상세, 네이버 웹문서 검색 순으로 확인합니다. 확인된 소개가 있으면 자동 작업에서 재사용하고, 실패한 탐색은 재시도 간격을 둡니다.
 
-`server`에서 `npm run admin -- sync-seoul`, `npm run admin -- sync-official-venues`로 신규 출처를 즉시 수집할 수 있습니다. `npm run admin -- fill-exhibitions`는 서비스 전시 전체에서 비어 있는 전시 소개·요금·문의를 확인합니다. 기존 값과 관리자 승인 원문을 보존합니다.
+공개 `GET /api/events`는 SQLite에 수집된 전시를 조회합니다. 외부 수집은 서버 일정 또는 관리자 수집 요청으로 등록합니다. 이전 `POST /api/search` 수집 경로는 폐기됐습니다.
 
-프로젝트 루트의 `공식홈페이지.csv`는 서버 시작 시 반영됩니다. 실행 중인 서버의 DB에는 `cd server` 뒤 `npm run admin -- import-venues`로 적용할 수 있습니다. 기존 시설의 `시설 ID`는 유지하고 공식 주소나 편의시설을 갱신하세요. 필요한 경우 `별칭`(세미콜론으로 구분), `배리어프리 확인일`, `전시 목록 URL`을 추가할 수 있습니다. 프로그램의 편의시설 표시는 출입문·휠체어 대여·화장실·전용 주차장과 CSV 상세정보를 사용합니다. CSV가 반영된 DB에서는 공공 배리어프리 목록의 자동 갱신을 중단합니다.
+| 출처 | 역할 |
+|---|---|
+| 한국문화정보원 공공 문화 API | `realm2`에서 서울·경기 전시 목록을 가져오고 `detail2`에서 전시별 정보를 보완합니다. 원문은 `contents1`을 정제해 사용합니다. 기본 수집 간격은 24시간입니다. |
+| 서울문화포털·기관 공식 목록 | 일일 작업에서 전시를 찾고 상세 페이지의 제목·장소·일정 등을 확인합니다. 같은 공식 출처의 변경을 반영하고, 출처 충돌이나 관리자 승인값과의 충돌은 검토 대상으로 기록합니다. |
+| 네이버 검색 | 공식 원문이나 상세 링크가 부족한 전시의 후보를 찾습니다. 검색 결과 요약문은 공식 원문으로 저장하지 않습니다. |
+| `공식홈페이지.csv` | 기관명·시설 ID·주소·별칭·공식 사이트 및 목록 URL·편의시설을 관리하는 기준표입니다. 전시 일정, 제목, 원문은 각 수집 출처에서 가져옵니다. CSV는 서버 시작 또는 `npm run admin -- import-venues`에서 반영합니다. |
+
+기존 전시와 일치하면 전시 ID를 유지합니다. 빈 응답이나 목록 누락만으로 전시를 취소하거나 삭제하지 않습니다. 공식 취소가 확인된 전시는 새 선택에서 제외하고 기존 기록은 보존합니다.
+
+워커는 11개 차례를 순환해 공공 API 수집, 상세·원문 보완, 공식 목록, 추천 분류, 쉬운 설명 등에 실행 기회를 배분합니다. 상세·원문 보완에는 진행 중·예정 전시 우선 차례와 등록 순서 차례가 있습니다. 추천 분류는 서비스 노출 조건과 현재 입력 해시를 확인한 뒤 등록합니다. 원문 수집과 AI 생성은 별도 작업이므로 생성만 실패하면 AI 작업을 재시도합니다.
+
+관리자 화면의 `lastCompleteSync`는 검색어와 지역 제한 없이 등록한 **같은 공공 API 배치에서 서울과 경기 모두 성공했을 때** 갱신됩니다. 빈 응답과 부분 수집은 별도로 기록합니다. 새 수집 이력이 없는 DB에는 확인된 전체 완료 시각이 표시되지 않습니다.
+
+`server`에서 `npm run admin -- sync-seoul`과 `npm run admin -- sync-official-venues`로 각각의 목록을 즉시 수집할 수 있습니다. `npm run admin -- fill-exhibitions`는 기존 정보가 부족한 전시를 보완합니다. 이 명령들은 외부 요청을 보내고 지정된 DB를 갱신합니다.
+
+## 쉬운 설명 표시
+
+- 당사자 전시 상세는 지원자가 직접 저장한 설명을 우선 표시하고, 저장된 설명이 없으면 현재 입력에 맞는 표시 가능한 AI 캐시를 사용합니다. 쉬운 설명이 없으면 안내 문구를 표시합니다.
+- 지원자는 공식 전시 설명을 기본으로 보고 `AI로 생성하기`를 눌러 AI 초안을 요청합니다. 기존 AI 캐시, 지원자 저장 설명, 투표에 복사된 설명은 각각 별도로 관리합니다.
+- 새 AI 생성에는 원문 버전별 이용허락이 필요합니다. 이용허락 기록이 없는 유효한 예전 캐시는 관리자 검토 대상으로 표시하며, 개별 제한이 기록되면 해당 캐시 표시를 중단합니다. 기존 미확인 캐시 전체의 표시를 보류하는 정책은 적용하지 않았습니다.
+
+## 운영 배포
+
+[AWS 배포·복구 절차](deploy/aws-release.md)에 Session Manager 접속, 운영 SQLite 백업, 마이그레이션, PM2 전환과 장애 복구 순서를 정리했습니다. 환경변수 이름과 기본값은 [server/.env.example](server/.env.example)을 참고하세요.

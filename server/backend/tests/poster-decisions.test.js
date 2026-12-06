@@ -5,11 +5,14 @@ const {createCore}=require("../core");
 const {createEvents}=require("../events");
 const {createEasyDescription}=require("../easy-description");
 const {createAccessibilityStore}=require("../accessibility-api");
+const {todayKST}=require("../http");
 const {decidePosterField}=require("../../../admin/backend/poster-decisions");
 
 function setup(t) {
   const db=openDatabase(":memory:");t.after(()=>db.close());
-  const core=createCore(db),event=core.merge("decision-test",{title:"기존 제목",start:"2026-12-01",end:"2026-12-10"},{});
+  const core=createCore(db),event=core.merge("decision-test",{
+    title:"기존 제목",region:"서울",genre:"전시",start:todayKST(),end:todayKST()
+  },{});
   const evidence=Object.fromEntries(Object.entries({title:"포스터 제목",artist:"전만성",introduction:"작가의 그림을 보는 전시입니다.",period:"2026-12-03 ~ 2026-12-12"}).map(([key,text])=>
     [key,{text,quote:text,box:[10,20,300,600],confidence:"high"}]));
   db.run("INSERT INTO gw_poster_reviews VALUES(?,?,?,?,?,?,?,?,?)",
@@ -45,26 +48,29 @@ test("approved poster introduction is a separate source and preserves hand-writt
   const {db,core,event,decide}=setup(t);
   db.run("INSERT INTO gw_worker_explanations VALUES(?,?,?,?)",[event,"worker","기존 쉬운 글이에요.","2026-12-01"]);
   const events=createEvents(db,createAccessibilityStore(db)),easy=createEasyDescription(core,events);
-  assert.equal(decide("introduction","approve").generate,true);
+  assert.deepEqual(decide("introduction","approve").changed,["description"]);
   assert.equal(events.easySource(event).descriptionText,"작가의 그림을 보는 전시입니다.");
   assert.equal(events.easySource(event).fields.description.source.kind,"approved_poster_ocr");
-  assert.equal(await easy.generateApprovedPoster(event),"preserved");
+  assert.equal(await easy.generateAutomatic(event),"worker_explanation");
   assert.equal(db.get("SELECT explanation FROM gw_worker_explanations").explanation,"기존 쉬운 글이에요.");
 });
 
-test("approved introduction generates one guide-checked easy candidate only when no text exists",async t=>{
+test("approved introduction needs permission before automated easy generation",async t=>{
   const {db,core,event,decide}=setup(t);
   const {config}=require("../config"), prior=config.aiKey;
   config.aiKey="fixture";t.after(()=>{config.aiKey=prior;});
   let calls=0;
   const ai={easyDescription:async facts=>{calls++;assert.equal(facts.description,"작가의 그림을 보는 전시입니다.");return "그림을 볼 수 있어요."; }};
   const events=createEvents(db,createAccessibilityStore(db)),easy=createEasyDescription(core,events,undefined,ai);
-  assert.equal(decide("artist","approve").generate,false);
-  assert.equal(await easy.generateApprovedPoster(event),"preserved");
+  assert.deepEqual(decide("artist","approve").changed,["artist"]);
+  assert.equal(await easy.generateAutomatic(event),"source_missing");
   assert.equal(calls,0);
-  assert.equal(decide("introduction","approve").generate,true);
-  assert.equal(await easy.generateApprovedPoster(event),"generated");
+  assert.deepEqual(decide("introduction","approve").changed,["description"]);
+  assert.equal(await easy.generateAutomatic(event),"source_review");
+  assert.equal(calls,0);
+  easy.allowSource(event,"https://example.org/terms");
+  assert.equal(await easy.generateAutomatic(event),"api_success");
   assert.equal(easy.cachedText(event),"그림을 볼 수 있어요.");
-  assert.equal(await easy.generateApprovedPoster(event),"preserved");
+  assert.equal(await easy.generateAutomatic(event),"cached_result");
   assert.equal(calls,1);
 });

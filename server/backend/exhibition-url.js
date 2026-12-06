@@ -34,8 +34,14 @@ function publicExhibitionUrl(value) {
   const href = exhibitionUrl(value);
   if (!href) return "";
   const url = new URL(href);
+  if (url.username || url.password) return "";
+  for (const name of [...url.searchParams.keys()]) {
+    const normalized = name.toLowerCase().replace(/[-_]/g,"");
+    if (["servicekey","apikey","accesskey","clientsecret","accesstoken","refreshtoken","idtoken","authorization","password","token","sessionid","email"].includes(normalized))
+      url.searchParams.delete(name);
+  }
   if (/^(?:www\.)?culture\.go\.kr$/iu.test(url.hostname) && /^\/cmmn\/error\.jsp$/iu.test(url.pathname)) return "";
-  if (!/^(?:www\.)?archivist\.kr$/iu.test(url.hostname)) return href;
+  if (!/^(?:www\.)?archivist\.kr$/iu.test(url.hostname)) return url.href;
   if (url.pathname === "/exi" && url.searchParams.get("i") === "1793653275")
     return "https://www.mcst.go.kr/site/s_culture/culture/cultureView.jsp?pRo=462&pSeq=77547";
   return "";

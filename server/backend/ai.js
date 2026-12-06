@@ -1,4 +1,5 @@
 const network = require("./network");
+const { apiError, trackedRequest } = require("./api-policy");
 const { config } = require("./config");
 // 쉬운 글 작성 규칙을 바꾸면 EASY_GUIDE_VERSION도 올려서 캐시를 새로 만든다.
 const EASY_GUIDE_VERSION = "guide-viewing-details-v6";
@@ -91,9 +92,12 @@ function createAI(core, transport = network.request) {
     }
     return { result: parseJson(text.join("\n")), sources };
   }
-  async function ask(instruction, web = false, image) {
+  function ask(instruction, web = false, image) {
     if (!["gemini", "openai"].includes(config.aiProvider)) throw Error("AI_PROVIDER_UNSUPPORTED");
-    if (!config.aiKey || !config.model) throw Error("AI_NOT_CONFIGURED");
+    if (!config.aiKey || !config.model) throw apiError("AI_NOT_CONFIGURED", config.aiProvider);
+    return trackedRequest(core.db, config.aiProvider, () => request(instruction, web, image));
+  }
+  async function request(instruction, web, image) {
     core.usage("ai");
     if (config.aiProvider === "openai") return askOpenAI(instruction, web, image);
     const payload = {

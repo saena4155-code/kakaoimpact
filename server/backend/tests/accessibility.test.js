@@ -67,6 +67,25 @@ const FAC = [
   { 시설명: "같은이름홀", 도로명주소: "대구광역시 중구 3", "장애인 화장실 유무": "N" },
 ];
 
+test("이전 장소 연결의 주소가 충돌하면 시설 정보를 상속하지 않고 관리자 승인값은 보존한다", t => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const store = createAccessibilityStore(db);
+  store.replaceFacilities([],[]);
+  const id = createCore(db).merge("access-place",{
+    title:"장소가 바뀐 전시",venue:"고루다미술관",address:"서울 종로구 미술로 12",region:"서울",
+  },{provider:"fixture"});
+  db.run("INSERT INTO institutions(id,name,api_address,catalog_region,catalog_access) VALUES(?,?,?,?,?)",
+    ["venue","고루다미술관","서울 종로구 미술로 12","서울",'{"items":{"wheelchairRental":"UNAVAILABLE"}}']);
+  db.run("INSERT INTO links(event_id,institution_id) VALUES(?,?)",[id,"venue"]);
+  assert.equal(store.forEvent(id).items.wheelchairRental.status,"UNAVAILABLE");
+  const moved = {venue:{value:"고루다미술관"},address:{value:"서울 종로구 미술로 120"}};
+  assert.equal(store.forFields(moved,id).items.wheelchairRental.status,"UNKNOWN");
+  db.run("INSERT INTO accessibility_event_overrides(event_id,items,updated_at) VALUES(?,?,?)",
+    [id,'{"wheelchairRental":"AVAILABLE"}',new Date().toISOString()]);
+  assert.equal(store.forFields(moved,id).items.wheelchairRental.source,"admin");
+});
+
 test("evaluate: 확인 전 / 데이터에 없음 / 동명 시설 / 찾음을 구분", () => {
   assert.equal(evaluate("고루다미술관", "", FAC, false).state, "pending");
   const none = evaluate("없는극장", "", FAC, true);

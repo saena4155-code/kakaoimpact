@@ -39,8 +39,7 @@ async function main() {
   const core=createCore(db), access=createAccessibilityStore(db), events=createEvents(db,access);
   const easy=createEasyDescription(core,events);
   const documents=new Map();
-  const queryResults=new Map();
-  const collectors=Array.from({length:4},()=>createExhibitionRefresh(core,access,{documents,queryResults}));
+  const collectors=Array.from({length:4},()=>createExhibitionRefresh(core,access,{documents}));
   let manifest;
   const stats = ids => {
     const summary = {total:ids.length,homepage:0,address:0,detail:0,original:0,price:0,phone:0,hours:0,accessibility:0,easy:0,naverFallback:0};

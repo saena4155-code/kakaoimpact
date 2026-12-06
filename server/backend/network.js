@@ -86,7 +86,58 @@ async function request(raw, { hosts, method = "GET", body, headers = {}, limit =
           }
           if (res.statusCode !== 200) {
             res.resume();
-            return finish(Error("HTTP_" + res.statusCode));
+            const error = Error("HTTP_" + res.statusCode);
+            const retryAfter = res.headers["retry-after"];
+            if ([429,503].includes(res.statusCode) && retryAfter) {
+              const retryAt = /^\d+$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter);
+              if (Number.isFinite(retryAt)) error.retryAt = retryAt;
+            }
+            if (res.statusCode === 429 && (host === "api.openai.com" || host === "generativelanguage.googleapis.com")) {
+              for (const bucket of ["requests", "tokens", "project-tokens"]) {
+                if (res.headers["x-ratelimit-remaining-" + bucket] !== "0") continue;
+                const reset = res.headers["x-ratelimit-reset-" + bucket];
+                if (!reset || !/^(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+$/.test(reset)) continue;
+                const units = { ms:1, s:1000, m:60000, h:3600000, d:86400000 };
+                const delay = [...reset.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)]
+                  .reduce((sum, [, value, unit]) => sum + Number(value) * units[unit], 0);
+                if (Number.isFinite(delay)) error.retryAt = Math.max(error.retryAt || 0, Date.now() + delay);
+              }
+              // Only interpret allowlisted quota metadata. Provider bodies are never stored or logged.
+              let body = "";
+              res.on("data", chunk => {
+                if (body.length < 16384) body += String(chunk).slice(0, 16384 - body.length);
+              });
+              res.on("error", () => finish(error));
+              res.on("end", () => {
+                try {
+                  const info = JSON.parse(body).error;
+                  if (info?.code === "insufficient_quota" || info?.type === "insufficient_quota")
+                    error.message = "API_QUOTA_REVIEW";
+                  for (const detail of Array.isArray(info?.details) ? info.details : []) {
+                    if (host === "generativelanguage.googleapis.com" &&
+                        detail["@type"] === "type.googleapis.com/google.rpc.QuotaFailure" &&
+                        detail.violations?.some(item => /PerDay/i.test(item.quotaId || ""))) {
+                      const format = new Intl.DateTimeFormat("en-CA", { timeZone:"America/Los_Angeles", dateStyle:"short" });
+                      const today = format.format(Date.now());
+                      let low = Math.floor(Date.now()/60000), high = low+26*60;
+                      while (high-low>1) {
+                        const mid = Math.floor((high+low)/2);
+                        if (format.format(mid*60000) === today) low = mid;
+                        else high = mid;
+                      }
+                      error.retryAt = Math.max(error.retryAt || 0, high*60000);
+                    }
+                    if (detail["@type"] !== "type.googleapis.com/google.rpc.RetryInfo" ||
+                        !/^\d+(?:\.\d+)?s$/.test(detail.retryDelay)) continue;
+                    const delay = Number(detail.retryDelay.slice(0,-1))*1000;
+                    if (Number.isFinite(delay)) error.retryAt = Math.max(error.retryAt || 0, Date.now() + delay);
+                  }
+                } catch {}
+                finish(error);
+              });
+              return;
+            }
+            return finish(error);
           }
           if (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity") {
             res.resume();
@@ -234,6 +285,8 @@ function parseDocument(html, url, { includeDetails = false, redirects = [] } = {
     result.exhibitionPhone = extractExhibitionPhone(contact);
     result.exhibitionPrice = labeled(String.raw`${admissionLabels}|티켓\s*정보`) || "";
     result.exhibitionHours = labeled(String.raw`전시\s*시간|관람\s*시간|운영\s*시간|공연\s*시간|시간`) || "";
+    result.exhibitionClosed = labeled(String.raw`휴관\s*일|휴관\s*안내|휴관`) || "";
+    result.exhibitionStatus = labeled(String.raw`전시\s*상태|진행\s*상태|상태`) || "";
     result.exhibitionAddress = labeled(String.raw`주소|전시\s*장소\s*주소|도로명\s*주소`) || "";
     result.facilityAccess = Object.fromEntries(Object.entries({
       disabledEntrance:String.raw`장애인(?:용)?\s*출입(?:문|구)`,

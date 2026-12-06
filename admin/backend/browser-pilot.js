@@ -15,6 +15,7 @@ const pilotIds = [
 async function runBrowserPilot(core, { ids = pilotIds, ocr = false, freshSearch = false, onResult = () => {} } = {}) {
   if (ids.length > 10) throw Error("브라우저 검증은 한 번에 최대 10개 전시까지 실행할 수 있어요.");
   const { db } = core;
+  if (freshSearch && !db.tx) throw Error("새 네이버 검색은 호출량을 기록할 수 있는 관리자 검색 경로를 사용해 주세요.");
   const events = createEvents(db);
   const browser = createBrowserCollector();
   const documents = new Map();
@@ -42,7 +43,8 @@ async function runBrowserPilot(core, { ids = pilotIds, ocr = false, freshSearch 
       }
       const fields = JSON.parse(row.fields);
       const baseline = events.easySource(id);
-      const search = db.get("SELECT candidates FROM gw_naver_search WHERE event_id=? AND status='ok'", [id]);
+      const cache = naver.cacheState(db,id,fields);
+      const search = cache.valid && cache.row.status === "ok" ? cache.row : null;
       const original = get(id, "seoul_culture_portal");
       const portalDoc = original && !get(id, "portal_homepage") ? (await checkHtml(original)).doc : null;
       const links = portalDoc?.labeledLinks?.filter(({ label, url }) =>
@@ -73,7 +75,7 @@ async function runBrowserPilot(core, { ids = pilotIds, ocr = false, freshSearch 
       if (!scanned.detailUrl && !scanned.description && searchBudget > 0) {
         searchBudget--;
         try {
-          const candidates = await naver.lookup(fields.title?.value, fields.venue?.value, fields.start?.value?.slice(0,4));
+          const { candidates } = await naver.searchEvent(db,id,fields,{force:true});
           const second = browserInput(db,id,fields,candidates.map(candidate => candidate.url),portalHomepage);
           searchStatus = second.candidateUrls.some(url => url !== portalHomepage) ? "official_candidates" : "no_additional_official_candidates";
           if (searchStatus === "official_candidates") {

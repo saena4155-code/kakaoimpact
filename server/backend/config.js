@@ -33,6 +33,11 @@ const config = {
   lookback: number("LOOKBACK_DAYS", 90, 0),
   lookahead: number("LOOKAHEAD_DAYS", 365, 0),
   interval: number("SYNC_INTERVAL_HOURS", 24, 1, 8760),
+  backgroundAiDaily: number("AI_BACKGROUND_DAILY_REQUESTS", 0, 0),
+  backgroundEasyConcurrency: number("AI_BACKGROUND_EASY_CONCURRENCY", 1, 0),
+  naverEmptyCacheHours: number("NAVER_EMPTY_CACHE_HOURS", 24, 1, 8760),
+  naverResultCacheHours: number("NAVER_RESULT_CACHE_HOURS", 168, 1, 8760),
+  naverBackgroundSpacingSeconds: number("NAVER_BACKGROUND_SPACING_SECONDS", 30, 1, 86400),
 };
 function publicLinkBase() {
   const usable = (value) => {
@@ -53,7 +58,8 @@ function publicLinkBase() {
 
 function redact(value) {
   let out = String(value);
-  for (const key of [config.apiKey, config.aiKey, config.accessibilityKey, config.naverId, config.naverSecret])
+  for (const key of [config.apiKey,config.aiKey,config.accessibilityKey,config.naverId,config.naverSecret,
+    process.env.KAKAO_CLIENT_SECRET?.trim(),process.env.KAKAO_UNLINK_ADMIN_KEY?.trim()])
     if (key) for (const k of [key, encodeURIComponent(key)]) out = out.split(k).join("[REDACTED]");
   return out;
 }

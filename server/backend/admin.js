@@ -5,6 +5,7 @@ const { createCultureAPI } = require("./culture-api");
 const { createAI } = require("./ai");
 const { createWorker } = require("./worker");
 const network = require("./network");
+const { resumeProvider } = require("./api-policy");
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   const commands = [
@@ -15,6 +16,8 @@ async function main() {
     "approve-many",
     "institutions",
     "jobs",
+    "job-attempts",
+    "resume-api",
     "sync",
     "work",
     "retry",
@@ -25,6 +28,8 @@ async function main() {
     "sync-official-venues",
     "fill-exhibitions",
     "generate-easy-exhibitions",
+    "allow-easy-source",
+    "record-easy-permission",
     "audit-exhibition-browser",
   ];
   if (!commands.includes(command)) {
@@ -53,41 +58,30 @@ async function main() {
     return Number(args[0]);
   };
   try {
-    if (command === "generate-easy-exhibitions") {
+    if (["generate-easy-exhibitions","allow-easy-source","record-easy-permission"].includes(command)) {
       const { createEvents } = require("./events");
       const { createEasyDescription } = require("./easy-description");
       const events = createEvents(db);
       const easy = createEasyDescription(core, events);
-      const ids = new Set();
-      const query = new URLSearchParams({ status: "ongoing", includeAccessibility: "0" });
-      for (let page = 1; ; page++) {
-        query.set("page", String(page));
-        const result = events.list(query);
-        for (const event of result.items) ids.add(event.id);
-        if (!result.items.length) break;
-      }
-      const queue = [...ids].filter((id) => events.easySource(id).descriptionText && !easy.cachedText(id));
-      const report = { exhibitions: ids.size, pending: queue.length, generated: 0, failed: 0 };
-      print(report);
-      if (!args.includes("--dry-run")) {
-        if (!config.aiKey) throw Error("AI 키가 설정되지 않았어요.");
-        let next = 0;
-        let consecutiveFailures = 0;
-        await Promise.all(Array.from({ length: 4 }, async () => {
-          while (next < queue.length && consecutiveFailures < 4) {
-            const [status, result] = await easy.generate(queue[next++]);
-            if (status === 200) {
-              if (!result.cached) report.generated++;
-              consecutiveFailures = 0;
-            } else {
-              report.failed++;
-              consecutiveFailures++;
-            }
-            if ((report.generated + report.failed) % 20 === 0) print(report);
-          }
+      if (command === "record-easy-permission") {
+        const [eventId,terms,evidence] = args;
+        if (!eventId || !terms || !evidence) throw Error("전시 ID, 이용 조건, HTTPS 근거가 필요합니다.");
+        easy.recordPermission(eventId,terms,evidence);
+        print({eventId,terms});
+      } else if (command === "allow-easy-source") {
+        const [eventId,evidence] = args;
+        if (!eventId || !evidence) throw Error("전시 ID와 HTTPS 이용허락 근거가 필요합니다.");
+        print(db.tx(() => {
+          easy.allowSource(eventId,evidence);
+          return { eventId,queued:easy.queueAutomatic(eventId) };
         }));
-        print({ ...report, remaining: queue.length - next });
-        if (report.failed) process.exitCode = 1;
+      } else {
+        const rows = easy.scanAutomatic({ enqueue:!args.includes("--dry-run") });
+        const counts = {};
+        for (const row of rows) counts[row.status] = (counts[row.status] || 0) + 1;
+        print({ exhibitions:rows.length,counts,queued:rows.filter(row=>row.queued).length,
+          aiConfigured:!!(config.aiKey && config.model), backgroundAiDaily:config.backgroundAiDaily,
+          backgroundEasyConcurrency:config.backgroundEasyConcurrency });
       }
     }
     if (command === "fill-exhibitions") {
@@ -110,7 +104,12 @@ async function main() {
     if (command === "show") print(db.all("SELECT * FROM reviews WHERE id=?", [id()]));
     if (command === "institutions") print(db.all("SELECT id,name,status,official_url,updated FROM institutions"));
     if (command === "jobs")
-      print(db.all("SELECT id,kind,status,attempts,last_error,updated FROM jobs ORDER BY id DESC LIMIT 100"));
+      print(db.all(`SELECT id,kind,status,attempts,recovery_count,last_error,completion_reason,
+        created_at,enqueued_at,started_at,finished_at,heartbeat_at,lease_until,worker_id,updated FROM jobs ORDER BY id DESC LIMIT 100`));
+    if (command === "job-attempts")
+      print(db.all(`SELECT started_at,finished_at,recovered_at,worker_id,outcome,provider,error_code,retry_at
+        FROM gw_job_attempts WHERE job_id=? ORDER BY id DESC LIMIT 100`, [id()]));
+    if (command === "resume-api") print({ resumed: resumeProvider(db,args[0]) });
     if (command === "history") {
       if (!args[0]) throw Error("culture:번호가 필요합니다.");
       print(db.all("SELECT * FROM changes WHERE event_id=? ORDER BY id", [args[0]]));
@@ -124,11 +123,13 @@ async function main() {
       while (await worker.processOne()) {}
       console.log("현재 실행 가능한 작업 처리 완료. 지연 재시도는 jobs에서 확인하세요.");
     }
-    if (command === "retry")
-      db.run(
-        "UPDATE jobs SET status='queued',attempts=0,next_at=0,last_error=NULL,updated=? WHERE id=? AND status IN ('failed','retry')",
-        [now(), id()],
-      );
+    if (command === "retry") {
+      const queued = now();
+      db.run(`UPDATE jobs SET status='queued',attempts=0,recovery_count=0,next_at=0,last_error=NULL,
+        updated=?,enqueued_at=?,started_at=NULL,finished_at=NULL,completion_reason=NULL WHERE id=? AND
+        (status IN ('failed','retry') OR (status='admin_review' AND last_error IN ('WORKER_RECOVERY_LIMIT','LEGACY_LEASE_UNKNOWN')))`,
+        [queued,queued,id()]);
+    }
     if (command === "rediscover") {
       if (!args[0]) throw Error("기관 ID가 필요합니다.");
       core.enqueue("discover", { institution: args[0] }, null, true);

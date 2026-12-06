@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { AsyncLocalStorage } = require("node:async_hooks");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
 // schema.sql의 CREATE TABLE IF NOT EXISTS는 예전 테이블에 컬럼을 더하지 못한다. 빠진 컬럼만 추가한다.
@@ -30,23 +31,36 @@ const ADDED_COLUMNS = [
   ["institutions", "catalog_aliases", "TEXT"],
   ["institutions", "catalog_access", "TEXT"],
   ["facility_social_channels", "blog_verification_source", "TEXT NOT NULL DEFAULT ''"],
+  ["jobs", "created_at", "TEXT"],
+  ["jobs", "enqueued_at", "TEXT"],
+  ["jobs", "started_at", "TEXT"],
+  ["jobs", "finished_at", "TEXT"],
+  ["jobs", "completion_reason", "TEXT"],
+  ["jobs", "worker_id", "TEXT"],
+  ["jobs", "run_token", "TEXT"],
+  ["jobs", "heartbeat_at", "TEXT"],
+  ["jobs", "lease_until", "INTEGER"],
+  ["jobs", "recovery_count", "INTEGER NOT NULL DEFAULT 0"],
+  ["gw_job_attempts", "worker_id", "TEXT"],
+  ["gw_job_attempts", "run_token", "TEXT"],
+  ["gw_job_attempts", "recovered_at", "TEXT"],
 ];
 function migrate(db) {
-  for (const [table, column, type] of ADDED_COLUMNS) {
-    const cols = db
-      .prepare(`PRAGMA table_info(${table})`)
-      .all()
-      .map((c) => c.name);
-    if (cols.length && !cols.includes(column)) {
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-      if (column === "catalog_access_override" && cols.includes("can_browse_exhibitions"))
-        db.exec("UPDATE ut_group_members SET catalog_access_override=1 WHERE can_browse_exhibitions=1");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const [table, column, type] of ADDED_COLUMNS) {
+      const cols = db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .map((c) => c.name);
+      if (cols.length && !cols.includes(column)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        if (column === "catalog_access_override" && cols.includes("can_browse_exhibitions"))
+          db.exec("UPDATE ut_group_members SET catalog_access_override=1 WHERE can_browse_exhibitions=1");
+      }
     }
-  }
-  const withdrawalMigration = "withdrawal-history-guards-v1";
-  if (!db.prepare("SELECT 1 FROM gw_auto_migrations WHERE name=?").get(withdrawalMigration)) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    const withdrawalMigration = "withdrawal-history-guards-v1";
+    if (!db.prepare("SELECT 1 FROM gw_auto_migrations WHERE name=?").get(withdrawalMigration)) {
       db.exec(`
         DROP TRIGGER play_responses_no_delete;
         CREATE TRIGGER play_responses_no_delete BEFORE DELETE ON play_responses
@@ -60,26 +74,24 @@ function migrate(db) {
         BEGIN SELECT RAISE(ABORT,'play_decisions is append-only'); END;
       `);
       db.prepare("INSERT INTO gw_auto_migrations(name) VALUES(?)").run(withdrawalMigration);
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
     }
+    // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
+    db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");
+    db.exec("CREATE INDEX IF NOT EXISTS gw_access_requests_owner ON gw_access_requests(requester_id,event_id,id)");
+    // 예전 캐시는 보존한다. 현재 가이드와 원문이 일치하는 해시만 조회된다.
+    const reset = "easy-ai-cache-reset-guide-2026-11-22";
+    if (!db.prepare("SELECT 1 AS x FROM gw_auto_migrations WHERE name=?").get(reset)) {
+      db.prepare("INSERT INTO gw_auto_migrations(name) VALUES(?)").run(reset);
+    }
+    db.exec("DROP INDEX IF EXISTS play_responses_once");
+    db.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
-  // v1.3.0 초기판은 응답을 한 번만 받았다. 완료 후 수정을 허용하면서 유일 인덱스를 제출 번호 기준으로 바꾼다.
-  db.exec("CREATE INDEX IF NOT EXISTS ut_sessions_group ON ut_sessions(group_id)");
-  db.exec("CREATE INDEX IF NOT EXISTS gw_access_requests_owner ON gw_access_requests(requester_id,event_id,id)");
-  // 쉬운 글 작성 가이드가 바뀌어(2026-11-22) 예전 규칙으로 만든 AI 쉬운 글 캐시를 한 번만 비운다.
-  // 지원자가 저장한 설명(gw_worker_explanations)과 보낸 투표 속 설명(gw_session_explanations)은 건드리지 않는다.
-  const reset = "easy-ai-cache-reset-guide-2026-11-22";
-  if (!db.prepare("SELECT 1 AS x FROM gw_auto_migrations WHERE name=?").get(reset)) {
-    db.exec("DELETE FROM gw_easy_ai_cache");
-    db.prepare("INSERT INTO gw_auto_migrations(name) VALUES(?)").run(reset);
-  }
-  db.exec("DROP INDEX IF EXISTS play_responses_once");
-  db.exec(
-    "CREATE UNIQUE INDEX IF NOT EXISTS play_responses_submission ON play_responses(round_id,client_id,submission,event_id)",
-  );
 }
 
 function normalizeStoredExhibitions(db) {
@@ -139,15 +151,22 @@ function openDatabase(filename) {
   }
   let txDepth = 0;
   let closed = false;
+  const writeGuard = new AsyncLocalStorage();
   const connection = {
     all: (sql, params) => prepare(sql).all(...bindable(params)),
     get: (sql, params) => prepare(sql).get(...bindable(params)),
-    run: (sql, params) => prepare(sql).run(...bindable(params)),
+    run(sql, params) {
+      const run = () => prepare(sql).run(...bindable(params));
+      return !txDepth && writeGuard.getStore() ? connection.tx(run) : run();
+    },
+    withWriteGuard: (guard, fn) => writeGuard.run(guard, fn),
     tx(fn) {
-      const depth = txDepth++;
+      const depth = txDepth;
       const savepoint = `gw_tx_${depth}`;
       db.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+      txDepth++;
       try {
+        if (depth === 0) writeGuard.getStore()?.();
         const result = fn();
         if (result?.then) throw Error("Transaction callback must be synchronous");
         db.exec(depth === 0 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`);

@@ -3,6 +3,7 @@
 const naver = require("./naver-search");
 const network = require("../../server/backend/network");
 const { config } = require("../../server/backend/config");
+const { classify } = require("../../server/backend/api-policy");
 const culture = require("../../server/backend/culture-api");
 const { createCore, validDate } = require("../../server/backend/core");
 const { cleanExhibitionDescription, logisticsHeading, admissionLabels, contactLabels } = require("../../server/backend/exhibition-description");
@@ -10,6 +11,7 @@ const { normalizeExhibitionPhone, extractExhibitionPhone } = require("../../serv
 const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, isPublicExhibitionPortal } = require("../../server/backend/exhibition-url");
 const { museumWebsites } = require("./museum-websites");
 const { isSupportedExhibition } = require("../../server/backend/regions");
+const { isActiveExhibition } = require("../../server/backend/events");
 const norm = (s) =>
   String(s || "")
     .replace(/<\/?(?:b|strong|em|span|p|div|br)(?:\s[^>]*)?\s*\/?>/gi, " ")
@@ -51,7 +53,10 @@ function manuallyEdited(db, id) {
   );
 }
 function storeSource(db, id, source) {
-  if (approved(db, id)?.verification === "human_verified") return false;
+  const verified = approved(db,id);
+  if (verified?.verification === "human_verified") return false;
+  if (verified && db.get(`SELECT 1 FROM events WHERE id=? AND json_extract(fields,'$.description.source.officialListing')=1`,[id]))
+    return false;
   db.run(
     "INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET original=excluded.original,source_url=excluded.source_url,verification=excluded.verification,verified_at=excluded.verified_at",
     [id, source.original, source.url, source.verification, new Date().toISOString()],
@@ -569,9 +574,6 @@ async function enrich(db, id, f, candidates, {
       storeSource(db, id, { original: introduction.original, url: introduction.url, verification: "auto_matched_official_url" });
     }
     saveFacts(db, id, latest, facts, refresh);
-    db.run("UPDATE gw_naver_search SET fingerprint=? WHERE event_id=? AND fingerprint=?", [
-      naver.fingerprint(latest), id, naver.fingerprint(f),
-    ]);
     Object.assign(f, latest);
     if (stage) return confirmedIntro ? stage : "unavailable";
     return approved(db, id)?.verification || (registeredOnly ? "official_detail_matched" : "candidate_matched");
@@ -597,11 +599,12 @@ async function collectDirect(db, id, fields, { seen = new Set(), documents = new
   return "unavailable";
 }
 
-function createRunner(db) {
+function createRunner(db, { queue } = {}) {
   let running = false,
     stop = false;
   const state = { running: false, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
   const recheck = { running: false, total: 0, skipped: 0, processed: 0, found: 0, review: 0, apiCalls: 0, lastRun: null, lastError: null };
+  let requested = [];
   async function run(batch = false, { fillOnly = false } = {}) {
     if (running || stop) return;
     running = true;
@@ -611,7 +614,8 @@ function createRunner(db) {
     try {
       const rows = db.all("SELECT id,fields FROM events ORDER BY created DESC").filter(({ fields }) => {
         const f = JSON.parse(fields || "{}");
-        return isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value);
+        return batch ? f.exhibitionStatus?.value !== "cancelled" &&
+          isSupportedExhibition(f.region?.value,f.genre?.value,f.title?.value) : isActiveExhibition(f);
       });
       if (batch) progress.total = rows.length;
       const documents = new Map();
@@ -629,7 +633,6 @@ function createRunner(db) {
           continue;
         }
         const admissionOnly = fillOnly && Boolean(usableIntro);
-        const fp = naver.fingerprint(f);
         const autoFingerprint = (fields) => collectionFingerprint(db, row.id, fields);
         const prior = db.get("SELECT fingerprint,checked_at,result FROM gw_naver_auto WHERE event_id=?", [row.id]);
         if (!batch && prior?.fingerprint === autoFingerprint(f)) {
@@ -643,7 +646,6 @@ function createRunner(db) {
         `, [row.id]);
         if (!fillOnly && !refresh && !needsPortalPublisher() &&
             cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?", [row.id])?.original)) continue;
-        const previousSearch = db.get("SELECT fingerprint,status,candidates FROM gw_naver_search WHERE event_id=?", [row.id]);
         let result = "needs_review",
           error = "";
         try {
@@ -652,33 +654,15 @@ function createRunner(db) {
           const portalFallback = !admissionOnly && result === "seoul_culture_portal" && needsPortalPublisher();
           if (result === "unavailable" || portalFallback) {
             let candidates = [];
-            if (previousSearch?.fingerprint === fp && ["ok", "empty"].includes(previousSearch.status)) {
-              if (previousSearch.status === "ok") candidates = JSON.parse(previousSearch.candidates || "[]");
-            } else if (config.naverId && config.naverSecret && naver.reserve(db, row.id)) {
-              const title = val(f, "title");
-              if (!title) {
-                progress.review++;
-                progress.processed++;
-                continue;
-              }
-              progress.apiCalls++;
-              try {
-                candidates = await naver.lookup(title, val(f, "venue"), val(f, "start").slice(0, 4));
-              } catch (e) {
-                error = String(e.message || e).slice(0, 160);
-              }
-              db.run(
-                "INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates,error=excluded.error",
-                [
-                  row.id,
-                  fp,
-                  new Date().toISOString(),
-                  error ? "error" : candidates.length ? "ok" : "empty",
-                  JSON.stringify(candidates),
-                  error,
-                ],
-              );
-            } else if (config.naverId && config.naverSecret) result = "deferred";
+            try {
+              const search = await naver.searchEvent(db,row.id,f,{ paced:true });
+              candidates = search.candidates;
+              if (!search.cached) progress.apiCalls++;
+            } catch (e) {
+              const failed = classify(e);
+              if (failed.type !== "config_wait") error = failed.code;
+              if (failed.type === "rate_limit") result = "deferred";
+            }
             if (candidates.length) result = await enrich(db, row.id, f, candidates, {
               protectEdits: batch && !fillOnly, refresh: refresh || Boolean(portalFallback), stage: "naver_search", seen, documents, admissionOnly,
             });
@@ -687,7 +671,7 @@ function createRunner(db) {
           }
         } catch (e) {
           result = "error";
-          error = String(e.message || e).slice(0, 160);
+          error = classify(e).code;
         }
         if (batch && !fillOnly && (result === "manual_skip" || manuallyEdited(db, row.id))) {
           progress.skipped++;
@@ -704,30 +688,44 @@ function createRunner(db) {
       if (progress.processed)
         console.log("[NAVER_AUTO]", progress.processed, "processed", progress.found, "sources", progress.apiCalls, "API calls");
     } catch (e) {
-      progress.lastError = String(e.message || e).slice(0, 180);
+      progress.lastError = classify(e).code;
       console.error("[NAVER_AUTO]", progress.lastError);
     } finally {
       running = false;
       progress.running = false;
     }
   }
-  const timer = setInterval(run, 24 * 60 * 60 * 1000);
-  timer.unref();
-  const initial = setTimeout(run, 15000);
-  initial.unref();
   return {
     state,
     run,
-    recheck,
+    get recheck() {
+      if (!queue || !requested.length) return recheck;
+      let processed=0,found=0,review=0,apiCalls=0;
+      for (const id of requested) {
+        const job=db.get("SELECT status FROM jobs WHERE dedupe=?",["refresh-exhibition:"+id]);
+        if (job && ["done","failed","config_wait","admin_review"].includes(job.status)) {
+          processed++;
+          if (job.status!=="done") review++;
+          else if (cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?",[id])?.original)) found++;
+          else review++;
+        }
+        if (db.get("SELECT 1 FROM gw_naver_search WHERE event_id=? AND searched_at>=?",[id,recheck.lastRun])) apiCalls++;
+      }
+      return { ...recheck,running:processed<requested.length,processed,found,review,apiCalls };
+    },
     startRecheck() {
       if (running || stop) return false;
+      if (queue) {
+        if (this.recheck.running) return false;
+        requested = queue();
+        Object.assign(recheck,{ lastRun:new Date().toISOString(),total:requested.length,processed:0 });
+        return true;
+      }
       void run(true);
       return true;
     },
     stop() {
       stop = true;
-      clearTimeout(initial);
-      clearInterval(timer);
     },
   };
 }

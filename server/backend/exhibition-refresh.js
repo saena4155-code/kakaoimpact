@@ -5,7 +5,8 @@ const { ident, loads, now } = require("./core");
 const { todayKST } = require("./http");
 const { regionKey } = require("./regions");
 const { normalize,addressAgrees } = require("./accessibility-api");
-const { createEvents } = require("./events");
+const { createEvents, isActiveExhibition } = require("./events");
+const { classify } = require("./api-policy");
 const { createEasyDescription } = require("./easy-description");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { publicExhibitionUrl } = require("./exhibition-url");
@@ -20,7 +21,7 @@ const ignoredHost = /(^|\.)(?:naver\.com|instagram\.com|facebook\.com|youtube\.c
 const actionable = value => Boolean(value && !/^(?:정보\s*미확인|미확인|미정|[-–—])$/u.test(String(value).trim()));
 
 function createExhibitionRefresh(core, accessibility, {
-  sources = collector, search = naver, browserFactory, easy, documents = new Map(), queryResults = new Map(),
+  sources = collector, search = naver, browserFactory, easy, documents = new Map(),
   discoverSocial = social.createDiscovery(), discoverBlog = blogSupport.createBlogDiscovery()
 } = {}) {
   const { db } = core;
@@ -226,9 +227,9 @@ function createExhibitionRefresh(core, accessibility, {
     const query = [inst.name, inst.api_address.split(/\s+/u).slice(0,2).join(" ")].join(" ");
     const candidates = [];
     if (inst.api_place_url) candidates.push(inst.api_place_url);
-    if (config.naverId && config.naverSecret && Date.now() >= localDeniedUntil && search.reserve(db,id)) {
+    if (config.naverId && config.naverSecret && Date.now() >= localDeniedUntil && naver.reserveAvailable(db,id,"naver_local",search)) {
       try {
-        const hits = await search.lookupPlaces(query);
+        const hits = await search.lookupPlaces(query, db);
         candidates.push(...hits.filter(r => normalize(network.plain(r.title)) === place &&
           [r.roadAddress,r.address].some(a => normalize(a) === address)).map(r => r.link));
       } catch (error) {
@@ -254,8 +255,8 @@ function createExhibitionRefresh(core, accessibility, {
       return "";
     };
     let homepage = await verify(candidates);
-    if (!homepage && config.naverId && config.naverSecret && search.reserve(db,id)) {
-      try { homepage = await verify((await search.lookup(inst.name, "공식 홈페이지", "")).map(r => r.url)); } catch {}
+    if (!homepage && config.naverId && config.naverSecret && naver.reserveAvailable(db,id,"naver",search)) {
+      try { homepage = await verify((await search.lookup(inst.name, "공식 홈페이지", "", db)).map(r => r.url)); } catch {}
     }
     db.run(`UPDATE institutions SET catalog_url=coalesce(nullif(catalog_url,''),nullif(?,'')),
       evidence=?,updated=? WHERE id=? AND status<>'approved'`,
@@ -264,12 +265,13 @@ function createExhibitionRefresh(core, accessibility, {
 
   async function run(id, {generateEasy = true, allowSearch = true} = {}) {
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
-    if (!row) return;
+    if (!row) return "event_missing";
     const f = loads(row.fields, {});
     if (f.exhibitionStatus?.value === "cancelled" || (f.end?.value && f.end.value < todayKST())) {
       db.run("DELETE FROM gw_source_facts WHERE event_id=? AND field='deferred_naver_search'",[id]);
-      return;
+      return "outside_catalog";
     }
+    allowSearch = allowSearch && isActiveExhibition(f);
     const epoch = Math.floor(Date.now() / (config.interval * 3600000));
     if (epoch !== documentEpoch) { documents.clear(); documentEpoch = epoch; }
     let detail = events.detail(id);
@@ -356,36 +358,21 @@ function createExhibitionRefresh(core, accessibility, {
       detail = events.detail(id);
     };
     if (stillMissing()) await browse([]);
-    if (stillMissing() && allowSearch && config.naverId && config.naverSecret) {
-      const cached = db.get("SELECT candidates,status,fingerprint FROM gw_naver_search WHERE event_id=?",[id]);
-      const key = naver.fingerprint(f);
-      const queryKey = JSON.stringify([f.title?.value,f.venue?.value,f.start?.value?.slice(0,4)]);
-      let candidates = [];
+    let searchError;
+    if (naver.needsSearch(detail) && allowSearch && config.naverId && config.naverSecret) {
       try {
-        if (cached?.fingerprint===key && ["ok","empty"].includes(cached.status)) {
-          candidates=loads(cached.candidates,[]);
-          attempt.search="cached";
-        } else if (queryResults.has(queryKey)) {
-          candidates=await queryResults.get(queryKey);
-          attempt.search="cached";
-        } else if (search.reserve(db,id)) {
-          const request=search.lookup(f.title?.value,f.venue?.value,f.start?.value?.slice(0,4));
-          if(queryResults.size>=250)queryResults.delete(queryResults.keys().next().value);
-          queryResults.set(queryKey,request);
-          candidates=await request;
-          db.run(`INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,?,?,?)
-            ON CONFLICT(event_id) DO UPDATE SET fingerprint=excluded.fingerprint,searched_at=excluded.searched_at,status=excluded.status,candidates=excluded.candidates`,
-          [id,key,now(),candidates.length?"ok":"empty",JSON.stringify(candidates)]);
-          attempt.search="completed";
-        } else attempt.search="daily_limit";
+        const snapshot = loads(db.get("SELECT fields FROM events WHERE id=?",[id])?.fields,{});
+        const { candidates,cached } = await naver.searchEvent(db,id,snapshot,{paced:true,client:search});
+        attempt.search=cached ? "cached" : "completed";
         if(candidates.length) {
-          await sources.enrich(db,id,f,candidates,{...options,stage:"naver_search"});
+          await sources.enrich(db,id,snapshot,candidates,{...options,stage:"naver_search"});
           detail=events.detail(id);
           if(!browsed && stillMissing())await browse(candidates);
         }
       } catch (error) {
-        queryResults.delete(queryKey);
-        attempt.search = error.message.match(/^HTTP_\d+$/u)?.[0] || "failed";
+        const failure = classify(error);
+        attempt.search = failure.code === "NAVER_DAILY_LIMIT" ? "daily_limit" : failure.code;
+        if (["transient","rate_limit","admin_review","config_wait"].includes(failure.type)) searchError=error;
       }
     }
     detail = events.detail(id);
@@ -401,15 +388,34 @@ function createExhibitionRefresh(core, accessibility, {
     attempt.detail = detail.publisherEventUrl ? "known" : "unconfirmed";
     attempt.description = detail.descriptionText ? "known" : "unconfirmed";
     attempt.accessibility = detail.accessibility?.state || "unconfirmed";
-    if (generateEasy && config.aiKey && detail.fields.start?.value && detail.fields.end?.value >= todayKST() &&
-        detail.verifiedSource?.verification !== "official_api" && detail.verifiedSource?.original) {
-      const [status] = await descriptions.generate(id);
-      attempt.easy = status === 200 ? "available" : "failed";
+    if (searchError || attempt.browser === "server_error" || attempt.browser === "browser_error" ||
+        /^HTTP_5\d\d$/u.test(attempt.search || "")) {
+      fact(id,"automatic_refresh",JSON.stringify(attempt));
+      throw searchError || Error("EXHIBITION_REFRESH_TEMPORARY");
     }
-    fact(id,"automatic_refresh",JSON.stringify(attempt));
-    if (attempt.browser === "server_error" || attempt.browser === "browser_error" ||
-        /^HTTP_5\d\d$/u.test(attempt.search || "") || attempt.easy === "failed") throw Error("EXHIBITION_REFRESH_TEMPORARY");
+    db.tx(() => {
+      if (generateEasy && descriptions.queueAutomatic(id)) attempt.easy = "pending";
+      fact(id,"automatic_refresh",JSON.stringify(attempt));
+    });
+    return "source_checked";
   }
-  return { run, verifyFacilityAddress, discoverFacility, close:async () => browser?.close() };
+
+  async function generateEasy(id) {
+    if (!events.exists(id)) return "event_missing";
+    const record = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='automatic_refresh'", [id]);
+    const attempt = loads(record?.value, {});
+    try {
+      const outcome = await descriptions.generateAutomatic(id);
+      fact(id,"automatic_refresh",JSON.stringify({ ...attempt, easy:outcome }));
+      return outcome;
+    } catch (error) {
+      fact(id,"automatic_refresh",JSON.stringify({ ...attempt, easy:"failed" }));
+      throw error;
+    }
+  }
+
+  return { run, generateEasy, scanAutomatic:descriptions.scanAutomatic, queueAutomatic:descriptions.queueAutomatic,
+    naverCandidates:()=>naver.dueSearches(db,events),
+    verifyFacilityAddress, discoverFacility, close:async () => browser?.close() };
 }
 module.exports = { createExhibitionRefresh };

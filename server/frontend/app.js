@@ -460,19 +460,6 @@ async function detail(id) {
   }
 }
 
-async function refreshStatus() {
-  try {
-    const s = await req("/api/status");
-    const active = (s.jobs.queued || 0) + (s.jobs.running || 0) + (s.jobs.retry || 0);
-    const message = !s.apiConfigured ? "전시 정보를 준비하고 있습니다." : active > 0 ? "" : "";
-    notice(message);
-    $("#searchstatus").hidden = !message;
-    await load();
-  } catch (e) {
-    notice("서버 연결 실패: " + e.message);
-  }
-}
-
 $("#searchform").onsubmit = (e) => {
   e.preventDefault();
   page = 1;
@@ -486,26 +473,6 @@ $("#searchform").onsubmit = (e) => {
     }),
 );
 
-$("#online").onclick = async () => {
-  const b = $("#online");
-  b.disabled = true;
-  try {
-    const r = await req("/api/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        q: $("#query").value.trim(),
-        region: selectedRegion,
-      }),
-    });
-    notice(r.message);
-    await refreshStatus();
-  } catch (e) {
-    notice(e.message);
-  } finally {
-    b.disabled = false;
-  }
-};
 $("#prev").onclick = () => {
   page--;
   load();
@@ -578,8 +545,9 @@ $("#reset").onclick = () => {
 };
 
 load();
-refreshStatus();
-setInterval(refreshStatus, 5000);
+notice("");
+load();
+setInterval(load, 5000);
 
 const fontControl = document.querySelector("#fontSize");
 try {

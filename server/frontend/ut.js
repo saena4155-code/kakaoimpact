@@ -1002,17 +1002,21 @@ function workerEditView() {
     <section class="wire-official"><h3>공식 정보</h3><dl>${[["장소", val(e,"venue")],["기간", [val(e,"start"),val(e,"end")].filter(Boolean).join(" ~ ")],["시간", val(e,"hours")]].filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${h(value)}</dd>`).join("")}
     </dl>${officialExhibitionIntro(e)}</section><button class="btn wire-primary wire-editor-save" type="submit" form="worker-edit-form" ${S.easyLoading || S.easySaving ? "disabled" : ""}>저장하기</button></section>`;
 }
+let workerTextRevision = 0;
 async function loadWorkerText() {
   if (S.user?.role !== "worker" || !S.current) return;
+  const id = S.current.id;
+  const revision = ++workerTextRevision;
+  const isCurrentEditor = () => S.page === "detail" && S.tab === "edit" && S.current?.id === id;
   try {
-    const id = S.current.id;
     const d = await api("/api/worker/explanations/" + encodeURIComponent(id));
-    if (S.current?.id === id) {
-      S.workerText = d.text || "";
+    if (isCurrentEditor() && revision === workerTextRevision) {
       S.explanationStatus[id] = { loaded: true, text: (d.text || "").trim() };
+      S.workerText = d.text || "";
       render();
     }
   } catch (e) {
+    if (!isCurrentEditor() || revision !== workerTextRevision) return;
     S.easyError = e.message;
     render();
   }
@@ -1859,6 +1863,7 @@ async function run(action, el) {
         break;
       case "generate-easy": {
         if (S.user?.role !== "worker" || S.tab !== "edit" || !S.current) break;
+        workerTextRevision++;
         const draft = document.querySelector('#worker-edit-form textarea[name="text"]')?.value || "";
         S.workerText = draft;
         S.easyError = "";
@@ -2055,7 +2060,10 @@ async function search({ keepResults = false } = {}) {
   }
 }
 app.addEventListener("input", (e) => {
-  if (e.target.id === "worker-intro") { S.workerText = e.target.value; }
+  if (e.target.id === "worker-intro") {
+    workerTextRevision++;
+    S.workerText = e.target.value;
+  }
   if (e.target.id === "gw-session-title") S.sessionTitle = e.target.value;
 });
 app.addEventListener(

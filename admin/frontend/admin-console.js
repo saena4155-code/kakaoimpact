@@ -71,6 +71,57 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function loadCollectionStatus() {
+  const list = $("collectionStatus");
+  const time = value => value ? new Date(value).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) : "확인 기록 없음";
+  const source = {culture_api:"공공 문화 API",seoul_portal:"서울문화포털",official_venues:"기관 공식 목록"};
+  const state = {success:"성공",partial:"일부 수집",empty:"빈 결과",failed:"실패",retry:"재시도 대기",config_wait:"설정 대기",admin_review:"관리자 확인"};
+  const count = (value,total) => `${value}/${total}건 (${total ? (value/total*100).toFixed(1) : "0.0"}%)`;
+  const item = value => {
+    const li = document.createElement("li");
+    li.textContent = value;
+    return li;
+  };
+  try {
+    const data = await api("collection/status");
+    const c = data.coverage;
+    const jobs = {queued:"대기",running:"진행",done:"완료",retry:"재시도",failed:"실패",config_wait:"설정 대기",admin_review:"관리자 확인"};
+    const expected = [["culture_api","서울"],["culture_api","경기"],["seoul_portal","서울"],["official_venues","서울"],["official_venues","경기"]];
+    const rows = new Map(expected.map(([key,region]) => [key+"/"+region,{source:key,region}]));
+    for (const row of data.collection) rows.set(row.source+"/"+row.region,row);
+    list.replaceChildren(
+      item("공공 API 서울·경기 전체 수집 완료 " + time(data.lastCompleteSync)),
+      ...Array.from(rows.values(),row => item(`${source[row.source]} · ${row.region} · ${state[row.state] || "확인 기록 없음"}` +
+        (row.observed_at ? ` · 최근 시도 ${time(row.observed_at)} · 마지막 성공 ${time(row.last_success)}` : "") +
+        (row.detail?.code ? ` · ${row.detail.code}` : ""))),
+      item("작업 큐 · "+Object.entries(jobs).map(([key,label]) => `${label} ${data.jobs[key] || 0}건`).join(" · ")),
+      item(`노출 전시 · 원문 ${count(c.original,c.total)} · 검증 원문 ${count(c.verified,c.total)} · 쉬운 설명 ${count(c.easy,c.total)}`),
+      item(`이용허락 확인 필요 · 생성 전 ${c.permissionReview}건 · 기존 AI 캐시 ${c.cachedPermissionReview}건`),
+      item("오늘 API 사용량 · " + (data.apiMetrics.map(row =>
+        `${row.provider}/${row.traffic} 요청 ${row.requests} · 성공 ${row.successes} · 실패 ${row.failures} · 한도 초과 ${row.rate_limited}`).join(" / ") || "기록 없음")),
+    );
+  } catch (error) {
+    list.replaceChildren(item("수집 현황을 불러오지 못했어요. " + error.message));
+  }
+}
+
+$("refreshCollectionStatus").onclick = loadCollectionStatus;
+$("collectionSync").onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = true;
+  try {
+    const result = await api("collection/sync", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    $("collectionMessage").textContent = result.message;
+    await loadCollectionStatus();
+  } catch (error) {
+    $("collectionMessage").textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+};
+
 // ========================================
 // 4. 관리자 로그인 상태 확인
 // ========================================
@@ -82,7 +133,7 @@ async function refresh() {
     $("login").hidden = me.authenticated;
     $("panel").hidden = !me.authenticated;
     $("logoutBtn").hidden = !me.authenticated;
-    if (me.authenticated) await Promise.all([loadAccessRequests(), loadRecheckStatus()]);
+    if (me.authenticated) await Promise.all([loadAccessRequests(), loadRecheckStatus(), loadCollectionStatus()]);
   } catch (error) {
     notice(error.message);
   }
@@ -788,9 +839,9 @@ async function loadNaverStatus(id) {
     const [status, detail] = await Promise.all([api("naver/status"), api("naver/event/" + encodeURIComponent(id))]);
     if (current !== id) return;
     $("naverStatus").textContent =
-      `API ${status.configured ? "설정됨" : "미설정"} · 오늘 네이버 검색 ${status.used}회 · 공식 원문 승인 ${status.approved}건` +
+      `API ${status.configured ? "설정됨" : "미설정"} · 오늘 네이버 검색 ${status.used}/${status.dailyLimit}회 · 만료 ${status.expired}건 · 재검색 대기 ${status.pending}건 · 공식 원문 승인 ${status.approved}건` +
       (detail.search
-        ? ` · 이 전시: ${detail.search.status}${detail.search.stale ? " (정보 변경됨)" : ""}`
+        ? ` · 이 전시: ${detail.search.status}${detail.search.stale ? " (캐시 만료 또는 정보 변경)" : ""}`
         : " · 이 전시: 미검색");
     showCandidates(detail.search?.candidates || []);
     const source = detail.approved || detail.draft;

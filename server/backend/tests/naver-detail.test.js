@@ -121,10 +121,10 @@ test("공식 목록, 공공 상세, 네이버 검색을 순서대로 쓰고 URL 
     db.run("INSERT INTO links VALUES(?, 'csv:TEST')", [id]);
     if (id !== "three") {
       db.run("INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,?,'empty','[]')",
-        [id, fingerprint(fields), "2026-11-20"]);
+        [id, naver.cacheState(db,id,fields).identity.key, new Date().toISOString()]);
     } else {
       db.run("INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates) VALUES(?,?,?,'ok',?)",
-        [id, fingerprint(fields), "2026-11-20", JSON.stringify([{ url: "https://museum.go.kr/three" }])]);
+        [id, naver.cacheState(db,id,fields).identity.key, new Date().toISOString(), JSON.stringify([{ url: "https://museum.go.kr/three" }])]);
     }
   }
   const lookup = t.mock.method(naver, "lookup", async () => { throw Error("Unexpected search"); });

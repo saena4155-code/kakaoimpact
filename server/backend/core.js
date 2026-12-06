@@ -38,8 +38,10 @@ function validPeriod(f) {
     throw Error("잘못된 전시 기간입니다. 기간 변경은 함께 승인하세요.");
 }
 function createCore(db) {
+  const approvedField = (id,key,field) => ["administrator","super-admin","poster-ocr"].includes(field?.actor) || !!db.get(
+    "SELECT 1 FROM changes WHERE event_id=? AND field=? AND actor IN ('administrator','super-admin') LIMIT 1", [id,key]);
   function review(kind, target, field, base, proposed, evidence) {
-    const pending = db.all("SELECT proposed FROM reviews WHERE kind=? AND target=? AND field=? AND status='pending'", [
+    const pending = db.all("SELECT base,proposed FROM reviews WHERE kind=? AND target=? AND field=? AND status='pending'", [
       kind,
       target,
       field,
@@ -47,7 +49,8 @@ function createCore(db) {
     if (
       pending.some((r) => {
         const p = loads(r.proposed, {});
-        return p.value === proposed.value && p.url === proposed.url;
+        return (loads(r.base)?.value ?? null) === (base?.value ?? null) &&
+          p.value === proposed.value && (p.url || p.source?.url) === (proposed.url || proposed.source?.url);
       })
     )
       return;
@@ -72,6 +75,11 @@ function createCore(db) {
       now(),
     ]);
   }
+  function saveVerifiedOriginal(id, text, url, verification) {
+    db.run(`INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES(?,?,?,?,?)
+      ON CONFLICT(event_id) DO UPDATE SET original=excluded.original,source_url=excluded.source_url,
+      verification=excluded.verification,verified_at=excluded.verified_at`, [id,text,url,verification,now()]);
+  }
   function merge(seq, values, source, actor = "api", existingId) {
     return db.tx(() => {
       const id = existingId || "culture:" + seq,
@@ -85,10 +93,8 @@ function createCore(db) {
           now(),
           now(),
         ]);
-      const approvedField = key => ["administrator","super-admin","poster-ocr"].includes(f[key]?.actor) || db.get(
-        "SELECT 1 FROM changes WHERE event_id=? AND field=? AND actor IN ('administrator','super-admin') LIMIT 1", [id,key]);
-      const start = (!approvedField("start") && values.start) || f.start?.value,
-        end = (!approvedField("end") && values.end) || f.end?.value;
+      const start = (!approvedField(id,"start",f.start) && values.start) || f.start?.value,
+        end = (!approvedField(id,"end",f.end) && values.end) || f.end?.value;
       const bad = (start && !validDate(start)) || (end && !validDate(end)) || (start && end && start > end);
       for (const [k, input] of Object.entries(values)) {
         let value = input;
@@ -106,7 +112,11 @@ function createCore(db) {
           continue;
         const old = f[k],
           next = { value, source, checkedAt: now(), actor };
-        if (old && approvedField(k)) continue;
+        if (old && approvedField(id,k,old)) continue;
+        if (actor === "api" && (old?.source?.officialListing || ["official_website","seoul_culture_portal"].includes(old?.actor))) {
+          if (old.value !== value) review("field",id,k,old,next,source);
+          continue;
+        }
         const publicUpdate = actor === "api" && old?.actor === "api" &&
           ["start","end","price","phone","hours","description","eventUrl","exhibitionStatus"].includes(k);
         if (existingId && !publicUpdate && old?.value && !/^(?:정보 미확인|미확인|미정|없음|-|null)$/iu.test(String(old.value).trim())) continue;
@@ -130,22 +140,24 @@ function createCore(db) {
       return id;
     });
   }
-  function enqueue(kind, payload, dedupe = null, force = false) {
+  function enqueue(kind, payload, dedupe = null, force = false, nextAt = 0) {
     const stable = Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)));
     const key = dedupe || kind + ":" + JSON.stringify(stable);
     db.tx(() => {
       const row = db.get("SELECT * FROM jobs WHERE dedupe=?", [key]);
+      const queuedAt = now();
       if (!row)
-        db.run("INSERT INTO jobs(kind,payload,dedupe,updated) VALUES(?,?,?,?)", [
+        db.run("INSERT INTO jobs(kind,payload,dedupe,updated,created_at,enqueued_at,next_at) VALUES(?,?,?,?,?,?,?)", [
           kind,
           JSON.stringify(payload),
           key,
-          now(),
+          queuedAt, queuedAt, queuedAt,nextAt,
         ]);
       else if (force && ["done", "failed"].includes(row.status))
-        db.run("UPDATE jobs SET payload=?,status='queued',attempts=0,next_at=0,last_error=NULL,updated=? WHERE id=?", [
-          JSON.stringify(payload),
-          now(),
+        db.run(`UPDATE jobs SET payload=?,status='queued',attempts=0,next_at=?,last_error=NULL,updated=?,enqueued_at=?,
+          started_at=NULL,finished_at=NULL,completion_reason=NULL,recovery_count=0 WHERE id=?`, [
+          JSON.stringify(payload),nextAt,
+          queuedAt, queuedAt,
           row.id,
         ]);
     });
@@ -172,7 +184,11 @@ function createCore(db) {
       }
       for (const r of rs) {
         db.run("UPDATE reviews SET status='approved',decided=? WHERE id=?", [now(), r.id]);
-        change(r.target, r.field, loads(r.base), loads(r.proposed), loads(r.evidence), "administrator");
+        const proposed = loads(r.proposed);
+        const evidence = loads(r.evidence);
+        if (r.field === "description" && evidence?.officialListing && proposed?.source?.url)
+          saveVerifiedOriginal(r.target,proposed.value,proposed.source.url,"human_verified");
+        change(r.target, r.field, loads(r.base), proposed, evidence, "administrator");
       }
     });
   }
@@ -210,6 +226,6 @@ function createCore(db) {
     }).format(new Date());
     db.run("INSERT INTO usage VALUES(?,?,1) ON CONFLICT(day,kind) DO UPDATE SET count=count+1", [day, kind]);
   }
-  return { db, merge, enqueue, review, approveMany, decide, usage };
+  return { db, merge, enqueue, review, change, approvedField, saveVerifiedOriginal, approveMany, decide, usage };
 }
 module.exports = { createCore, now, loads, ident, validDate };

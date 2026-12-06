@@ -1,6 +1,7 @@
 const { XMLParser, XMLValidator } = require("fast-xml-parser");
 const network = require("./network");
 const { config } = require("./config");
+const { apiError, trackedRequest } = require("./api-policy");
 const { validDate } = require("./core");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
@@ -26,17 +27,18 @@ function parseXml(raw) {
     parseTagValue: false,
     trimValues: true,
   }).parse(text);
-  const code = find(root, "resultCode"),
-    msg = find(root, "resultMsg");
-  if (code !== undefined && !["00", "000", "0000", "0", "200", "INFO-000"].includes(String(code)))
-    throw Error("API_RESULT_" + code + ": " + String(msg || "").slice(0, 100));
-  const gateway = find(root, "returnAuthMsg") || find(root, "errMsg");
-  if (gateway) throw Error("API_AUTH_OR_GATEWAY_ERROR: " + String(gateway).slice(0, 100));
+  const gateway = Boolean(find(root, "returnAuthMsg") || find(root, "errMsg"));
+  const code = String(find(root, "returnReasonCode") ?? find(root, "resultCode") ?? "");
+  if (code === "22") throw Error("API_RATE_LIMIT");
+  if (["20","21","30","31","32"].includes(code)) throw Error("API_AUTH_ERROR");
+  if (["01","02","04","05"].includes(code)) throw Error("API_UPSTREAM_ERROR");
+  if (gateway) throw Error("API_AUTH_OR_GATEWAY_ERROR");
+  if (code && !["00", "000", "0000", "0", "200", "INFO-000"].includes(code)) throw Error("API_RESULT_ERROR");
   const data = find(root, "items");
   let items = data?.item || [];
   if (!Array.isArray(items)) items = [items];
   const total = find(root, "totalCount");
-  if (total === undefined && !items.length && code === undefined) throw Error("UNRECOGNIZED_API_XML");
+  if (total === undefined && !items.length && !code) throw Error("UNRECOGNIZED_API_XML");
   if (total !== undefined && !/^\d+$/.test(String(total))) throw Error("INVALID_TOTAL_COUNT");
   return { items, total: total === undefined ? null : Number(total) };
 }
@@ -80,8 +82,7 @@ function fields(row) {
 }
 function createCultureAPI(core, transport = network.request) {
   async function call(operation, params) {
-    if (!config.apiKey) throw Error("DATA_SERVICE_KEY_MISSING");
-    core.usage("api");
+    if (!config.apiKey) throw apiError("DATA_SERVICE_KEY_MISSING", "culture");
     const u = new URL("https://apis.data.go.kr/B553457/cultureinfo/" + operation);
     let key = config.apiKey;
     try {
@@ -90,11 +91,11 @@ function createCultureAPI(core, transport = network.request) {
     u.searchParams.set("serviceKey", key);
     for (const [k, v] of Object.entries(params))
       if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
-    const r = await transport(u.href, {
-      hosts: ["apis.data.go.kr"],
-      limit: 8000000,
+    return trackedRequest(core.db, "culture", async () => {
+      core.usage("api");
+      const r = await transport(u.href, { hosts: ["apis.data.go.kr"], limit: 8000000 });
+      return parseXml(r.raw);
     });
-    return parseXml(r.raw);
   }
   return {
     listing(page = 1, q = "", region = "", from = "", to = "", realmCode = "D000") {

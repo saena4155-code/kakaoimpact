@@ -20,14 +20,14 @@ const { createWorker } = require("./worker");
 const { createAuth } = require("./auth");
 const { createSocial } = require("./social-oauth");
 const { startAccessibilityRefresh } = require("./accessibility-refresh");
-const { createEvents } = require("./events");
+const { createEvents, publicExhibition } = require("./events");
 const { createCards } = require("./cards");
 const { retryKakaoUnlink } = require("./account-withdrawal");
 const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
-const { httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
+const { HttpError, httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
 const { createSuperAdmin } = require("../../admin/backend/super-admin");
 const { handleAdminRoute } = require("../../admin/backend/routes");
 
@@ -207,11 +207,24 @@ function handler(
   auth = createAuth(core.db),
   accessibility = createAccessibilityStore(core.db),
   naverAuto,
+  superAdmin = createSuperAdmin(),
 ) {
   const db = core.db;
-  const superAdmin = createSuperAdmin(db);
   const oauthStartLimit = rateLimiter(30, 5 * 60 * 1000);
   const authLimit = rateLimiter(10, 15 * 60 * 1000); // 가입·로그인: 15분 10회
+  const collectionLimit = rateLimiter(5, 15 * 60 * 1000);
+  const adminSearchLimit = rateLimiter(10,60*1000);
+  const adminSearches = new Set();
+  async function runAdminSearch(id,task) {
+    if (adminSearches.has(id)) throw httpError(409,"이미 이 전시를 검색하고 있어요.");
+    if (!adminSearchLimit("super-admin")) throw httpError(429,"검색 요청이 많아요. 잠시 후 다시 시도해 주세요.");
+    adminSearches.add(id);
+    try {
+      return await task();
+    } finally {
+      adminSearches.delete(id);
+    }
+  }
 
   const events = createEvents(db, accessibility);
   const cards = createCards(db, events);
@@ -288,7 +301,7 @@ function handler(
       if (await easy.route(ctx)) return;
 
       // ── 여기부터는 쿠키를 쓰므로 Host가 PUBLIC_ORIGINS에 있어야 한다
-      if (!origin) throw httpError(403, "허용되지 않은 Host입니다. PUBLIC_ORIGINS를 확인하세요.");
+      if (!origin) throw httpError(403,"허용되지 않은 서비스 주소입니다.");
       const sessionCookie = (token, expiresAt) => cookie(SESSION_COOKIE, token, secondsUntil(expiresAt), secure);
       const clearSession = cookie(SESSION_COOKIE, "", 0, secure);
       const stateCookie = (value, maxAge) => cookie(STATE_COOKIE, value, maxAge, secure, "/api/oauth");
@@ -298,7 +311,10 @@ function handler(
       if (await play.route(ctx)) return;
 
       // 관리자 API는 별도 관리자 백엔드에서 처리
-      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute(ctx, superAdmin, db, accessibility, naverAuto); // await: 오류가 아래 catch로 오도록(없으면 서버가 죽음)
+      if (u.pathname.startsWith("/api/super-admin/")) return await handleAdminRoute({
+        ...ctx, scheduleCollection: worker.schedule, allowCollection: () => collectionLimit("super-admin"),
+        collectionStatus: () => events.status(accessibilityAPI), eventDiagnostics: events.diagnostics, easy, events, runAdminSearch,
+      }, superAdmin, db, accessibility, naverAuto);
 
       // ── 소셜 로그인 (OAuth): 시작 → 제공자 로그인 → 콜백에서 쿠키 발급 후 afterLogin()으로 이동
       if (u.pathname === MOBILE_OAUTH_PATH) {
@@ -413,27 +429,19 @@ function handler(
         );
       }
 
-      // ── 공공 API 수집 요청
-      if (req.method === "POST") {
-        if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
-        if (u.pathname !== "/api/search") throw httpError(404, "NOT_FOUND");
-        if (!config.apiKey) throw httpError(503, ".env에 DATA_SERVICE_KEY를 설정하고 재시작하세요.");
-        const input = await readJson(req, 2048, "입력이 너무 큽니다.");
-        const q = String(input.q || "").trim();
-        const region = String(input.region || "").trim();
-        if (q.length > 100 || region.length > 30) throw httpError(400, "검색 조건이 너무 깁니다.");
-        worker.schedule(q, region);
-        return send({ queued: true, message: "공공 API 수집 작업을 등록했습니다. 완료되면 목록에 반영됩니다." }, 202);
-      }
+      if (req.method === "POST") throw httpError(404, "NOT_FOUND");
       // HEAD는 공개 정적 파일에만 허용한다(GET과 같은 헤더, 본문은 Node가 생략). API·세션 경로는 그대로 405.
       if (req.method === "HEAD" && STATIC[u.pathname]) return await serveStatic(req, u, send, res);
       if (req.method !== "GET") throw httpError(405, "METHOD_NOT_ALLOWED");
 
       // ── 조회 API (DB만 읽음)
-      if (u.pathname === "/api/status") return send(events.status(accessibilityAPI));
-      if (u.pathname === "/api/events") return send(events.list(u.searchParams));
+      if (u.pathname === "/api/status") return send({ ok: true });
+      if (u.pathname === "/api/events") {
+        const list = events.list(u.searchParams);
+        return send({...list,items:list.items.map(publicExhibition)});
+      }
       if (u.pathname.startsWith("/api/events/"))
-        return send(events.detail(decodeURIComponent(u.pathname.slice("/api/events/".length))));
+        return send(publicExhibition(events.detail(decodeURIComponent(u.pathname.slice("/api/events/".length)))));
 
       // 예전 앱 주소(이미 보낸 초대 링크 ?join= 포함)는 쿼리를 그대로 붙여 /main으로 보낸다.
       if (u.pathname === "/ut" || u.pathname === "/ut.html") return redirect("/main" + u.search);
@@ -447,9 +455,9 @@ function handler(
       return await serveStatic(req, u, send, res);
     } catch (e) {
       if (res.headersSent) return res.end();
-      if (e.status) return send({ error: e.message }, e.status); // 예상된 오류(검증 실패 등)
-      console.error(redact(e.message));
-      send({ error: "처리 오류입니다. 관리자 jobs 명령과 서버 로그를 확인하세요." }, 500);
+      if (e instanceof HttpError) return send({error:e.message},e.status);
+      console.error("HTTP 요청 처리 중 예상하지 못한 오류");
+      send({error:"요청을 처리하지 못했어요."},500);
     }
   };
 }
@@ -465,9 +473,12 @@ async function main() {
   // 새 전시가 저장되면 그 장소의 배리어프리를 바로 판정해 둔다(24시간 갱신을 기다리지 않음).
   const refresh = require("./exhibition-refresh").createExhibitionRefresh(core, accessibility);
   const worker = createWorker(core, createCultureAPI(core), createAI(core), {
-    onEventSaved: accessibility.forEvent, refreshExhibition:refresh.run,
+    onEventSaved: accessibility.forEvent, refreshExhibition:refresh.run, generateEasy:refresh.generateEasy,
+    scanAutomaticEasy:refresh.scanAutomatic,
+    queueAutomaticEasy:refresh.queueAutomatic,
+    naverCandidates:refresh.naverCandidates,
   });
-  const naverAuto = require("../../admin/backend/naver-auto").createRunner(db);
+  const naverAuto = require("../../admin/backend/naver-auto").createRunner(db,{queue:worker.scheduleNaver});
   const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto));
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
