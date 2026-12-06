@@ -104,3 +104,25 @@ test("OCR paragraphs can be approved, cancelled and rejected without changing ex
     ["approve","cancel","reject"]);
   assert.deepEqual(eventData(),before);
 });
+
+test("approved official image intro becomes a separate candidate and cancellation withdraws it",t=>{
+  const {db,core,event,eventData,decide}=setup(t);
+  const original="기존 공식 홈페이지의 전시 소개 문구는 그대로 보존합니다.";
+  core.saveVerifiedOriginal(event,original,"https://example.org/detail","human_verified");
+  const before=eventData();
+  const text="이번 전시는 도시의 기억을 살펴봅니다. 지도와 그림을 통해 시간의 흐름을 표현합니다.";
+  const paragraph={id:"paragraph:1",label:"전시 소개 · 돈의문",text,quote:text,box:[0,10,900,100]};
+  db.run("UPDATE gw_poster_reviews SET result=json_set(result,'$.paragraphs',json(?),'$.imageUrl',?) WHERE id=1",
+    [JSON.stringify([paragraph]),"https://example.org/image.jpg"]);
+  assert.equal(decide("paragraph:1","approve").originalLinked,true);
+  const originals=require("../korean-originals");
+  const candidate=originals.originalsFor(db,event)[0];
+  assert.equal(candidate.evidence.kind,"official_image_ocr");
+  assert.equal(candidate.approved_at,null);
+  assert.deepEqual(eventData(),before);
+  assert.equal(originals.approveKoreanOriginal(db,event,before,{sourceUrl:candidate.source_url,
+    bodyHash:candidate.body_hash,channel:candidate.channel}),true);
+  decide("paragraph:1","cancel");
+  assert.equal(originals.approvedKoreanOriginal(db,event,before),undefined);
+  assert.equal(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?",[event]).original,original);
+});

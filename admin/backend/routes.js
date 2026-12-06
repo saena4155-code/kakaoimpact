@@ -239,7 +239,17 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     if (input.confirmed !== true) throw httpError(400, "공식 출처를 직접 확인하고 승인해야 합니다.");
     const social = require("../../server/backend/facility-social");
     if (social.instagram(source)) throw httpError(400,"인스타그램 게시물은 시설 공식 인스타그램 영역에서 등록하고 승인해 주세요.");
+    const previous=db.get("SELECT * FROM gw_verified_sources WHERE event_id=?",[id]);
+    if (publicExhibitionUrl(source)!==publicExhibitionUrl(previous?.source_url)) {
+      const {compare}=require("./naver-auto").browserInput(db,id,events.easySource(id).fields);
+      const checked=await require("../../server/backend/detail-verification").inspectDetail(source,compare);
+      if (checked.state!=="verified") throw httpError(422,"공식 상세 URL의 접근과 전시 일치를 확인하지 못했습니다.");
+      source=checked.final;
+    }
     db.tx(() => {
+    db.run("INSERT INTO changes(event_id,field,old_value,new_value,source,actor,created) VALUES(?,?,?,?,?,?,?)",
+      [id,"verified_source",JSON.stringify(previous || null),JSON.stringify({source_url:source,original}),
+        "super-admin","super-admin",new Date().toISOString()]);
     db.run(
       "INSERT INTO gw_verified_sources(event_id,original,source_url,verification,verified_at) VALUES(?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET original=excluded.original,source_url=excluded.source_url,verification=excluded.verification,verified_at=excluded.verified_at",
       [id, original, source, "human_verified", new Date().toISOString()],
@@ -314,8 +324,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     const fields = loads(row.fields, {});
     if (fields.description?.value) fields.description.value = cleanExhibitionDescription(fields.description.value);
     if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
-    const descriptionText = cleanExhibitionDescription(row.original) || fields.description?.value || "";
     const exhibition=events.detail(id);
+    const descriptionText=exhibition.descriptionText;
     const {permission,cacheVisible,cacheLinked,cacheRestrictionLinked,cacheReview,cached,legacyCache,status:easyStatus,manual} = easy.inspectAutomatic(id);
     const quality = {
       snapshots:db.all("SELECT operation,external_id,fields,received_at FROM gw_public_api_snapshots WHERE event_id=? ORDER BY operation",[id])
@@ -387,6 +397,9 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     const allowed = [
       "title",
       "description",
+      "artist",
+      "hours",
+      "phone",
       "venue",
       "address",
       "start",
@@ -406,15 +419,33 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     if (!keys.length || keys.some((k) => !allowed.includes(k))) throw httpError(400, "허용되지 않은 수정 항목입니다.");
     if (keys.some((k) => typeof input.values[k] !== "string" || input.values[k].length > 5000))
       throw httpError(400, "값은 5000자 이내 문자열이어야 합니다.");
+    const snapshot = db.get("SELECT fields FROM events WHERE id=?", [id]);
+    if (!snapshot) throw httpError(404, "전시를 찾지 못했습니다.");
+    const stored = loads(snapshot.fields, {});
+    let verifiedUrl = "";
+    if (Object.hasOwn(input.values,"url") && input.values.url.trim() &&
+        (stored.url?.value || "") !== input.values.url.trim()) {
+      const {publicExhibitionDetailUrl}=require("../../server/backend/exhibition-url");
+      const candidate=publicExhibitionDetailUrl(input.values.url.trim());
+      if (!candidate) throw httpError(400,"공개 전시 상세 URL을 입력해 주세요.");
+      const proposed={...stored};
+      for (const key of ["title","venue","start","end"]) if (Object.hasOwn(input.values,key))
+        proposed[key]={value:input.values[key]};
+      const {compare}=require("./naver-auto").browserInput(db,id,proposed);
+      const checked=await require("../../server/backend/detail-verification").inspectDetail(candidate,compare);
+      if (checked.state!=="verified") throw httpError(422,"공식 상세 URL의 접근과 전시 일치를 확인하지 못했습니다.");
+      verifiedUrl=checked.final;
+    }
     db.tx(() => {
       const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
       if (!row) throw httpError(404, "전시를 찾지 못했습니다.");
+      if (row.fields!==snapshot.fields) throw httpError(409,"전시 정보가 변경됐습니다. 다시 조회해 주세요.");
       const fields = loads(row.fields, {});
       for (const k of keys) {
         const before = String(fields[k]?.value || "");
         const next = k === "description" ? cleanExhibitionDescription(input.values[k]) : input.values[k];
         if (before === next) continue;
-        fields[k] = { ...(fields[k] && typeof fields[k] === "object" ? fields[k] : {}), value: next };
+        fields[k] = { ...(fields[k] && typeof fields[k] === "object" ? fields[k] : {}), value: next, actor:"super-admin" };
         db.run("INSERT INTO changes(event_id,field,old_value,new_value,source,actor,created) VALUES(?,?,?,?,?,?,?)", [
           id,
           k,
@@ -426,6 +457,11 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
         ]);
       }
       db.run("UPDATE events SET fields=? WHERE id=?", [JSON.stringify(fields), id]);
+      if (verifiedUrl) db.run(`INSERT INTO gw_source_facts VALUES(?,'administrator_detail',?,?,?)
+        ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at`,
+        [id,verifiedUrl,input.values.url.trim(),new Date().toISOString()]);
+      if (Object.hasOwn(input.values,"url") && !input.values.url.trim())
+        db.run("DELETE FROM gw_source_facts WHERE event_id=? AND field='administrator_detail'",[id]);
     });
     return send({ ok: true });
   }

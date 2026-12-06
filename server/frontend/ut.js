@@ -1024,12 +1024,17 @@ function detailView() {
       ["location", "위치", [facilityName(e), subVenue(e)].filter(Boolean).join(" · ")],
       ["calendar-color", "기간", period],
       ["person", "작가", val(e, "artist")],
+      ["location", "주소", val(e, "address")],
+      ["calendar-color", "관람 시간", val(e, "hours")],
+      ["", "요금", val(e, "price")],
+      ["", "문의", val(e, "phone")],
     ].filter(([, , value]) => value);
     return `<section class="gw-pdetail"><header class="gw-pfind-head"><button type="button" class="back" data-action="page" data-value="search" aria-label="전시 목록으로 돌아가기"><span class="ds-icon ds-icon-mask ds-icon-back" aria-hidden="true"></span></button><h2>전시 상세</h2><span aria-hidden="true"></span></header>
       <div class="gw-pdetail-poster">${poster(e, "photo")}</div>
       <h1 class="gw-pdetail-title">${h(val(e, "title"))}</h1>
-      ${facts.length ? `<dl class="gw-pdetail-facts">${facts.map(([icon, label, value]) => `<div><dt><span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>${label}</dt><dd>${h(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${facts.length ? `<dl class="gw-pdetail-facts">${facts.map(([icon, label, value]) => `<div><dt>${icon ? `<span class="ds-icon ds-icon-${icon}" aria-hidden="true"></span>` : ""}${label}</dt><dd>${h(value)}</dd></div>`).join("")}</dl>` : ""}
       <div class="gw-pdetail-wish">${proposalButton(e)}</div>
+      ${safeHttpUrl(e.publisherEventUrl) ? `<a class="gw-text-link" href="${h(safeHttpUrl(e.publisherEventUrl))}" target="_blank" rel="noopener noreferrer">공식 전시 안내 (새 창)</a>` : ""}
       <section class="gw-pdetail-easy" aria-labelledby="gw-pdetail-easy-title"><h2 id="gw-pdetail-easy-title">쉬운 소개</h2>${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : `<p class="gw-pdetail-empty">${({source_missing:"한국어 전시 소개를 아직 찾지 못했어요.",permission_review:"쉬운 소개를 만들 수 있는지 확인하고 있어요.",generation_pending:"쉬운 소개를 준비하고 있어요."})[e.easyExplanationStatus] || "쉬운 소개가 아직 없어요."}</p>`}</section>
     </section>`;
   }

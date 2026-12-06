@@ -290,13 +290,19 @@ function createExhibitionRefresh(core, accessibility, {
     return collectPosterEvidence(id,pageUrl,[page.poster],reviewPoster,posterRequest);
   }
 
-  async function run(id, {generateEasy = true, allowSearch = true} = {}) {
+  async function run(id, {generateEasy = true, allowSearch = true, basicsOnly = false} = {}) {
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!row) return "event_missing";
     const f = loads(row.fields, {});
     if (f.exhibitionStatus?.value === "cancelled" || (f.end?.value && f.end.value < todayKST())) {
       db.run("DELETE FROM gw_source_facts WHERE event_id=? AND field='deferred_naver_search'",[id]);
       return "outside_catalog";
+    }
+    if (basicsOnly) {
+      if (!isActiveExhibition(f)) return "outside_catalog";
+      const result=await sources.collectDirect(db,id,f,{admissionOnly:true});
+      fact(id,"basic_info_refresh",JSON.stringify({result}));
+      return result;
     }
     allowSearch = allowSearch && isActiveExhibition(f);
     const epoch = Math.floor(Date.now() / (config.interval * 3600000));

@@ -189,7 +189,7 @@ test("추천 분류는 현재·예정 전시의 새 입력만 등록하고 실�
   const makeWorker = () => createWorker(core, {
     detail: async () => ({}),
   }, { features: async ({ title }) => { calls.push(title); return []; } }, {
-    refreshExhibition: async (id) => refreshed.push(id),
+    refreshExhibition: async (id,options) => { if(!options?.basicsOnly) refreshed.push(id); },
   });
   const jobs = () => db.all("SELECT id,status,payload,completion_reason FROM jobs WHERE kind='features' ORDER BY id");
   const originalJobs = jobs().map(({ id }) => id);
@@ -353,4 +353,21 @@ test("쉬운 설명 429 재시도는 원문 보완을 다시 실행하지 않는
   assert.equal(JSON.parse(db.get("SELECT value FROM gw_source_facts WHERE field='automatic_refresh'").value).easy, "api_success");
   assert.equal(collections, 1);
   assert.equal(generations, 2);
+});
+
+test("basic info refresh queues incomplete active exhibitions without a search key and respects the retry window",t=>{
+  const db=openDatabase(":memory:");
+  t.after(()=>db.close());
+  const core=createCore(db),today=todayKST();
+  const vals={title:"기본 정보 전시",venue:"한빛미술관",region:"서울",genre:"전시",start:today,end:today,address:"서울시 한빛로 10"};
+  const missing=core.merge("basic-missing",vals,{provider:"fixture"});
+  core.merge("basic-complete",{...vals,title:"완료 전시",price:"무료",hours:"10:00~18:00",phone:"02-555-1234"},{provider:"fixture"});
+  const delayed=core.merge("basic-delayed",{...vals,title:"다음 주 재확인 전시"},{provider:"fixture"});
+  db.run("INSERT INTO gw_source_facts VALUES(?,'basic_info_refresh','{}','',?)",[delayed,new Date().toISOString()]);
+  const {createWorker}=require("../worker");
+  const worker=createWorker(core,{},{},{refreshExhibition:async()=>{}});
+  assert.deepEqual(worker.scheduleMissingBasics(today),[missing]);
+  assert.deepEqual(worker.scheduleMissingBasics(today),[]);
+  assert.deepEqual(JSON.parse(db.get("SELECT payload FROM jobs WHERE dedupe=?",["refresh-basic-info:"+missing]).payload),
+    {event:missing,basicsOnly:true});
 });

@@ -28,7 +28,7 @@ const year = (s) => Number(day(s).slice(0, 4)) || 0;
 const years = (s) => [...String(s || "").matchAll(/(?:19|20)\d{2}/g)].map((m) => Number(m[0]));
 const known = (f, k) => {
   const x = val(f, k);
-  return x && !/^(정보 미확인|미확인|없음|미정|-|null)$/i.test(x);
+  return x && !/^(?:정보\s*미확인|미확인|없음|미정|[-–—]|null)$/iu.test(x);
 };
 function trustedCulture(f) {
   const d = f.description;
@@ -536,7 +536,7 @@ async function enrich(db, id, f, candidates, {
         facts[key] = { value, url: sources[0].url, priority };
     }
     if (admissionOnly) {
-      const missing = Object.fromEntries(["price", "phone"].filter((key) => facts[key] && !known(latest, key))
+      const missing = Object.fromEntries(["price", "phone", "hours", "address", "start", "end"].filter((key) => facts[key] && !known(latest, key))
         .map((key) => [key, facts[key]]));
       saveFacts(db, id, latest, missing);
       Object.assign(f, latest);
@@ -581,9 +581,10 @@ async function enrich(db, id, f, candidates, {
 }
 async function collectDirect(db, id, fields, { seen = new Set(), documents = new Map(), protectEdits = false, refresh = false, admissionOnly = false } = {}) {
   const options = { protectEdits, refresh, seen, documents, admissionOnly };
-  const filled = () => admissionOnly && known(fields, "price") && known(fields, "phone");
+  const filled = () => admissionOnly && ["price","phone","hours","address"].every(key=>known(fields,key));
   const confirmed = db.get(`SELECT source_url FROM gw_source_facts WHERE event_id=?
-    AND field IN ('official_detail','linked_exhibition_detail') ORDER BY checked_at DESC LIMIT 1`, [id])?.source_url;
+    AND field IN ('administrator_detail','official_detail','linked_exhibition_detail')
+    ORDER BY field='administrator_detail' DESC,checked_at DESC LIMIT 1`, [id])?.source_url;
   const official = await enrich(db, id, fields, confirmed ? [{ url:confirmed, confirmedDetail:true }] : [],
     { ...options, registeredOnly: true, stage: "official_website" });
   if (official === "official_website" || official === "manual_skip" || filled()) return official;
@@ -628,7 +629,7 @@ function createRunner(db, { queue } = {}) {
         const f = JSON.parse(row.fields || "{}");
         const usableIntro = cleanExhibitionDescription(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?", [row.id])?.original) ||
           cleanExhibitionDescription(f.description?.value);
-        if (fillOnly && usableIntro && known(f, "price") && known(f, "phone")) {
+        if (fillOnly && usableIntro && ["price","phone","hours","address"].every(key=>known(f,key))) {
           progress.skipped++;
           continue;
         }

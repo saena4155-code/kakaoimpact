@@ -178,3 +178,24 @@ test("관리자 로그인 실패·미로그인 요청은 오류 응답만 주고
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("admin basic info saves blank fields and only publishes a verified replacement link",async t=>{
+  const {origin,good}=await qualityServer(t);
+  const verifier=require("../detail-verification");
+  const next="https://museum.example/exhibition/replacement";
+  t.mock.method(verifier,"inspectDetail",async url=>url===next ?
+    {state:"verified",final:url} : {state:"content_mismatch"});
+  const base=origin+"/api/super-admin/event/"+encodeURIComponent(good);
+  const headers={Cookie:"gw_super_admin=fixture-admin",Origin:origin,"Content-Type":"application/json"};
+  const put=values=>fetch(base,{method:"PUT",headers,body:JSON.stringify({values})});
+  const read=async()=>await (await fetch(base,{headers})).json();
+  const values={artist:"장인선",hours:"10:00~18:00",price:"무료",phone:"02-3274-8610",
+    description:"도시의 기억을 살펴보는 전시입니다.",url:next};
+  assert.equal((await put(values)).status,200);
+  const result=await read();
+  for(const [key,value] of Object.entries(values)) assert.equal(result.fields[key].value,value);
+  assert.equal(result.descriptionText,values.description);
+  assert.equal(result.quality.detailUrl,next);
+  assert.equal((await put({url:"https://museum.example/exhibition/unrelated"})).status,422);
+  assert.equal((await read()).quality.detailUrl,next);
+});

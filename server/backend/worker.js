@@ -39,6 +39,31 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
   };
   const event = (id) => db.get("SELECT * FROM events WHERE id=?", [id]);
 
+  function scheduleMissingBasics(today=todayKST(), at=Date.now()) {
+    if (!hooks.refreshExhibition) return [];
+    const dueSince=new Date(at-7*86400000).toISOString();
+    return db.tx(()=>{
+      const ids=[];
+      const rows=db.all(`SELECT e.id,e.fields FROM events e
+        LEFT JOIN jobs j ON j.dedupe='refresh-exhibition:'||e.id
+        LEFT JOIN jobs b ON b.dedupe='refresh-basic-info:'||e.id
+        LEFT JOIN gw_source_facts f ON f.event_id=e.id AND f.field='basic_info_refresh'
+        WHERE (j.id IS NULL OR j.status IN ('done','failed'))
+          AND (b.id IS NULL OR b.status IN ('done','failed')) AND (f.checked_at IS NULL OR f.checked_at<=?)
+        ORDER BY f.checked_at,e.id`,[dueSince]);
+      for (const row of rows) {
+        const fields=loads(row.fields,{});
+        if (!isActiveExhibition(fields,today) || !["hours","price","phone","address"].some(key=>
+          /^(?:정보\s*미확인|미확인|미정|없음|null|[-–—])?$/iu.test(String(fields[key]?.value || "").trim()))) continue;
+        core.enqueue("refresh_exhibition",{event:row.id,basicsOnly:true},"refresh-basic-info:"+row.id,true,
+          at/1000+ids.length*60);
+        ids.push(row.id);
+        if (ids.length>=10) break;
+      }
+      return ids;
+    });
+  }
+
   function scheduleNaver() {
     if (!hooks.naverCandidates || !config.naverId || !config.naverSecret) return [];
     const due = hooks.naverCandidates();
@@ -275,6 +300,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
     } else if (kind === "korean_original") {
       return hooks.koreanOriginals.run(p.event);
     } else if (kind === "refresh_exhibition") {
+      if (p.basicsOnly) return hooks.refreshExhibition(p.event,{basicsOnly:true});
       const deferred = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='deferred_naver_search'",[p.event]);
       const resuming = deferred?.value && deferred.value < todayKST();
       if (resuming) console.info("[전시 수집] 네이버 검색 이월 작업 실행 %s %s",p.event,deferred.value);
@@ -405,6 +431,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
           }
           if (Date.now()-lastNaverScan>=3600000) {
             scheduleNaver();
+            scheduleMissingBasics(today);
             lastNaverScan=Date.now();
           }
           if (hooks.detailVerification && Date.now()-lastDetailScan>=60000) {
@@ -450,6 +477,7 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
     discover,
     schedule,
     scheduleNaver,
+    scheduleMissingBasics,
     processOne,
     recover: lease.recover,
     start,

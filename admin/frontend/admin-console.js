@@ -14,6 +14,10 @@ let current = null;
 // 전시정보 필드 이름
 const names = {
   title: "전시 제목",
+  artist: "작가명",
+  hours: "관람 시간",
+  phone: "문의처",
+  description: "전시 설명",
   venue: "전시 장소",
   address: "주소",
   start: "시작일",
@@ -29,7 +33,7 @@ const names = {
 };
 
 const eventFieldGroups = [
-  ["기본 정보", ["title", "genre", "region", "start", "end", "price"]],
+  ["기본 정보", ["title", "artist", "genre", "region", "start", "end", "hours", "price", "phone", "description"]],
   ["장소", ["venue", "address"]],
   ["이미지 및 링크", ["image", "placeUrl", "poster", "thumbnail", "url"]],
 ];
@@ -702,10 +706,11 @@ function renderQualityDetail(data) {
     const type={exhibition_intro:"전시 소개",artist_profile:"작가 일반 소개",artwork_description:"작품 설명",
       press_release:"보도자료",curatorial_essay:"전시 서문"}[item.evidence?.contentType] || "유형 미검토";
     const usable=!["artist_profile","artwork_description"].includes(item.evidence?.contentType);
-    summary.textContent=`${originalChannels[item.channel]} · ${type} · ${item.approved_at ? "원문 승인" : decision[item.status] || item.status}`;
+    const channel=item.evidence?.kind==="official_image_ocr" ? "공식 상세 이미지 OCR" : originalChannels[item.channel];
+    summary.textContent=`${channel} · ${type} · ${item.approved_at ? "원문 승인" : decision[item.status] || item.status}`;
     const match=item.evidence?.match || {};
     fold.append(summary,qualityList([
-      ["출처 URL",item.source_url],["기관",item.evidence?.institution],
+      ["출처 URL",item.source_url],["공식 상세",item.evidence?.pageUrl],["OCR 원본 해시",item.evidence?.imageHash],["기관",item.evidence?.institution],
       ["제목·장소·기간",["title","venue","period"].map(key=>({match:"일치",mismatch:"불일치"})[match[key]?.match] || "미확인").join(" · ")],
       ["언어",({ko:"한국어",en:"영어",mixed:"혼합",unknown:"미확인"})[item.language]],["원문 유형",type],["전시 연관성",item.evidence?.qualityNote || "미검토"],
       ["이용허락 검토",item.evidence?.rightsNote || "자료별 이용 조건 미검토"],["수집 원문",item.body],
@@ -741,7 +746,7 @@ async function openEvent(id) {
     const query = [data.fields.title?.value, data.fields.venue?.value].filter(Boolean).join(" ");
     eventSearchUrl = query ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(query) : "";
     $("naverCandidates").replaceChildren();
-    const externalUrl=data.fields.eventUrl?.value || data.fields.url?.value || "";
+    const externalUrl=data.quality?.detailUrl || data.fields.url?.value || data.fields.eventUrl?.value || "";
     $("officialUrl").defaultValue = instagramSourceKind(externalUrl) ? "" : externalUrl;
     $("officialUrl").value = $("officialUrl").defaultValue;
     updateOfficialSearchFallback();
@@ -801,11 +806,10 @@ function renderEventFields(newValues = {}) {
         continue;
       }
       const value = String(newValues[key] ?? "");
-      if (!value.trim()) continue;
       const label = document.createElement("label");
       label.className = ["title", "price"].includes(key) ? "field full" : "field";
       label.textContent = names[key];
-      const input = document.createElement("input");
+      const input = document.createElement(key === "description" ? "textarea" : "input");
       input.dataset.field = key;
       if (key === "start" || key === "end") {
         input.type = "date";

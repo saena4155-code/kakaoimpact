@@ -1,4 +1,8 @@
 "use strict";
+const {createHash}=require("node:crypto");
+const {publicExhibitionUrl}=require("../../server/backend/exhibition-url");
+const {languageOf}=require("../../server/backend/korean-originals");
+const {fingerprint}=require("./naver-search");
 const {httpError}=require("../../server/backend/http");
 const {validDate}=require("../../server/backend/core");
 const {cleanExhibitionDescription}=require("../../server/backend/exhibition-description");
@@ -61,6 +65,30 @@ function decidePosterField(db,id,input,actor) {
     } else if(last?.decision==="approve" || last?.decision==="reject") {
       throw httpError(409,"이미 처리된 항목입니다. 승인한 항목은 먼저 승인 취소해 주세요.");
     }
+    let originalLinked=false;
+    if (paragraph && (evidence.kind==="exhibition_intro" || /^전시 소개(?:\s*·|$)/u.test(evidence.label || ""))) {
+      const page=publicExhibitionUrl(row.source_url), image=publicExhibitionUrl(result.imageUrl);
+      if (input.decision==="approve") {
+        if (!page || !image || new URL(page).origin!==new URL(image).origin ||
+            !row.image?.length || languageOf(approved)!=="ko" || approved.includes("[판독 확인 필요]"))
+          throw httpError(400,"공식 이미지와 한국어 문단을 대조하고 판독 표시를 정리해 주세요.");
+        const hash=createHash("sha256").update(approved).digest("hex");
+        const metadata={contentType:"exhibition_intro",kind:"official_image_ocr",eventKey:fingerprint(fields),
+          reviewId:id,paragraph:field,pageUrl:page,imageHash:row.image_hash,box:evidence.box};
+        const candidate=db.run(`INSERT INTO gw_exhibition_originals VALUES(?,?,?,'other','ko',?,'verified',?,?)
+          ON CONFLICT(event_id,source_url,body_hash,channel) DO UPDATE SET
+          status='verified',evidence=excluded.evidence,checked_at=excluded.checked_at
+          WHERE json_extract(gw_exhibition_originals.evidence,'$.reviewId')=?
+            AND json_extract(gw_exhibition_originals.evidence,'$.paragraph')=?`,
+          [row.event_id,image,hash,approved,JSON.stringify(metadata),date,id,field]);
+        originalLinked=!!candidate.changes;
+      } else if (input.decision==="cancel") {
+        db.run(`UPDATE gw_exhibition_originals SET status='manual_review'
+          WHERE event_id=? AND channel='other' AND source_url=? AND body_hash=?
+          AND json_extract(evidence,'$.reviewId')=? AND json_extract(evidence,'$.paragraph')=?`,
+          [row.event_id,image,createHash("sha256").update(last.approved_value).digest("hex"),id,field]);
+      }
+    }
     if(Object.keys(applied).length) {
       db.run("UPDATE events SET fields=? WHERE id=?",[JSON.stringify(fields),row.event_id]);
       for(const key of Object.keys(applied))db.run(
@@ -69,7 +97,7 @@ function decidePosterField(db,id,input,actor) {
     }
     db.run(`INSERT INTO gw_poster_decisions(review_id,event_id,field,decision,extracted,approved_value,previous_fields,applied_fields,actor,decided_at)
       VALUES(?,?,?,?,?,?,?,?,?,?)`,[id,row.event_id,field,input.decision,JSON.stringify(evidence),approved,JSON.stringify(previous),JSON.stringify(applied),actor,date]);
-    return {eventId:row.event_id,changed:Object.keys(applied)};
+    return {eventId:row.event_id,changed:Object.keys(applied),...(originalLinked?{originalLinked:true}:{})};
   });
 }
 

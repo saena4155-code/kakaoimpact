@@ -442,8 +442,10 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         return {
         id: event.id,
         venueIdentity: event.venueIdentity ? {kind:event.venueIdentity.kind,facilityName:event.venueIdentity.facilityName,subVenue:event.venueIdentity.subVenue} : undefined,
-        fields: publicExhibitionFields(Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail"].map((key) =>
+        fields: publicExhibitionFields(Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail",
+          ...(catalog[1] ? ["address","start","end","hours","price","phone"] : [])].map((key) =>
           [key, { value: event.fields[key]?.value || "" }]))),
+        ...(catalog[1] ? {publisherEventUrl:event.publisherEventUrl || ""} : {}),
         easyExplanation: participantEasyText(explanation.text),
         easyExplanationStatus: explanation.status,
         proposed: Boolean(db.get("SELECT 1 FROM ut_exhibition_proposals WHERE group_id=? AND participant_id=? AND event_id=?",

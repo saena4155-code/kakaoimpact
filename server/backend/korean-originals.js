@@ -51,14 +51,14 @@ function originalsFor(db,id) {
     WHERE o.event_id=? ORDER BY o.checked_at DESC,o.source_url`,[id]).map(row=>({...row,evidence:loads(row.evidence,{})}));
 }
 
-const sourcePriority={website:1,blog:2,press:3,sns:3};
+const sourcePriority={website:1,blog:2,press:3,sns:3,other:4};
 const eligibleContent = "COALESCE(json_extract(o.evidence,'$.contentType'),'unreviewed') NOT IN ('artist_profile','artwork_description')";
 function approvedKoreanOriginal(db,id,fields) {
   return db.get(`SELECT o.source_url,o.body AS original,o.channel,o.body_hash
     FROM gw_exhibition_originals o JOIN gw_exhibition_original_approvals a USING(event_id,source_url,body_hash,channel)
-    WHERE o.event_id=? AND o.status='verified' AND o.language='ko' AND o.channel IN ('website','blog','press','sns')
+    WHERE o.event_id=? AND o.status='verified' AND o.language='ko' AND (o.channel IN ('website','blog','press','sns') OR (o.channel='other' AND json_extract(o.evidence,'$.kind')='official_image_ocr'))
       AND json_extract(o.evidence,'$.eventKey')=? AND ${eligibleContent}
-    ORDER BY CASE o.channel WHEN 'website' THEN 1 WHEN 'blog' THEN 2 ELSE 3 END,a.approved_at DESC,a.rowid DESC LIMIT 1`,
+    ORDER BY CASE o.channel WHEN 'website' THEN 1 WHEN 'blog' THEN 2 WHEN 'other' THEN 4 ELSE 3 END,a.approved_at DESC,a.rowid DESC LIMIT 1`,
   [id,naver.fingerprint(fields)]);
 }
 
@@ -69,6 +69,7 @@ function approveKoreanOriginal(db,id,fields,{sourceUrl,bodyHash,channel}) {
     SELECT event_id,source_url,body_hash,channel,? FROM gw_exhibition_originals o
     WHERE event_id=? AND source_url=? AND body_hash=? AND channel=? AND status='verified' AND language='ko'
       AND json_extract(evidence,'$.eventKey')=? AND ${eligibleContent}
+      AND (o.channel<>'other' OR json_extract(o.evidence,'$.kind')='official_image_ocr')
     ON CONFLICT(event_id,source_url,body_hash,channel) DO NOTHING`,
   [new Date().toISOString(),id,sourceUrl,bodyHash,channel,naver.fingerprint(fields)]).changes;
 }

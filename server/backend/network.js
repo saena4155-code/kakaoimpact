@@ -289,6 +289,19 @@ function parseDocument(html, url, { includeDetails = false, redirects = [] } = {
       row.children("span.box").first().remove();
       exhibitionFields.push({label,value:normalize(row.text())});
     }
+    const sourceAddress=new URL(url);
+    if (/^(?:www\.)?mfac\.or\.kr$/u.test(sourceAddress.hostname) &&
+        sourceAddress.pathname==="/performance/whole_view.jsp") {
+      const detail=$(".view_top .txtbox");
+      const heading=normalize(detail.find("h3").first().text());
+      if (heading) exhibitionFields.push({label:"전시명",value:heading.replace(/(?:지역작가전\s+)+/gu,"")});
+      for (const row of detail.find("li > p:first-child").toArray()) {
+        const label=normalize($(row).text());
+        const value=normalize($(row).next("span").text());
+        if (value) exhibitionFields.push({label:label==="티켓가격"?"티켓 정보":label,
+          value:label==="장소" && value==="갤러리맥" ? "마포아트센터 "+value : value});
+      }
+    }
     result.exhibitionNames = exhibitionFields.filter(({ label }) => /^전시\s*명$/u.test(label)).map(({ value }) => value);
     result.exhibitionSummary = exhibitionFields.find(({ label }) => /^전시\s*(?:요약|소개|내용)$/u.test(label))?.value || "";
     const labeled = (labels) => exhibitionFields.find(({ label }) =>
