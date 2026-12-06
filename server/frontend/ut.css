@@ -3223,3 +3223,16 @@ form.gw-pfind { display: block; margin: 0; }
 #app.gw-worker[data-goruda-page="detail"] .access-status.unknown { color: var(--ds-gray-500); }
 #app.gw-worker[data-goruda-page="detail"] :is(.goruda-detail-meta, .goruda-detail-facts .line b, .goruda-detail-facts .line .sub, .access-notice, .access-notice p, .access-item strong, .access-footnote, .access-section > a, .event-links .sub, .gw-access-meta, .gw-access-answer .gw-access-body, .goruda-intro > .panel, .goruda-intro .exhibition-description, .goruda-intro .exhibition-description p) { color: var(--ds-black); }
 .wire-official :is(.goruda-intro > .panel, .exhibition-description, .exhibition-description p, dd) { color: var(--ds-black); }
+
+/* 콘텐츠 후보 카드: 넓은 화면(2열)·휴대폰(1열) 모두 같은 크기. 제목은 두 줄까지, 장소는 한 줄까지 보이고 넘치면 … (전체 이름은 상세에서 보여요) */
+.wire-candidate-page .candidate-list { align-items: stretch; }
+.wire-candidate-page .candidate-card { box-sizing: border-box; min-height: 132px; }
+.wire-candidate-page .candidate-thumb { flex: none; }
+.wire-candidate-page .candidate-body :is(.gw-candidate-heading, .wire-card-edit) { min-width: 0; max-width: 100%; }
+.wire-candidate-page .candidate-body .gw-candidate-name { color: inherit; font: inherit; letter-spacing: inherit; white-space: normal; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wire-candidate-page .candidate-body > small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 전시 찾기 결과 카드(지원자): 제목은 두 줄까지 보이고 넘치면 …, 한 줄 제목도 두 줄 자리를 차지해 카드 높이가 같아요 */
+#app.gw-worker[data-goruda-page="search"] .event h3 { min-block-size: calc(2 * 1.75rem); }
+#app.gw-worker[data-goruda-page="search"] .event h3 .goruda-event-title { display: block; max-inline-size: 100%; text-align: start; }
+#app.gw-worker[data-goruda-page="search"] .event .gw-event-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
