@@ -1,0 +1,27 @@
+<svg overflow="visible" width="46" height="46" viewBox="0 0 46 46" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Frame 2137077311">
+<rect x="0.5" y="0.5" width="45" height="45" rx="22.5" fill="#F3F9EA"/>
+<rect x="0.5" y="0.5" width="45" height="45" rx="22.5" stroke="#9EC62F"/>
+<g id="Union" filter="url(#filter0_d_0_4)">
+<use xlink:href="#stroke0_0_4" fill="#F77CA3"/>
+<mask id="stroke1_0_4" maskUnits="userSpaceOnUse" x="5.54849" y="7.49686" width="35.1914" height="31.9411" fill="black">
+<rect fill="white" x="5.54849" y="7.49686" width="35.1914" height="31.9411"/>
+<use xlink:href="#stroke0_0_4"/>
+</mask>
+<path d="M31.3883 13.2357C35.6994 13.9904 37.6354 18.8291 36.5208 22.4572C34.7244 29.9796 24.7421 32.8177 21.8037 33.8378C21.3301 34.0022 20.8331 33.9152 20.4434 33.5996C18.0264 31.642 9.60179 25.5817 10.4677 17.8963C10.6519 14.1054 14.1164 10.2121 18.4275 10.9668C22.5941 11.6962 24.1024 16.703 24.1024 16.703C24.1024 16.703 27.0772 12.481 31.3883 13.2357Z" stroke-width="4" stroke="white" mask="url(#stroke1_0_4)"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_d_0_4" x="6.40508" y="8.87159" width="34.4255" height="31.0477" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="1"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_4"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_4" result="shape"/>
+</filter>
+<path id="stroke0_0_4" d="M36.5208 22.4572C37.6354 18.8291 35.6994 13.9904 31.3883 13.2357C27.0772 12.481 24.1024 16.703 24.1024 16.703C24.1024 16.703 22.5941 11.6962 18.4275 10.9668C14.1164 10.2121 10.6519 14.1054 10.4677 17.8964C9.60179 25.5817 18.0264 31.642 20.4434 33.5996C20.8331 33.9152 21.3301 34.0022 21.8037 33.8378C24.7421 32.8177 34.7244 29.9796 36.5208 22.4572Z"/>
+</defs>
+</svg>

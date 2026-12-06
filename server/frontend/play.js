@@ -183,9 +183,13 @@ async function api(path, opts = {}) {
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
 const photoOrEmpty = (src, alt = "") =>
   safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+// Figma 619-2650: 사진에 붙은 스티커는 연두 원 배지(46px)로, 사진 오른쪽 위 모서리에 살짝 걸쳐 붙어요
+const STICKER_ON = { like: "/icons/ds-sticker-on-like.svg", unsure: "/icons/ds-sticker-on-unsure.svg", dislike: "/icons/ds-sticker-on-hate.svg" };
 const stickerChip = (key, cls = "") => {
   const s = stickerOf(key);
-  return s ? `<span class="pl-sticker ${cls}" data-sticker="${s.key}" aria-hidden="true">${s.emoji}</span>` : "";
+  if (!s) return "";
+  const inner = cls.includes("pl-sticker-on") ? `<img src="${STICKER_ON[s.key]}" width="46" height="46" alt="">` : s.emoji;
+  return `<span class="pl-sticker ${cls}" data-sticker="${s.key}" aria-hidden="true">${inner}</span>`;
 };
 
 // ── 탭 화면 ─────────────────────────────────────────────────────────────────
@@ -730,8 +734,8 @@ function flyFrom(eventId, fromRect, duration = 420) {
   target.animate(
     [
       { transform: `translate(${dx}px, ${dy}px) scale(0.7)`, opacity: 0.7 },
-      { transform: "translate(0, 0) scale(1.2) rotate(-12deg)", opacity: 1, offset: 0.75 },
-      { transform: "translate(0, 0) scale(1) rotate(-8deg)", opacity: 1 },
+      { transform: "translate(0, 0) scale(1.15)", opacity: 1, offset: 0.75 },
+      { transform: "translate(0, 0) scale(1)", opacity: 1 },
     ],
     { duration, easing: "cubic-bezier(.2,.8,.3,1.2)" },
   );
