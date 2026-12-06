@@ -267,7 +267,7 @@ const GWPlay = (() => {
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="참여자가 '좋아요 / 생각해 볼게요 / 싫어요' 중 하나로 답변 가능한 점 참고해주세요."></textarea></label>
           <button class="btn wire-primary">보내기</button>
         </form>` : "<p>메시지를 보내려면 먼저 참여자를 초대해 주세요.</p>"}
-        <button class="btn outline" data-action="gwp-screen" data-id="threads">메시지 확인하기${(s.messageReplies || []).some((item) => item.reply && !item.read_at && !G.reads.has(item.id)) ? " · 새 답장" : ""}</button>
+        ${(s.messageReplies || []).length ? `<button class="btn outline" data-action="gwp-screen" data-id="threads">메시지 확인하기${s.messageReplies.some((item) => item.reply && !item.read_at && !G.reads.has(item.id)) ? " · 새 답장" : ""}</button>` : "" /* 아직 보낸 메시지가 없으면 확인할 것도 없어 숨겨요 */}
         ${canShuffle ? '<button class="btn outline" data-action="gwp-screen" data-id="shuffle">순서 섞기</button>' : ""}
         ${d.status === "closed" ? '<button class="btn outline" data-action="gwp-shared-results">결과 함께 보기</button>' : ""}`;
     } else if (name === "prep") {
