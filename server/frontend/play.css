@@ -1747,3 +1747,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-vote-done .pl-done-sub { margin: 0; color: var(--ds-gray-600); font: var(--ds-body-2); letter-spacing: var(--ds-body-2-tracking); }
 .pl-vote-done-cta { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-start; justify-content: center; height: 96px; padding: 0 20px; }
 .pl-vote-done-cta .pl-primary { width: min(100%, 320px); min-height: 52px; padding: 0 20px; border: 0; border-radius: 20px; background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+
+/* 홈 '그룹에 들어왔어요' 안내: 자리를 차지하지 않고 위에 떠 있어 캐릭터가 밀리지 않는다 */
+.pl-flash-slot { position: relative; z-index: 3; display: flow-root; height: 0; }

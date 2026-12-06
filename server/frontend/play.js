@@ -508,7 +508,9 @@ function helpTab() {
 function tabsView() {
   const body = { home: homeTab, records: recordsTab, messages: messagesTab, visits: visitsTab, settings: settingsTab, help: helpTab }[P.tab]();
   const schedule = P.tab === "home" ? visitBanner(upcomingHomeVisit()) : "";
-  const flash = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
+  // 홈에서는 '그룹에 들어왔어요' 안내가 잠깐 떠 있다 사라져도 캐릭터가 밀리지 않도록 높이 0인 자리에 띄운다.
+  const flashNote = P.flash ? `<p class="pl-note pl-flash" role="status">${h(P.flash)}</p>` : "";
+  const flash = flashNote && P.tab === "home" ? `<div class="pl-flash-slot">${flashNote}</div>` : flashNote;
   const showHeader = P.tab !== "help" && (!["settings", "records"].includes(P.tab) || sharedDevice || P.home?.mode !== "account");
   const inbox = P.tab === "messages";
   return `<div class="pl-page ${inbox ? "pl-inbox-page" : "with-nav"} ${P.tab === "home" ? "goruda-landscape" : ""}">${showHeader ? headerView() : ""}${flash}${schedule}${body}</div>${inbox ? "" : navView()}${P.detail && P.detailCard ? detailView() : ""}`;

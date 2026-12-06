@@ -3123,9 +3123,36 @@ form.gw-pfind { display: block; margin: 0; }
 .gw-account-dialog fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .gw-account-dialog legend { margin-bottom: 8px; padding: 0; color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
 .gw-account-dialog .gw-account-password { margin-top: 6px; }
-.gw-account-profiles > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.gw-account-profiles label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border: 1px solid var(--ds-gray-100); border-radius: 16px; background: var(--ds-white); color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); cursor: pointer; }
-.gw-account-profiles input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.gw-account-profiles .group-profile-icon { inline-size: 56px; block-size: 56px; border-radius: 20px; }
-.gw-account-profiles label:has(input:checked) { border-color: var(--ds-green-200); background: var(--ds-green-050); color: var(--ds-gray-900); font-weight: 600; }
-.gw-account-profiles label:has(input:focus-visible) { outline: 2px solid var(--ds-green-500); outline-offset: 2px; }
+
+/* 그룹 프로필 사진을 눌러도 사진 색을 고를 수 있다 */
+.worker-profile-photo { display: block; padding: 0; border: 0; border-radius: 32px; background: transparent; cursor: pointer; }
+.worker-profile-photo:focus-visible { outline: 2px solid var(--ds-green-500); outline-offset: 3px; }
+
+/* ── 참여자 전시 찾기 > 전시 상세 (전시 찾기 머리·카드와 같은 틀, 하단바 없음) ── */
+.gw-pdetail { display: grid; gap: 0; padding-bottom: 24px; }
+.gw-pdetail .gw-pfind-head .back { padding: 0; border: 0; background: none; }
+.gw-pdetail .gw-pfind-head .ds-icon { inline-size: 24px; block-size: 24px; }
+.gw-pdetail-poster { margin-top: 8px; border-radius: 24px; background: var(--ds-gray-050); box-shadow: 0 2px 10px rgb(0 0 0 / 10%); overflow: hidden; }
+.gw-pdetail-poster .photo { display: block; width: 100%; height: auto; max-height: 460px; margin: 0; border-radius: 0; object-fit: contain; aspect-ratio: 3 / 4; }
+.gw-pdetail-poster .gw-poster-empty { display: grid; place-items: center; aspect-ratio: 3 / 4; font-size: 2.5rem; }
+.gw-pdetail-title { margin: 24px 0 12px; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); overflow-wrap: anywhere; }
+.gw-pdetail-facts { display: grid; gap: 4px; margin: 0; }
+.gw-pdetail-facts > div { display: flex; align-items: flex-start; gap: 6px; }
+.gw-pdetail-facts dt { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; color: var(--ds-green-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.gw-pdetail-facts dt .ds-icon { inline-size: 24px; block-size: 24px; }
+.gw-pdetail-facts dd { margin: 0; padding: 4px 0 4px 4px; color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); overflow-wrap: anywhere; }
+.gw-pdetail-wish { display: flex; justify-content: flex-start; margin: 20px 0 0; }
+.gw-pdetail-easy { margin-top: 28px; padding: 20px 16px; border-radius: 20px; background: var(--ds-green-050); }
+.gw-pdetail-easy h2 { margin: 0 0 12px; color: var(--ds-green-600); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.gw-pdetail-easy .gw-easy-paragraph { margin: 0; color: var(--ds-gray-900); font: var(--ds-body-2); letter-spacing: var(--ds-body-2-tracking); white-space: pre-line; text-align: left; }
+.gw-pdetail-empty { margin: 0; color: var(--ds-gray-600); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+
+/* ── 쉬운 소개 만들기: 사진 추가는 흰 상자 없이, 설명은 한 줄에 한 문장, 공식 전시 설명은 접어 두고 '더보기' ── */
+.wire-editor .gw-photo-editor { border-radius: 0; background: transparent; box-shadow: none; }
+.gw-photo-option-help { display: grid; gap: 2px; }
+.gw-photo-option-help span { display: block; }
+.wire-official .goruda-intro { margin: 24px 0 0; }
+.wire-official .goruda-intro.is-collapsible .panel { position: relative; }
+.wire-official .goruda-intro.is-collapsible:not(.is-open) .exhibition-description { max-block-size: calc(5 * 1.75rem); overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, var(--ds-black) 60%, transparent); mask-image: linear-gradient(to bottom, var(--ds-black) 60%, transparent); }
+.wire-official .goruda-intro .gw-text-link { display: block; inline-size: 100%; min-block-size: 44px; margin: 8px 0 0; padding: 10px 0; border: 0; background: none; color: var(--ds-gray-700); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); text-align: center; text-decoration: underline; text-underline-position: from-font; cursor: pointer; }
