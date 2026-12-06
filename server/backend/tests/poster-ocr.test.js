@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {evidence,createPosterReview}=require("../poster-ocr");
+const {evidence,createPosterReview,collectPosterEvidence}=require("../poster-ocr");
 const {openDatabase}=require("../database");
 const {createCore}=require("../core");
 
@@ -24,11 +24,22 @@ test("poster originals and pending evidence stay separate from approved exhibiti
  let calls=0;
  const review=createPosterReview(core,{prepare:async()=>({width:600,height:900,variants:[raw.toString("base64")]}),
  read:async ()=>{calls++;return {artist:{text:"김작가",quote:"작가 김작가",box:[20,10,200,60],confidence:"medium"}};}});
- const outcome=await review(id,source,raw,"image/jpeg");
+ const outcome=await review(id,source,raw,"image/jpeg","https://official.example/image.jpg");
  assert.equal(outcome.status,"pending_review");
  assert.equal(outcome.fields.artist.text,"김작가");
+ assert.equal(outcome.imageUrl,"https://official.example/image.jpg");
  assert.deepEqual(Buffer.from(db.get("SELECT image FROM gw_poster_reviews WHERE id=?",[outcome.id]).image),raw);
  assert.equal(db.get("SELECT fields FROM events WHERE id=?",[id]).fields,event);
  await review(id,source,raw,"image/jpeg");
  assert.equal(calls,1);
+});
+
+test("official poster acquisition distinguishes missing, inaccessible and invalid images",async()=>{
+ const source="https://official.example/detail";
+ const review=()=>({status:"ocr_failed"});
+ assert.equal(await collectPosterEvidence("ev",source,["https://other.example/image.jpg"],review),"source_unconfirmed");
+ assert.equal(await collectPosterEvidence("ev",source,["/poster.jpg"],review,async()=>{throw Error("HTTP_404");}),"image_fetch_failed");
+ assert.equal(await collectPosterEvidence("ev",source,["/poster.jpg"],review,async()=>({type:"text/html"})),"image_invalid");
+ assert.equal(await collectPosterEvidence("ev",source,["/poster.jpg"],review,
+  async()=>({type:"image/jpeg",raw:Buffer.from("fixture"),url:"https://official.example/poster.jpg"})),"ocr_failed");
 });

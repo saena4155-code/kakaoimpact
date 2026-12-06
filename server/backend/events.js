@@ -156,6 +156,10 @@ function createEvents(db, accessibility) {
     return out;
   }
 
+  function approvedEasyOriginal(id, fields) {
+    return require("./korean-originals").approvedKoreanOriginal(db,id,fields);
+  }
+
   function detail(id) {
     const out = easySource(id);
     const social = require("./facility-social");
@@ -175,7 +179,7 @@ function createEvents(db, accessibility) {
       : null;
     const approvedUrl = out.verifiedSource?.verification !== "official_api" ? out.verifiedSource?.source_url : "";
     const detailSources = db.all(`SELECT field,source_url,value FROM gw_source_facts WHERE event_id=?
-      AND field IN ('linked_exhibition_detail','official_detail','browser_verified_detail','social_verified_detail','blog_verified_detail','seoul_culture_portal')`, [id]);
+      AND field IN ('linked_exhibition_detail','official_detail','browser_verified_detail','social_verified_detail','blog_verified_detail','seoul_culture_portal','revalidated_detail')`, [id]);
     const sourceDetail = (field) => detailSources.find(row => row.field === field);
     const manualUrl = out.verifiedSource?.verification === "human_verified" ? approvedUrl : "";
     const unavailable = unavailableExhibitionUrls(id);
@@ -186,6 +190,13 @@ function createEvents(db, accessibility) {
       sourceDetail("blog_verified_detail")?.value,
       approvedUrl, sourceDetail("seoul_culture_portal")?.source_url, out.fields.eventUrl?.value,
     ].map(publicExhibitionDetailUrl).filter(url => url && !unavailable.includes(url) && !nondetail.includes(url));
+    const source = sourceDetail("revalidated_detail");
+    const replacement = publicExhibitionDetailUrl(source?.value);
+    const preferred = detailUrls.find(url => !isPublicExhibitionPortal(url)) || detailUrls[0];
+    if (replacement && preferred === source.source_url && !unavailable.includes(replacement) && !nondetail.includes(replacement) &&
+        (!isPublicExhibitionPortal(replacement) || isPublicExhibitionPortal(preferred))) {
+      detailUrls.splice(detailUrls.indexOf(preferred),1,replacement);
+    }
     out.publisherEventUrl = detailUrls.find(url => !isPublicExhibitionPortal(url)) || "";
     out.officialEventUrl = out.publisherEventUrl || detailUrls[0] || "";
     const portalHomepage = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='portal_homepage'", [id])?.value;
@@ -269,7 +280,7 @@ function createEvents(db, accessibility) {
     };
   }
 
-  return { list, detail, diagnostics, easySource, brief, exists, isCancelled, status, publicEvent };
+  return { list, detail, diagnostics, easySource, approvedEasyOriginal, brief, exists, isCancelled, status, publicEvent };
 }
 
 module.exports = { createEvents, PAGE_SIZE, exhibitionSchedule, isActiveExhibition, publicExhibition, publicExhibitionFields };

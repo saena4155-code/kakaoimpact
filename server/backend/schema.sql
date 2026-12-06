@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS gw_session_photos(session_id TEXT NOT NULL,event_id T
 CREATE TABLE IF NOT EXISTS gw_session_photo_settings(session_id TEXT NOT NULL,event_id TEXT NOT NULL,include_original INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(session_id,event_id));
 CREATE TABLE IF NOT EXISTS gw_session_photo_gallery(session_id TEXT NOT NULL,event_id TEXT NOT NULL,position INTEGER NOT NULL,image_data TEXT NOT NULL,PRIMARY KEY(session_id,event_id,position));
 CREATE TABLE IF NOT EXISTS gw_easy_ai_cache(cache_key TEXT PRIMARY KEY,event_id TEXT NOT NULL,model TEXT NOT NULL,text TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gw_easy_cache_sources(
+  cache_key TEXT NOT NULL REFERENCES gw_easy_ai_cache(cache_key) ON DELETE CASCADE,
+  source_hash TEXT NOT NULL,
+  relation TEXT NOT NULL CHECK(relation IN ('generated','restricted')),
+  PRIMARY KEY(cache_key,relation,source_hash)
+);
 CREATE TABLE IF NOT EXISTS gw_easy_source_permissions(
   event_id TEXT NOT NULL, source_hash TEXT NOT NULL, evidence_url TEXT NOT NULL, approved_at TEXT NOT NULL,
   PRIMARY KEY(event_id,source_hash)
@@ -208,6 +214,54 @@ CREATE TABLE IF NOT EXISTS gw_collection_observations (
   state TEXT NOT NULL,
   observed_at TEXT NOT NULL,
   detail TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gw_detail_checks (
+  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  source_url TEXT NOT NULL,
+  final_url TEXT,
+  http_status INTEGER,
+  state TEXT NOT NULL,
+  error_code TEXT,
+  title_match TEXT NOT NULL,
+  venue_match TEXT NOT NULL,
+  period_match TEXT NOT NULL,
+  image_state TEXT NOT NULL,
+  checked_at TEXT NOT NULL,
+  next_at INTEGER NOT NULL,
+  checks INTEGER NOT NULL,
+  failures INTEGER NOT NULL,
+  verified_replacement TEXT
+);
+CREATE INDEX IF NOT EXISTS gw_detail_checks_due ON gw_detail_checks(next_at);
+CREATE TABLE IF NOT EXISTS gw_public_api_snapshots (
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  operation TEXT NOT NULL CHECK(operation IN ('realm2','detail2')),
+  external_id TEXT NOT NULL,
+  fields TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,operation)
+);
+CREATE TABLE IF NOT EXISTS gw_exhibition_originals (
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  source_url TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK(channel IN ('website','blog','press','sns','translation','other')),
+  language TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('existing','verified','manual_review')),
+  evidence TEXT NOT NULL,
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,source_url,body_hash,channel)
+);
+CREATE TABLE IF NOT EXISTS gw_exhibition_original_approvals (
+  event_id TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  approved_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,source_url,body_hash,channel),
+  FOREIGN KEY(event_id,source_url,body_hash,channel)
+    REFERENCES gw_exhibition_originals(event_id,source_url,body_hash,channel) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS gw_collection_source_region ON gw_collection_observations(source,region,id);
 CREATE INDEX IF NOT EXISTS gw_collection_batch ON gw_collection_observations(source,batch,state);

@@ -152,7 +152,8 @@ function createAI(core, transport = network.request) {
       const {result}=await ask(
         "공개 전시 포스터 OCR이다. 첫 이미지는 방향 보정된 전체 원본이고 두 번째가 있으면 같은 이미지의 위·가운데·아래 확대본이다. " +
         "한글과 영문을 이미지에 보이는 그대로 읽고 여러 줄은 줄바꿈을 보존한다. 아래 키만 JSON 객체로 반환한다. " +
-        "title(전시명, 기관명·로고와 구분), artist(작가명), period(전시 기간), fee(관람 요금), hours(관람 시간), phone(문의처), introduction(실제 인쇄된 전시 소개). " +
+        "title(전시명, 기관명·로고와 구분), artist(작가명), period(전시 기간), venue(인쇄된 전시장), fee(관람 요금), hours(관람 시간), phone(문의처), " +
+        "introduction(실제 인쇄된 전시 소개), artworkDescription(별도로 인쇄된 작품 설명이나 작품 캡션, 전시 소개와 중복하지 않음). " +
         "항목이 없거나 글자가 흐리면 null을 쓴다. 다른 항목이나 맥락으로 빈칸을 추측하지 않는다. " +
         "각 값은 {text,quote,box,confidence}다. quote는 보이는 글자의 직접 전사다. box는 첫 이미지 기준 왼쪽, 위, 오른쪽, 아래의 상대좌표 0~1000 배열이다. " +
         "confidence는 high, medium, low 중 하나다. 제목과 작가가 확실하지 않으면 제안하지 않는다.",

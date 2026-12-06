@@ -13,7 +13,7 @@ function setup(t) {
   const core=createCore(db),event=core.merge("decision-test",{
     title:"기존 제목",region:"서울",genre:"전시",start:todayKST(),end:todayKST()
   },{});
-  const evidence=Object.fromEntries(Object.entries({title:"포스터 제목",artist:"전만성",introduction:"작가의 그림을 보는 전시입니다.",period:"2026-12-03 ~ 2026-12-12"}).map(([key,text])=>
+  const evidence=Object.fromEntries(Object.entries({title:"포스터 제목",artist:"전만성",venue:"한빛미술관",artworkDescription:"종이 위에 숲을 그린 작품입니다.",introduction:"작가의 그림을 보는 전시입니다.",period:"2026-12-03 ~ 2026-12-12"}).map(([key,text])=>
     [key,{text,quote:text,box:[10,20,300,600],confidence:"high"}]));
   db.run("INSERT INTO gw_poster_reviews VALUES(?,?,?,?,?,?,?,?,?)",
     [1,event,"https://example.org/poster","test","image/jpeg",Buffer.from("image"),JSON.stringify({fields:evidence}),"pending_review","2026-12-02"]);
@@ -33,6 +33,19 @@ test("approval applies only the selected field, preserves evidence and supports 
   assert.equal(eventData().artist,undefined);
   assert.deepEqual(db.all("SELECT decision FROM gw_poster_decisions ORDER BY id").map(r=>r.decision),["reject","approve","cancel"]);
   assert.equal(db.get("SELECT status FROM gw_poster_reviews").status,"pending_review");
+});
+test("poster venue and artwork description can be approved independently of the official original",t=>{
+  const {db,core,event,eventData,decide}=setup(t);
+  core.saveVerifiedOriginal(event,"공식 홈페이지에 있는 전시 소개입니다.","https://example.org/detail","human_verified");
+  const official=db.get("SELECT * FROM gw_verified_sources WHERE event_id=?",[event]);
+  assert.deepEqual(decide("venue","approve").changed,["venue"]);
+  assert.deepEqual(decide("artworkDescription","approve").changed,["artworkDescription"]);
+  assert.equal(eventData().venue.value,"한빛미술관");
+  assert.equal(eventData().artworkDescription.source.kind,"approved_poster_ocr");
+  assert.equal(eventData().description,undefined);
+  assert.deepEqual(db.get("SELECT * FROM gw_verified_sources WHERE event_id=?",[event]),official);
+  decide("artworkDescription","cancel");
+  assert.equal(eventData().artworkDescription,undefined);
 });
 test("a protected date rolls back the entire period and protects the approved original",t=>{
   const {db,event,eventData,decide}=setup(t);

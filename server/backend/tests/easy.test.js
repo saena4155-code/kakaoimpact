@@ -276,6 +276,32 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(cachedCard.json.easyExplanation, "바다 그림을 볼 수 있어요.\n그림은 파란색이에요.\n큰 그림도 볼 수 있어요.");
     assert.equal(cachedCard.json.fields.description, undefined);
     assert.equal(cachedCard.json.descriptionText,undefined);
+    assert.equal(cachedCard.json.easyExplanationStatus,"available");
+
+    const fields=JSON.parse(db.get("SELECT fields FROM events WHERE id='ev-sea'").fields);
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES('ev-archive','archive',?,'t')",[JSON.stringify(fields)]);
+    core.saveVerifiedOriginal("ev-archive","An exhibition of paintings.","https://example.com/english","human_verified");
+    const archivePath="/api/ut/catalog/events/ev-archive";
+    const reader={token:participant.token};
+    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"source_missing");
+    const { fingerprint }=require("../../../admin/backend/naver-search");
+    const { approveKoreanOriginal }=require("../korean-originals");
+    const selected={channel:"website",sourceUrl:"https://example.com/korean",bodyHash:"1".repeat(64)};
+    db.run("INSERT INTO gw_exhibition_originals VALUES(?,?,?,?,?,?,?,?,?)",
+      ["ev-archive",selected.sourceUrl,selected.bodyHash,selected.channel,"ko",
+        "미술관이 모은 그림을 소개하는 전시입니다.","verified",JSON.stringify({eventKey:fingerprint(fields)}),"t"]);
+    assert.equal(approveKoreanOriginal(db,"ev-archive",fields,selected),true);
+    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"permission_review");
+    const archiveService=createEasyDescription(core,createEvents(db),null,{easyDescription:async()=>"그림을 볼 수 있어요."});
+    archiveService.allowSource("ev-archive","https://example.com/terms");
+    assert.equal(archiveService.queueAutomatic("ev-archive"),true);
+    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"generation_pending");
+    assert.equal(await archiveService.generateAutomatic("ev-archive"),"api_success");
+    const ready=(await call("GET",archivePath,reader)).json;
+    assert.equal(ready.easyExplanation,"그림을 볼 수 있어요.");
+    assert.equal(ready.easyExplanationStatus,"available");
+    assert.equal(ready.descriptionText,undefined);
+    assert.equal((await call("GET","/api/events/ev-archive",{token})).json.descriptionText,"An exhibition of paintings.");
 
     const first = await call("POST","/api/easy-description/ev-sea",{ token,body:{} });
     assert.equal(first.status,200);
@@ -292,8 +318,11 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(automatic.scanAutomatic().find(row=>row.id==="ev-sea").cacheReview,"restricted");
     assert.equal((await call("POST","/api/easy-description/ev-sea",{token})).json.code,"SOURCE_PERMISSION_REQUIRED");
     assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,"");
-    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n,1);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache WHERE event_id='ev-sea'").n,1);
+    db.run("UPDATE gw_verified_sources SET source_url='https://example.com/replacement' WHERE event_id='ev-sea'");
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,"");
     automatic.allowSource("ev-sea","https://example.com/explicit-permission");
+    assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,first.json.text);
     assert.deepEqual((await call("GET",workerPath,{ token })).json,{ text:"",updatedAt:null });
     assert.equal((await call("POST", workerPath, {
       token, body: { text: "당신은 큰 그림을 봐요." },
@@ -332,7 +361,7 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(prompts.length, 3);
     assert.match(prompts.at(-1), /이전 답변이 형식 검사를 통과하지 못했어요/);
     assert.match(bad.json.error, /쉬운 글 작성 가이드/);
-    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache").n, 1);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache WHERE event_id='ev-sea'").n, 1);
 
     const description = [
       "걸음의 꼴로 걸음을 보여준다.",

@@ -74,20 +74,33 @@ async function searchEvent(db,id,fields,{ force=false,paced=false,client=module.
       if (!client.reserve(db,id,at)) throw apiError("NAVER_DAILY_LIMIT","naver",nextReset(at));
     });
     let candidates,status,errorCode="";
+    const trace=[];
     try {
-      candidates = await client.lookup(fields.title?.value,fields.venue?.value,fields.start?.value?.slice(0,4),db);
+      candidates = await client.lookup(fields.title?.value,fields.venue?.value,fields.start?.value?.slice(0,4),db,response => trace.push(response));
       status = candidates.length ? "ok" : "empty";
     } catch (error) {
       status = "error";
       errorCode = classify(error).code;
       save(status,[],errorCode);
+      saveTrace(trace,errorCode);
       throw error;
     }
+    saveTrace(trace);
     save(status,candidates,errorCode);
     return {cached:false,status,candidates};
   })().finally(() => pending.delete(key));
   pending.set(key,task);
   return task;
+
+  function saveTrace(trace,error) {
+    if (!trace.length) return;
+    const last=trace.at(-1);
+    const classification=error === "HTTP_401" ?
+      (last.status !== 401 ? "unknown_401" : last.redirects.length ? "redirect_auth_error" : "naver_api_auth_error") : null;
+    db.run(`INSERT INTO gw_source_facts VALUES(?,'naver_request_diagnostic',?,'',?)
+      ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at`,
+    [id,JSON.stringify({stage:"naver_api",classification,trace}),new Date().toISOString()]);
+  }
 
   function save(status,candidates,error) {
     db.run(`INSERT INTO gw_naver_search(event_id,fingerprint,searched_at,status,candidates,error) VALUES(?,?,?,?,?,?)
@@ -142,7 +155,7 @@ function cacheOverview(db,events,at=Date.now()) {
     due:due.length,pending,lastSearchAt:latest,nextSearchAt:next===null?null:new Date(next).toISOString(),failureReasons:errors,
     providerHold:hold?.reason || null };
 }
-async function lookup(title, venue, year, db) {
+async function lookup(title, venue, year, db, onResponse) {
   if (!config.naverId || !config.naverSecret) throw apiError("NAVER_NOT_CONFIGURED", "naver");
   const url = new URL("https://naverapihub.apigw.ntruss.com/search/v1/webkr");
   url.searchParams.set("query", [title, venue, year, "전시"].filter(Boolean).join(" "));
@@ -151,6 +164,7 @@ async function lookup(title, venue, year, db) {
   const data = await trackedRequest(db, "naver", async () => JSON.parse((await network.request(url.href, {
     hosts: ["naverapihub.apigw.ntruss.com"],
     timeout: 12000,
+    onResponse,
     limit: 300000,
     headers: { "X-NCP-APIGW-API-KEY-ID": config.naverId, "X-NCP-APIGW-API-KEY": config.naverSecret },
   })).raw.toString("utf8")));

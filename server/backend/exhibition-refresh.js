@@ -16,20 +16,25 @@ const collector = require("../../admin/backend/naver-auto");
 const facilityRegistry = require("./facility-pages");
 const social = require("./facility-social");
 const blogSupport = require("./official-blog");
+const { createPosterReview, collectPosterEvidence } = require("./poster-ocr");
 
 const ignoredHost = /(^|\.)(?:naver\.com|instagram\.com|facebook\.com|youtube\.com|google\.com)$/iu;
 const actionable = value => Boolean(value && !/^(?:정보\s*미확인|미확인|미정|[-–—])$/u.test(String(value).trim()));
 
 function createExhibitionRefresh(core, accessibility, {
   sources = collector, search = naver, browserFactory, easy, documents = new Map(),
-  discoverSocial = social.createDiscovery(), discoverBlog = blogSupport.createBlogDiscovery()
+  discoverSocial = social.createDiscovery(), discoverBlog = blogSupport.createBlogDiscovery(),
+  reviewPoster = createPosterReview(core), posterDocument = network.document, posterRequest = network.request,
 } = {}) {
   const { db } = core;
   const events = createEvents(db, accessibility);
   const descriptions = easy || createEasyDescription(core, events);
-  const reviewPoster=require("./poster-ocr").createPosterReview(core);
   const venueChecks = new Map();
   let browser;
+  const collect = input => {
+    browser ||= (browserFactory || (() => require("../../admin/backend/browser-collection").createBrowserCollector()))();
+    return browser.collect(input);
+  };
   let documentEpoch;
   const localBackoffKey = "naver_local_blocked_until";
   let localDeniedUntil = Number(db.get("SELECT value FROM meta WHERE key=?", [localBackoffKey])?.value) || 0;
@@ -263,6 +268,28 @@ function createExhibitionRefresh(core, accessibility, {
     [homepage,JSON.stringify({...previous,autoSearchAt:now(), ...(homepage ? { autoWebsite:homepage,address:inst.api_address } : {})}),now(),inst.id]);
   }
 
+  const missingPosterFields = detail => !detail.descriptionText ||
+    ["venue","start","end","price","hours"].some(key=>!actionable(detail.fields[key]?.value));
+
+  async function checkExistingPoster(id, detail) {
+    const pageUrl = detail.publisherEventUrl;
+    if (!pageUrl || ignoredHost.test(new URL(pageUrl).hostname) ||
+        new URL(pageUrl).hostname === "blog.daum.net") return "source_unconfirmed";
+    const host = new URL(pageUrl).hostname;
+    let page;
+    try {
+      page = await posterDocument(pageUrl,[host],{includeDetails:true});
+    } catch { return "page_fetch_failed"; }
+    if (page.url !== pageUrl) return "source_unconfirmed";
+    const compare = sources.browserInput(db,id,detail.fields).compare?.(page);
+    const knownSource = detail.verifiedSource?.source_url === pageUrl &&
+      ["human_verified","auto_matched_official_url"].includes(detail.verifiedSource?.verification);
+    const consistent = compare?.evidence?.title?.match === "match" &&
+      !["venue","period"].some(key=>compare.evidence[key]?.match === "mismatch");
+    if (compare?.state !== "approval_candidate" && !(knownSource && consistent)) return "source_unconfirmed";
+    return collectPosterEvidence(id,pageUrl,[page.poster],reviewPoster,posterRequest);
+  }
+
   async function run(id, {generateEasy = true, allowSearch = true} = {}) {
     const row = db.get("SELECT fields FROM events WHERE id=?", [id]);
     if (!row) return "event_missing";
@@ -303,8 +330,7 @@ function createExhibitionRefresh(core, accessibility, {
         const input = sources.browserInput(db,id,f,candidates.map(r => r.url));
         if (input.roots.length) {
           browsed = true;
-          browser ||= (browserFactory || (() => require("../../admin/backend/browser-collection").createBrowserCollector()))();
-          const found = await browser.collect(input);
+          const found = await collect(input);
           attempt.browser = found.status;
           const trace = found.trace;
           const compared = [...(trace?.comparisons || [])].sort((a,b) => b.score-a.score)[0];
@@ -324,20 +350,10 @@ function createExhibitionRefresh(core, accessibility, {
           else if (found.listing || input.listUrls?.length) attempt.detailReason = "목록에서 전시 미발견";
           else attempt.detailReason = "공식 목록 미발견";
           const sourceUrl = found.detailUrl || found.sourceUrl;
-          if (config.aiKey && found.status === "image_review" && sourceUrl) {
-            const host = new URL(sourceUrl).hostname;
-            const image = found.imageCandidates?.find(url => {
-              try { return new URL(network.urlcheck(url)).hostname === host; } catch { return false; }
-            });
-            attempt.ocr = image ? "failed" : "source_unconfirmed";
-            if (image) try {
-              const { raw,type } = await network.request(image,{hosts:[host],limit:2500000,timeout:10000});
-              const format = type.split(";")[0];
-              if (/^image\/(?:png|jpeg|webp)$/iu.test(format)) {
-                const review=await reviewPoster(id,sourceUrl,raw,format);
-                attempt.ocr=review.status;
-              }
-            } catch {}
+          if (config.aiKey && found.channel === "website" && sourceUrl && missingPosterFields(detail) &&
+              (found.direct === "verified" || found.status === "image_review")) {
+            attempt.ocr = await collectPosterEvidence(id,sourceUrl,
+              [found.document?.poster,...(found.imageCandidates || [])],reviewPoster,posterRequest);
           }
           db.tx(() => {
             const current = loads(db.get("SELECT fields FROM events WHERE id=?",[id])?.fields,{});
@@ -376,6 +392,9 @@ function createExhibitionRefresh(core, accessibility, {
       }
     }
     detail = events.detail(id);
+    if (config.aiKey && isActiveExhibition(detail.fields) && missingPosterFields(detail) &&
+        (!attempt.ocr || attempt.ocr === "source_unconfirmed"))
+      attempt.ocr = await checkExistingPoster(id,detail);
     if(!detail.publisherEventUrl && !attempt.detailReason)
       attempt.detailReason = attempt.homepage==="known" ? "공식 목록 미발견" : "공식 홈페이지 미확보";
     if(attempt.search==="daily_limit" && !detail.publisherEventUrl && !browsed)
@@ -414,7 +433,10 @@ function createExhibitionRefresh(core, accessibility, {
     }
   }
 
-  return { run, generateEasy, scanAutomatic:descriptions.scanAutomatic, queueAutomatic:descriptions.queueAutomatic,
+  const detailVerification = require("./detail-verification").createDetailVerification(core,events,{
+    collect,searchEvent:search.searchEvent,
+  });
+  return { run, generateEasy, detailVerification, scanAutomatic:descriptions.scanAutomatic, queueAutomatic:descriptions.queueAutomatic,
     naverCandidates:()=>naver.dueSearches(db,events),
     verifyFacilityAddress, discoverFacility, close:async () => browser?.close() };
 }

@@ -2,8 +2,10 @@
 const {createHash}=require("node:crypto");
 const {chromium}=require("playwright-core");
 const {createAI}=require("./ai");
+const network=require("./network");
+const {publicExhibitionUrl}=require("./exhibition-url");
 
-const FIELDS=["title","artist","period","fee","hours","phone","introduction"];
+const FIELDS=["title","artist","period","venue","fee","hours","phone","introduction","artworkDescription"];
 function evidence(result={}) {
   return Object.fromEntries(FIELDS.map(key=>{
     const row=result?.[key];
@@ -49,11 +51,12 @@ async function preparePoster(raw,mime) {
 
 function createPosterReview(core,{prepare=preparePoster,read=createAI(core).readExhibitionPoster}={}) {
   const {db}=core;
-  return async (eventId,sourceUrl,raw,mime)=>{
+  return async (eventId,sourceUrl,raw,mime,imageUrl)=>{
     const imageHash=createHash("sha256").update(raw).digest("hex");
     const cached=db.get("SELECT id,result,status FROM gw_poster_reviews WHERE event_id=? AND source_url=? AND image_hash=?",[eventId,sourceUrl,imageHash]);
     if(cached && cached.status!=="ocr_failed")return {id:cached.id,status:cached.status,...JSON.parse(cached.result)};
-    const result={fields:evidence(),width:null,height:null,method:"original",stage:"preprocessing"};
+    const result={fields:evidence(),width:null,height:null,method:"original",stage:"preprocessing",
+      ...(imageUrl ? {imageUrl:publicExhibitionUrl(imageUrl)} : {})};
     let status;
     try {
       let variants=[{raw,type:mime}];
@@ -78,4 +81,25 @@ function createPosterReview(core,{prepare=preparePoster,read=createAI(core).read
   };
 }
 
-module.exports={ evidence, createPosterReview };
+async function collectPosterEvidence(eventId, pageUrl, candidates, review, request = network.request) {
+  const origin = new URL(pageUrl).origin;
+  const image = candidates.flatMap(candidate=>{
+    if (!candidate) return [];
+    try {
+      const url = new URL(network.urlcheck(new URL(candidate,pageUrl).href));
+      return url.origin === origin ? [url.href] : [];
+    } catch { return []; }
+  })[0];
+  if (!image) return "source_unconfirmed";
+  let response;
+  try {
+    response = await request(image,{hosts:[new URL(pageUrl).hostname],limit:2500000,timeout:10000});
+  } catch { return "image_fetch_failed"; }
+  if (response.url && new URL(response.url).origin !== origin) return "source_unconfirmed";
+  const mime = response.type.split(";")[0];
+  if (!/^image\/(?:png|jpeg|webp)$/iu.test(mime) || !response.raw?.length) return "image_invalid";
+  const result = await review(eventId,pageUrl,response.raw,mime,response.url || image);
+  return result.status;
+}
+
+module.exports={ evidence, createPosterReview, collectPosterEvidence };

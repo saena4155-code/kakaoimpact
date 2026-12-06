@@ -8,7 +8,7 @@ const { isSupportedExhibition, exhibitionRegions, regionKey } = require("../../s
 const { mapAccessibility } = require("../../server/backend/accessibility-api");
 const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
 const { exhibitionSchedule } = require("../../server/backend/events");
-const { unavailableExhibitionUrls } = require("../../server/backend/exhibition-url");
+const { unavailableExhibitionUrls,publicExhibitionUrl } = require("../../server/backend/exhibition-url");
 const { cleanExhibitionDescription } = require("../../server/backend/exhibition-description");
 const { normalizeExhibitionPhone } = require("../../server/backend/exhibition-phone");
 const cleanSource = (source) => source ? { ...source, original: cleanExhibitionDescription(source.original) } : null;
@@ -28,8 +28,13 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
   if (action === "me" && req.method === "GET")
     return send({ authenticated: superAdmin.valid(cookies(req).gw_super_admin) });
   if (!superAdmin.valid(cookies(req).gw_super_admin)) throw httpError(401, "관리자 로그인이 필요합니다.");
-  if (action === "collection/status" && req.method === "GET")
-    return send({ ...collectionStatus(), coverage:require("../../server/backend/collection-status").coverage(easy.scanAutomatic()) });
+  if (action === "collection/status" && req.method === "GET") {
+    const today = todayKST();
+    const policies = easy.scanAutomatic({today,includeOutside:true});
+    const { coverage,exhibitionQuality } = require("../../server/backend/collection-status");
+    return send({...collectionStatus(),coverage:coverage(policies.filter(row=>row.status!=="outside_catalog")),
+      quality:exhibitionQuality(db,policies,today)});
+  }
   if (action === "collection/easy-descriptions" && req.method === "GET") return send({ items:easy.scanAutomatic() });
   if (action === "collection/sync" && req.method === "POST") {
     if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
@@ -246,28 +251,42 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
   if (action === "events" && req.method === "GET") {
     const q = (u.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
     const status = u.searchParams.get("status") || "";
+    const quality = u.searchParams.get("quality") || "";
+    const allEvents = u.searchParams.get("scope") === "all";
+    if (quality && !/^(?:verified|error|unverified|waiting|manual_review|error:[A-Z0-9_]{1,48})$/u.test(quality))
+      throw httpError(400,"검증 상태를 확인해 주세요.");
     if (status && !["ongoing", "upcoming", "ended"].includes(status)) throw httpError(400, "전시 상태를 확인해 주세요.");
     const today = todayKST();
     const page = Math.max(1, Math.min(100000, Number.parseInt(u.searchParams.get("page") || "1", 10) || 1));
     const pageSize = 30;
-    const rows = db.all(`SELECT e.id,e.fields,s.original FROM events e
+    const rows = db.all(`SELECT e.id,e.fields,s.original,c.state,c.error_code,j.status AS check_job FROM events e
       LEFT JOIN gw_verified_sources s ON s.event_id=e.id
         AND s.verification IN ('human_verified','official_api','auto_matched_official_url')
+      LEFT JOIN gw_detail_checks c ON c.event_id=e.id
+      LEFT JOIN jobs j ON j.dedupe='verify-detail:'||e.id
       ORDER BY e.created DESC`);
     const filtered = rows
       .flatMap((r) => {
         const f = loads(r.fields, {});
-        if (!isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value)) return [];
-        if (status && exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status) return [];
+        if (!allEvents && !isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value)) return [];
+        if (status && (exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status ||
+          (allEvents && f.exhibitionStatus?.value === "cancelled"))) return [];
+        const validation = r.state || "unverified";
+        const waiting = !!r.state && ["queued","retry"].includes(r.check_job);
+        const matchesQuality = quality === "waiting" ? waiting : quality === "error" ?
+          !!r.state && !["verified","manual_review"].includes(r.state) :
+          quality.startsWith("error:") ? r.error_code === quality.slice(6) : quality === validation;
+        if (quality && !matchesQuality) return [];
         return [{
           id: r.id,
           title: String(f.title?.value || r.id),
           image: String(f.image?.value || f.poster?.value || f.thumbnail?.value || ""),
           fields: f,
           original: r.original,
+          validation, validationError:r.error_code, validationWaiting:waiting,
         }];
       })
-      .filter((r) => !q || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))
+      .filter((r) => !q || [r.id,r.title,r.fields.venue?.value,r.fields.region?.value].some(value=>String(value || "").toLowerCase().includes(q)))
       .map(({ original, ...item }) => ({
         ...item,
         hasDescription: Boolean(cleanExhibitionDescription(original) || cleanExhibitionDescription(item.fields.description?.value)),
@@ -296,8 +315,23 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     if (fields.description?.value) fields.description.value = cleanExhibitionDescription(fields.description.value);
     if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
     const descriptionText = cleanExhibitionDescription(row.original) || fields.description?.value || "";
+    const exhibition=events.detail(id);
+    const {permission,cacheVisible,cacheLinked,cacheRestrictionLinked,cacheReview,cached,legacyCache,status:easyStatus,manual} = easy.inspectAutomatic(id);
+    const quality = {
+      snapshots:db.all("SELECT operation,external_id,fields,received_at FROM gw_public_api_snapshots WHERE event_id=? ORDER BY operation",[id])
+        .map(item=>({...item,fields:loads(item.fields,{})})),
+      detailUrl:exhibition.officialEventUrl || "",
+      validation:db.get("SELECT * FROM gw_detail_checks WHERE event_id=?",[id]) || null,
+      validationJob:db.get("SELECT status,next_at FROM jobs WHERE dedupe=?",["verify-detail:"+id]) || null,
+      original:exhibition.verifiedSource?.original ? {...exhibition.verifiedSource,
+        source_url:publicExhibitionUrl(exhibition.verifiedSource.source_url)} : null,
+      ocr:loads(db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='automatic_refresh'",[id])?.value,{}).ocr || null,
+      koreanOriginals:require("../../server/backend/korean-originals").originalsFor(db,id),
+      permission, easy:{cacheVisible,cacheLinked,cacheRestrictionLinked,cacheReview,cached,legacyCache,status:easyStatus,manual},
+      easyJob:db.get("SELECT status FROM jobs WHERE dedupe=?",["easy_description:"+JSON.stringify({event:id})])?.status || null,
+    };
     return send({ id: row.id, fields, descriptionText, unavailableUrls: unavailableExhibitionUrls(id),
-      accessibility: accessibility.forFields(fields, id), ...(eventDiagnostics?.(id) || {}) });
+      accessibility: accessibility.forFields(fields, id), quality, ...(eventDiagnostics?.(id) || {}) });
   }
   if (action.startsWith("accessibility/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
@@ -333,6 +367,18 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       return accessibility.forEvent(id);
     });
     return send({ accessibility: updated });
+  }
+  const approveOriginal = /^event\/([^/]+)\/korean-original$/u.exec(action);
+  if (approveOriginal && req.method === "PUT") {
+    if (!sameOrigin) throw httpError(403,"잘못된 요청입니다.");
+    const id=decodeURIComponent(approveOriginal[1]);
+    const input=await readJson(req,4096);
+    const { approveKoreanOriginal }=require("../../server/backend/korean-originals");
+    return send(db.tx(()=>{
+      if (!approveKoreanOriginal(db,id,events.easySource(id).fields,input))
+        throw httpError(409,"이미 승인됐거나 현재 전시와 일치하는 검증 원문이 없습니다.");
+      return {approved:true,queued:easy.queueAutomatic(id)};
+    }));
   }
   if (action.startsWith("event/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");

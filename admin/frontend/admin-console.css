@@ -496,3 +496,29 @@ footer {
   background: #617c25;
   border-color: #547652;
 }
+.quality-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+.quality-summary {
+  border: 1px solid #e5e9de;
+  border-radius: 14px;
+  padding: 12px;
+  min-width: 0;
+}
+.quality-summary h3 { margin: 0 0 8px; }
+.quality-summary dl, #qualityDetail dl { margin: 0; }
+.quality-summary dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 3px;
+}
+.quality-summary dd { text-align: end; }
+.quality-status { color: #526556; }
+.quality-status[data-tone="ok"] { color: #326443; }
+.quality-status[data-tone="error"] { color: #a12b30; }
+.quality-status[data-tone="review"] { color: #795519; }
+#qualityDetail { overflow-wrap: anywhere; }
+#qualityDetail dd { margin: 0 0 8px; white-space: pre-wrap; }

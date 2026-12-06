@@ -472,11 +472,18 @@ async function main() {
   const accessibilityAPI = createAccessibilityAPI(config.accessibilityKey);
   // 새 전시가 저장되면 그 장소의 배리어프리를 바로 판정해 둔다(24시간 갱신을 기다리지 않음).
   const refresh = require("./exhibition-refresh").createExhibitionRefresh(core, accessibility);
+  let koreanBrowser;
+  const koreanOriginals = require("./korean-originals").createKoreanOriginals(core,createEvents(db,accessibility),{
+    browser:input => {
+      koreanBrowser ||= require("../../admin/backend/browser-collection").createBrowserCollector();
+      return koreanBrowser.collect(input);
+    },
+  });
   const worker = createWorker(core, createCultureAPI(core), createAI(core), {
     onEventSaved: accessibility.forEvent, refreshExhibition:refresh.run, generateEasy:refresh.generateEasy,
     scanAutomaticEasy:refresh.scanAutomatic,
     queueAutomaticEasy:refresh.queueAutomatic,
-    naverCandidates:refresh.naverCandidates,
+    naverCandidates:refresh.naverCandidates, detailVerification:refresh.detailVerification, koreanOriginals,
   });
   const naverAuto = require("../../admin/backend/naver-auto").createRunner(db,{queue:worker.scheduleNaver});
   const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto));
@@ -519,6 +526,7 @@ async function main() {
     await stopAccessibility?.();
     await worker.stop();
     await refresh.close();
+    await koreanBrowser?.close();
     db.close();
   }
   server.on("error", async (e) => {

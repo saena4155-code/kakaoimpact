@@ -4,7 +4,8 @@ const {validDate}=require("../../server/backend/core");
 const {cleanExhibitionDescription}=require("../../server/backend/exhibition-description");
 const {normalizeExhibitionPhone}=require("../../server/backend/exhibition-phone");
 
-const KEYS={title:["title"],artist:["artist"],period:["start","end"],fee:["price"],hours:["hours"],phone:["phone"],introduction:["description"]};
+const KEYS={title:["title"],artist:["artist"],period:["start","end"],venue:["venue"],fee:["price"],hours:["hours"],
+  phone:["phone"],introduction:["description"],artworkDescription:["artworkDescription"]};
 const decode=value=>JSON.parse(value||"{}");
 const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 const absent=value=>!String(value??"").trim()||/^(?:정보\s*미확인|미확인|미정|[-–—])$/u.test(String(value).trim());
@@ -24,9 +25,10 @@ function decidePosterField(db,id,input,actor) {
     if (input.decision==="approve") {
       if (last?.decision==="approve") throw httpError(409,"이미 승인된 항목입니다.");
       approved=String(input.value??evidence.text).trim();
-      if (field==="introduction") approved=cleanExhibitionDescription(approved);
+      const prose = field==="introduction" || field==="artworkDescription";
+      if (prose) approved=cleanExhibitionDescription(approved);
       if (field==="phone") approved=normalizeExhibitionPhone(approved);
-      if (absent(approved)||approved.length>(field==="introduction"?20000:300)) throw httpError(400,"승인할 내용을 확인해 주세요.");
+      if (absent(approved)||approved.length>(prose?20000:300)) throw httpError(400,"승인할 내용을 확인해 주세요.");
       const values=field==="period"?approved.split(/\s*[~～]\s*/u):[approved];
       if (field==="period"&&(values.length!==2||!values.every(validDate)||values[0]>values[1]))
         throw httpError(400,"기간은 YYYY-MM-DD ~ YYYY-MM-DD 형식으로 입력해 주세요.");

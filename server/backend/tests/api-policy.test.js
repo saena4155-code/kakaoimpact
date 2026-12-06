@@ -100,3 +100,24 @@ test("네이버 웹·지역 검색의 인증 보류는 분리하며 기존 일�
   assert.equal(naver.reserve(db,"naver-test"),false);
   assert.equal(naver.usageToday(db),100);
 });
+
+test("네이버 웹 검색 401은 대상 사이트 오류와 별도로 기록한다",async t=>{
+  const db=openDatabase(":memory:");
+  const naver=require("../../../admin/backend/naver-search");
+  const saved={naverId:config.naverId,naverSecret:config.naverSecret};
+  Object.assign(config,{naverId:"test-id",naverSecret:"test-secret"});
+  t.after(()=>{Object.assign(config,saved);db.close();});
+  db.run("INSERT INTO events(id,seq,fields,created) VALUES('event401','fixture','{}','fixture')");
+  t.mock.method(require("../network"),"request",async(value,{onResponse})=>{
+    const url=new URL(value);
+    onResponse({initialUrl:url.origin+url.pathname,finalUrl:url.origin+url.pathname,redirects:[],
+      status:401,contentType:"application/json",wwwAuthenticate:true,method:"GET"});
+    throw Error("HTTP_401");
+  });
+  await assert.rejects(naver.searchEvent(db,"event401",{title:{value:"fixture"}}),/HTTP_401/);
+  const stored=db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='naver_request_diagnostic'",["event401"]).value;
+  const diagnostic=JSON.parse(stored);
+  assert.equal(diagnostic.classification,"naver_api_auth_error");
+  assert.equal(diagnostic.trace[0].status,401);
+  assert.doesNotMatch(stored,/test-id|test-secret|query=/u);
+});

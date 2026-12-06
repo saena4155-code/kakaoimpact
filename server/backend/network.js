@@ -41,13 +41,13 @@ async function publicAddresses(host) {
 }
 // Pin the connection to the addresses just validated. Keep TLS verification and
 // the original hostname/SNI; revalidate every redirect before connecting again.
-async function request(raw, { hosts, method = "GET", body, headers = {}, limit = 2000000, timeout = 25000 } = {}) {
+async function request(raw, { hosts, method = "GET", body, headers = {}, limit = 2000000, timeout = 25000, onResponse } = {}) {
   let url = urlcheck(raw);
   const redirects = [];
   for (let hop = 0; hop < 6; hop++) {
     const u = new URL(url),
       host = u.hostname;
-    if (hosts && !hosts.includes(host)) throw Error("HOST_NOT_APPROVED");
+    if (hosts && !hosts.includes(host)) throw Object.assign(Error("HOST_NOT_APPROVED"), { responseUrl:url });
     const entries = await publicAddresses(host);
     const result = await new Promise((resolve, reject) => {
       let settled = false;
@@ -80,13 +80,25 @@ async function request(raw, { hosts, method = "GET", body, headers = {}, limit =
           },
         },
         (res) => {
+          if (onResponse) {
+            const address = value => {
+              try { const parsed = new URL(value); return parsed.origin + parsed.pathname; }
+              catch { return ""; }
+            };
+            onResponse({
+              method, initialUrl:address(raw), finalUrl:address(url),
+              redirects:redirects.map(address), status:res.statusCode,
+              contentType:/^[\w.+-]+\/[\w.+-]+/u.exec(res.headers["content-type"] || "")?.[0] || "",
+              wwwAuthenticate:Object.hasOwn(res.headers,"www-authenticate"),
+            });
+          }
           if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
             res.resume();
             return finish(null, { redirect: res.headers.location });
           }
           if (res.statusCode !== 200) {
             res.resume();
-            const error = Error("HTTP_" + res.statusCode);
+            const error = Object.assign(Error("HTTP_" + res.statusCode), { responseUrl:url });
             const retryAfter = res.headers["retry-after"];
             if ([429,503].includes(res.statusCode) && retryAfter) {
               const retryAt = /^\d+$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter);
@@ -193,8 +205,8 @@ function plain(html, { preserveLines = false } = {}) {
 }
 const noiseSelector = "nav,header,footer,aside,form,iframe,button,select,textarea,[role='navigation'],[role='banner'],[role='contentinfo'],[role='complementary'],[aria-hidden='true']";
 const noiseName = /(?:^|[\s_-])(?:comments?|cmt|reply|replies|reviews?|share|sharing|sns|social|related|recommend(?:ed|s)?|breadcrumbs?|pagination|paging|gnb|lnb|snb|quick-?menu|banner|ads?|advert\w*|popup|modal|login|tags?)(?=$|[\s_-])/i;
-async function document(url, hosts, { includeDetails = false } = {}) {
-  const r = await request(url, { hosts });
+async function document(url, hosts, { includeDetails = false, timeout, onResponse } = {}) {
+  const r = await request(url, { hosts, timeout, onResponse });
   if (!/text\/html|application\/xhtml/i.test(r.type)) throw Error("NOT_HTML");
   const charset = r.type.match(/charset=["']?([^;\s"']+)/i)?.[1] || "utf-8";
   return parseDocument(new TextDecoder(charset).decode(r.raw), r.url, { includeDetails, redirects: r.redirects });
@@ -228,6 +240,10 @@ function parseDocument(html, url, { includeDetails = false, redirects = [] } = {
   };
   if (includeDetails) {
     result.labeledLinks = labeledLinks;
+    result.koreanAlternates = $("link[rel=alternate][hreflang]").toArray().flatMap(node => {
+      if (!/^ko(?:-|$)/iu.test($(node).attr("hreflang"))) return [];
+      try { return [urlcheck(new URL($(node).attr("href"),url).href)]; } catch { return []; }
+    });
     if (new URL(url).hostname === "sema.seoul.go.kr" && new URL(url).pathname === "/kr/whatson/landing") {
       $(".viewLink[data-whatson-menu-div=EX][data-idx]").each((_,node)=>{
         const id=$(node).attr("data-idx");

@@ -71,6 +71,87 @@ async function api(path, options = {}) {
   return data;
 }
 
+const qualityTime = value => value ? new Date(value).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) : "기록 없음";
+const validationLabels = {verified:"정상 확인",unverified:"미검증",not_found:"페이지 없음",http_error:"HTTP·연결 오류",
+  access_blocked:"접근 제한",authentication_required:"인증 필요",captcha:"캡차",timeout:"시간 초과",
+  redirect_mismatch:"주소 불일치",content_mismatch:"전시 정보 불일치",empty_page:"빈 페이지",manual_review:"관리자 검토 필요"};
+const permissionLabels = {confirmed:"이용허락 확인",unconfirmed:"이용허락 미확인",review_required:"검토 필요",restricted:"이용 제한"};
+const originalChannels={website:"공식 홈페이지",blog:"공식 블로그",press:"공공기관 안내·보도자료",sns:"공식 SNS",translation:"AI 번역",other:"기타 출처"};
+const qualityErrors = {HTTP_403:"HTTP 403 접근 차단",HTTP_404:"HTTP 404 페이지 없음",HTTP_410:"HTTP 410 삭제 응답",
+  HTTP_429:"HTTP 429 호출 제한",NETWORK_ERROR:"네트워크 연결 실패",TIMEOUT:"시간 초과",IMAGE_LOAD_FAILED:"이미지 접근 실패",
+  EXHIBITION_NOT_CONFIRMED:"전시 정보 불일치",EXHIBITION_EVIDENCE_INSUFFICIENT:"전시 일치 근거 부족",EMPTY_OR_ERROR_PAGE:"빈 페이지 또는 오류 안내",
+  REDIRECT_REJECTED:"리다이렉트 실패",NOT_A_DETAIL_URL:"상세페이지 주소 아님"};
+const ocrLabels = {pending_review:"추출 결과 검토 대기",reviewed:"검토 완료",no_evidence:"실행 완료 · 추출 근거 없음",
+  ocr_failed:"OCR 실행 실패",image_fetch_failed:"이미지 다운로드 실패",image_invalid:"이미지 형식 오류",
+  page_fetch_failed:"공식 상세페이지 접근 실패",source_unconfirmed:"포스터 출처 미확인"};
+
+function qualityList(entries) {
+  const list = document.createElement("dl");
+  for (const [label,value] of entries) {
+    const row = document.createElement("div"), term = document.createElement("dt"), detail = document.createElement("dd");
+    term.textContent = label;
+    detail.textContent = value ?? "기록 없음";
+    row.append(term,detail);
+    list.append(row);
+  }
+  return list;
+}
+
+function renderQualitySummary(data) {
+  const target = $("exhibitionQuality");
+  if (!data) { target.replaceChildren(); return; }
+  const {totals:t,validation:v,ocr:o,permission:p,korean:k} = data;
+  const count = value => value.toLocaleString("ko-KR")+"건";
+  const rate = value => `${count(value)} / ${count(t.all)} (${t.all ? (value/t.all*100).toFixed(1) : "0.0"}%)`;
+  const card = (title,entries,note) => {
+    const section = document.createElement("section"), heading = document.createElement("h3");
+    section.className = "quality-summary";
+    heading.textContent = title;
+    section.append(heading,qualityList(entries));
+    if (note) {
+      const paragraph = document.createElement("p");
+      paragraph.className = "muted";
+      paragraph.textContent = note;
+      section.append(paragraph);
+    }
+    return section;
+  };
+  const errors = Object.entries(v.errors).sort((a,b)=>b[1]-a[1]);
+  target.replaceChildren(
+    card("전체 전시", [["전체",count(t.all)],["서비스 노출 대상",count(t.exposed)],["진행 중",count(t.ongoing)],
+      ["예정",count(t.upcoming)],["종료",count(t.ended)],["검증 원문",rate(t.official)],["소개글",rate(t.intro)],
+      ["포스터",rate(t.poster)],["대표 이미지",rate(t.image)]],
+    "확보율 분모는 전체 DB 전시입니다. 일정별 집계에는 유효한 일정이 있는 비취소 전시만 포함합니다."),
+    card("상세페이지 검증", [["정상 확인",count(v.verified)],["오류 발생",count(v.error)],["미검증",count(v.unverified)],
+      ["재검증 대기",count(v.waiting)],["관리자 검토 필요",count(v.review)],["마지막 검사",qualityTime(v.last)],
+      ...errors.map(([code,n])=>[qualityErrors[code] || code,count(n)])],
+    "전시별 최신 검사 기준입니다. 재검증 대기와 오류 유형은 다른 상태와 겹칠 수 있습니다."),
+    card("포스터 OCR", [["실행 완료",count(o.complete)],["추출 근거 확보",count(o.extracted)],["처리 실패",count(o.failed)],
+      ["이미지 다운로드 실패",count(o.downloadFailed)],["이미지 형식 오류",count(o.invalidImage)],
+      ["OCR 실행 실패",count(o.executionFailed)],["항목 승인 대기",count(o.pending)],["승인 완료",count(o.approved)],
+      ["반려",count(o.rejected)],["마지막 OCR 실행",qualityTime(o.last)]],
+    "전시 단위 집계입니다. 실행 완료에는 추출 근거 없음이 포함되며 승인·반려 집계와는 별개입니다."),
+    card("이용허락과 AI 캐시", [["이용허락 확인",count(p.confirmed)],["미확인",count(p.unconfirmed)],
+      ["검토 필요",count(p.review_required)],["이용 제한",count(p.restricted)],["AI 캐시 표시 중단",count(p.cacheBlocked)],
+      ["허락 확인 후 재사용 가능",count(p.cacheReusable)],["현재 표시 가능",count(p.cacheVisible)],
+      ["캐시·원문 버전 연결",count(p.cacheLinked)],["제한 판단이 연결된 캐시",count(p.cacheRestrictionLinked)],
+      ["캐시 연결 근거 없음",count(p.cacheUnlinked)]],
+    "현재 원문과 일치하는 AI 캐시 기준입니다. 기존 표시가 유지되는 미확인 캐시는 허락 확인 건수에 포함되지 않습니다."),
+  );
+  if (k) {
+    const percent=(n,d)=>d ? `${count(n)} / ${count(d)} (${(n/d*100).toFixed(1)}%)` : "시도 기록 없음";
+    target.append(card("한국어 전시 소개",[
+      ["검증된 한국어 원문",percent(k.ko,k.total)],["영문 원문만",count(k.en)],["영문 비중이 높은 혼합 소개",count(k.mixed)],
+      ["소개 미확보",count(k.missing)],["한국어 소개·검증 미확인",count(k.unverified)],["언어 미확인",count(k.unknown)],
+      ["별도 탐색 성공률",percent(k.success,k.attempted)],["별도 탐색 검토 필요",count(k.review)],
+      ...Object.entries(k.channels).map(([key,value])=>[originalChannels[key],count(value)]),
+    ],"서울·경기 진행 중 및 예정 전시 기준입니다. 별도 탐색 성공률의 분모는 탐색 기록이 있는 전시이며 출처별 건수는 겹칠 수 있습니다."));
+  }
+  const filter = $("qualityFilter"), selection = filter.value;
+  $("qualityErrorFilters").replaceChildren(...errors.map(([code])=>new Option(qualityErrors[code] || code,"error:"+code)));
+  if ([...filter.options].some(option=>option.value===selection)) filter.value=selection;
+}
+
 async function loadCollectionStatus() {
   const list = $("collectionStatus");
   const time = value => value ? new Date(value).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) : "확인 기록 없음";
@@ -84,6 +165,7 @@ async function loadCollectionStatus() {
   };
   try {
     const data = await api("collection/status");
+    renderQualitySummary(data.quality);
     const c = data.coverage;
     const jobs = {queued:"대기",running:"진행",done:"완료",retry:"재시도",failed:"실패",config_wait:"설정 대기",admin_review:"관리자 확인"};
     const expected = [["culture_api","서울"],["culture_api","경기"],["seoul_portal","서울"],["official_venues","서울"],["official_venues","경기"]];
@@ -101,6 +183,7 @@ async function loadCollectionStatus() {
         `${row.provider}/${row.traffic} 요청 ${row.requests} · 성공 ${row.successes} · 실패 ${row.failures} · 한도 초과 ${row.rate_limited}`).join(" / ") || "기록 없음")),
     );
   } catch (error) {
+    $("exhibitionQuality").replaceChildren();
     list.replaceChildren(item("수집 현황을 불러오지 못했어요. " + error.message));
   }
 }
@@ -329,7 +412,8 @@ async function listEvents() {
   const request = ++listRequest;
   const status = eventStatus;
   try {
-    const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status }));
+    const quality = $("qualityFilter").value;
+    const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status, quality, ...(quality ? {scope:"all"} : {}) }));
     if (request !== listRequest) return;
     if (data.status !== status || data.missingDescriptionFirst !== true) {
       const empty = document.createElement("div");
@@ -415,6 +499,15 @@ async function listEvents() {
       id.textContent = item.id;
 
       copy.append(name, id);
+      if (item.validation) {
+        const badge = document.createElement("small");
+        badge.className = "quality-status";
+        badge.dataset.tone = {verified:"ok",manual_review:"review",unverified:"neutral"}[item.validation] || "error";
+        badge.textContent = [validationLabels[item.validation] || item.validation,
+          item.validationError && (qualityErrors[item.validationError] || item.validationError),
+          item.validationWaiting && "재검증 대기"].filter(Boolean).join(" · ");
+        copy.append(badge);
+      }
       if (!item.hasDescription) {
         const missing = document.createElement("small");
         missing.textContent = "소개 미확보";
@@ -470,11 +563,19 @@ $("searchBtn").onclick = () => {
 
 $("allBtn").onclick = () => {
   $("search").value = "";
+  $("qualityFilter").value = "";
 
   query = "";
   page = 1;
   setEventStatus("");
 
+  listEvents();
+};
+
+$("qualityFilter").onchange = () => {
+  query = $("search").value.trim();
+  page = 1;
+  setEventStatus("");
   listEvents();
 };
 
@@ -556,6 +657,81 @@ function instagramSourceKind(value) {
   } catch {return "";}
 }
 
+function renderQualityDetail(data) {
+  const target=$("qualityDetail");
+  if (!data) { target.textContent="수집·검증 기록이 없습니다."; return; }
+  const v=data.validation, original=data.original;
+  target.replaceChildren(qualityList([
+    ["현재 상세 URL",data.detailUrl || "미확인"],
+    ["검사한 URL",v?.source_url],["최종 접속 URL",v?.final_url],["확인된 대체 URL",v?.verified_replacement],
+    ["상세 검증",validationLabels[v?.state || "unverified"]],["HTTP 코드",v?.http_status],
+    ["오류 유형",v?.error_code && (qualityErrors[v.error_code] || v.error_code)],
+    ["제목·장소·기간 일치",v && [v.title_match,v.venue_match,v.period_match].map(value=>({match:"일치",mismatch:"불일치",unknown:"미확인"})[value] || value).join(" · ")],
+    ["이미지 접근",v && ({available:"정상",failed:"실패",not_present:"이미지 없음",not_checked:"미확인"})[v.image_state]],
+    ["마지막 검증",qualityTime(v?.checked_at)],["다음 검사 예정",qualityTime(v?.next_at)],
+    ["검사 횟수",v?.checks],["검증 작업",data.validationJob?.status],["최근 포스터 보완",ocrLabels[data.ocr]],
+    ["원문 출처",original?.source_url],["검증된 원문",original?.original],
+    ["이용허락",[permissionLabels[data.permission.state],data.permission.terms].filter(Boolean).join(" · ")],
+    ["이용허락 근거",data.permission.evidenceUrl],
+    ["AI 설명",[data.easy.manual && "지원자 저장 설명 있음",
+      data.easy.cacheReview === "restricted" ? "AI 캐시 표시 중단" : data.easy.cacheVisible ? "현재 AI 캐시 표시 가능" :
+        data.easy.legacyCache ? "이전 입력의 캐시만 있음" : "현재 AI 캐시 없음",
+      data.easy.cached && (data.easy.cacheLinked ? "원문 버전 연결됨" : "연결 근거 없음"),
+      data.easy.cacheRestrictionLinked && "이용 제한 판단 연결됨",
+      data.easy.cacheReview === "review_required" && "이용허락 검토 필요"].filter(Boolean).join(" · ")],
+    ["AI 생성 작업",({queued:"대기",running:"진행",retry:"재시도",failed:"실패",config_wait:"설정 대기",
+      admin_review:"관리자 검토 필요",done:"작업 종료"})[data.easyJob]],
+  ]));
+  if (!data.snapshots.length) {
+    const missing=document.createElement("p");
+    missing.textContent="공공 API 수신 원본 기록 없음";
+    target.append(missing);
+  }
+  const names={title:"전시명",place:"장소",area:"지역",realmName:"장르",startDate:"시작일",endDate:"종료일",contents1:"수신 소개",
+    imgUrl:"이미지 URL",thumbnail:"썸네일 URL",url:"상세 URL",price:"관람료",time:"시간",useTime:"이용 시간",viewTime:"관람 시간"};
+  for (const item of data.snapshots) {
+    const fold=document.createElement("details"), summary=document.createElement("summary");
+    summary.textContent=`공공 API 수신값 ${item.operation} · ${qualityTime(item.received_at)}`;
+    fold.append(summary,qualityList([["외부 전시 ID",item.external_id],
+      ...Object.entries(item.fields).map(([key,value])=>[names[key] || key,value])]));
+    target.append(fold);
+  }
+  for (const item of data.koreanOriginals || []) {
+    const fold=document.createElement("details"), summary=document.createElement("summary");
+    const decision={verified:"동일 전시 확인",manual_review:"관리자 검토 필요",existing:"기존 원문 보존"};
+    const type={exhibition_intro:"전시 소개",artist_profile:"작가 일반 소개",artwork_description:"작품 설명",
+      press_release:"보도자료",curatorial_essay:"전시 서문"}[item.evidence?.contentType] || "유형 미검토";
+    const usable=!["artist_profile","artwork_description"].includes(item.evidence?.contentType);
+    summary.textContent=`${originalChannels[item.channel]} · ${type} · ${item.approved_at ? "원문 승인" : decision[item.status] || item.status}`;
+    const match=item.evidence?.match || {};
+    fold.append(summary,qualityList([
+      ["출처 URL",item.source_url],["기관",item.evidence?.institution],
+      ["제목·장소·기간",["title","venue","period"].map(key=>({match:"일치",mismatch:"불일치"})[match[key]?.match] || "미확인").join(" · ")],
+      ["언어",({ko:"한국어",en:"영어",mixed:"혼합",unknown:"미확인"})[item.language]],["원문 유형",type],["전시 연관성",item.evidence?.qualityNote || "미검토"],
+      ["이용허락 검토",item.evidence?.rightsNote || "자료별 이용 조건 미검토"],["수집 원문",item.body],
+    ]));
+    if (usable && item.status==="verified" && item.language==="ko" && !item.approved_at && item.channel!=="translation") {
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="btn secondary";
+      button.textContent="한국어 원문 승인";
+      button.onclick=async()=>{
+        const id=current;
+        if (!confirm("이 전시의 한국어 원문으로 승인할까요? 이용허락은 별도로 확인합니다.")) return;
+        button.disabled=true;
+        try {
+          await api("event/"+encodeURIComponent(id)+"/korean-original",{method:"PUT",
+            body:JSON.stringify({sourceUrl:item.source_url,bodyHash:item.body_hash,channel:item.channel})});
+          if (id===current) await openEvent(id);
+        } catch(error) { notice(error.message,true); }
+        finally { button.disabled=false; }
+      };
+      fold.append(button);
+    }
+    target.append(fold);
+  }
+}
+
 async function openEvent(id) {
   try {
     const data = await api("event/" + encodeURIComponent(id));
@@ -572,6 +748,7 @@ async function openEvent(id) {
     $("officialText").defaultValue = data.descriptionText || "";
     $("officialText").value = $("officialText").defaultValue;
     renderAccessibilityEditor(data.accessibility);
+    renderQualityDetail(data.quality);
 
     // 수정할 전시 제목
     $("selected").textContent = "수정: " + (data.fields.title?.value || id);
@@ -993,7 +1170,8 @@ function renderSocial(id,data) {
     image.href="/api/super-admin/sns/poster/"+item.id;
     image.target="_blank"; image.rel="noopener noreferrer"; image.textContent="원본 포스터 보기";
     box.append(heading,image);
-    const labels={title:"전시명",artist:"작가명",period:"전시 기간",fee:"관람 요금",hours:"관람 시간",phone:"문의처",introduction:"전시 소개"};
+    const labels={title:"전시명",artist:"작가명",period:"전시 기간",venue:"전시장",fee:"관람 요금",hours:"관람 시간",
+      phone:"문의처",introduction:"포스터 전시 소개",artworkDescription:"포스터 작품 설명"};
     for(const [key,value] of Object.entries(item.result.fields||{})){
       const group=document.createElement("div"),row=document.createElement("p");
       row.textContent=labels[key]+" · "+(value ? value.text+" · 신뢰도 "+({high:"높음",medium:"보통",low:"낮음"})[value.confidence]+
@@ -1005,7 +1183,8 @@ function renderSocial(id,data) {
       const current=data.currentFields||{}, mapped={fee:"price",introduction:"description"};
       const fields=key==="period"?["start","end"]:[mapped[key]||key];
       const previous=fields.map(field=>current[field]||"").join(" ~ ");
-      const label=document.createElement("label"),entry=document.createElement(key==="introduction"?"textarea":"input");
+      const label=document.createElement("label"),entry=document.createElement(
+        ["introduction","artworkDescription"].includes(key)?"textarea":"input");
       label.className="field";label.append("승인할 "+labels[key],entry);
       entry.value=last?.decision==="approve"?last.approved_value:value.text;
       if(key==="period")entry.placeholder="YYYY-MM-DD ~ YYYY-MM-DD";

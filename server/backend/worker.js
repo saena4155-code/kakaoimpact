@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const { config, redact } = require("./config");
 const { now, loads, ident } = require("./core");
-const { SOURCE, fields } = require("./culture-api");
+const { SOURCE, fields, saveSnapshot } = require("./culture-api");
 const network = require("./network");
 const { TAXONOMY } = require("./recommend");
 const venueIdentity = require("./venue-identity");
@@ -17,7 +17,7 @@ const naver = require("../../admin/backend/naver-search");
 const jobTurns = [
   ["sync"], ["detail", true], ["refresh_exhibition", true], ["sync"],
   ["sync_seoul_portal"], ["sync_official_venues"], ["detail"], ["refresh_exhibition"],
-  ["features"], ["easy_description"], [null],
+  ["features"], ["easy_description"], ["verify_detail"], ["korean_original"], [null],
 ];
 const scheduledKinds = [...new Set(jobTurns.map(([kind]) => kind).filter(Boolean))];
 const activeFirst = `CASE WHEN json_extract(e.fields,'$.exhibitionStatus.value') IS NOT 'cancelled'
@@ -195,11 +195,11 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
           const incoming = fields(r);
           const existingId = require("./seoul-portal").existingExternalId(db, r.seq, incoming);
           const isNew = !event(existingId || "culture:" + r.seq);
-          const id = core.merge(r.seq, incoming, {
-            ...SOURCE,
-            operation: "realm2",
-            seq: r.seq,
-          }, "api", existingId);
+          const id = db.tx(() => {
+            const id = core.merge(r.seq,incoming,{...SOURCE,operation:"realm2",seq:r.seq},"api",existingId);
+            saveSnapshot(db,id,"realm2",r.seq,r);
+            return id;
+          });
           if (existingId) db.run("INSERT OR IGNORE INTO gw_external_event_links VALUES('culture_api',?,?)",[String(r.seq),id]);
           institute(id,isNew);
           refresh(id, loads(event(id)?.fields));
@@ -225,11 +225,10 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
       if (!isSupportedExhibition(current.region?.value, current.genre?.value, current.title?.value)) return "outside_catalog";
       const seq = p.seq || row.seq;
       const r = await api.detail(seq);
-      core.merge(seq, fields(r), {
-        ...SOURCE,
-        operation: "detail2",
-        seq,
-      }, "api", p.event);
+      db.tx(() => {
+        core.merge(seq,fields(r),{...SOURCE,operation:"detail2",seq},"api",p.event);
+        saveSnapshot(db,p.event,"detail2",seq,r);
+      });
       institute(p.event,false);
       const savedFields = loads(event(p.event)?.fields);
       refresh(p.event, savedFields);
@@ -271,6 +270,10 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
           (detail.candidates ? "success" : "empty"),detail]) };
     } else if (kind === "easy_description") {
       return hooks.generateEasy(p.event);
+    } else if (kind === "verify_detail") {
+      return hooks.detailVerification.run(p.event);
+    } else if (kind === "korean_original") {
+      return hooks.koreanOriginals.run(p.event);
     } else if (kind === "refresh_exhibition") {
       const deferred = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='deferred_naver_search'",[p.event]);
       const resuming = deferred?.value && deferred.value < todayKST();
@@ -305,6 +308,8 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
       const [kind, preferActive] = jobTurns[index];
       if (kind === "easy_description" && (!hooks.generateEasy || !lease.easyCapacity())) continue;
       if (kind === "refresh_exhibition" && !hooks.refreshExhibition) continue;
+      if (kind === "verify_detail" && !hooks.detailVerification) continue;
+      if (kind === "korean_original" && !hooks.koreanOriginals) continue;
       const condition = kind ? "j.kind=?" : `j.kind NOT IN (${scheduledKinds.map(() => "?").join(",")})`;
       const join = preferActive ? "LEFT JOIN events e ON e.id=json_extract(CASE WHEN json_valid(j.payload) THEN j.payload END,'$.event')" : "";
       r = db.get(
@@ -379,6 +384,8 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
     done = (async () => {
       let lastRecovery = Date.now();
       let lastNaverScan = -Infinity;
+      let lastDetailScan = -Infinity;
+      let lastKoreanScan = -Infinity;
       while (!stopped) {
         try {
           if (Date.now() - lastRecovery >= 60000) { lease.recover(); lastRecovery = Date.now(); }
@@ -399,6 +406,14 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
           if (Date.now()-lastNaverScan>=3600000) {
             scheduleNaver();
             lastNaverScan=Date.now();
+          }
+          if (hooks.detailVerification && Date.now()-lastDetailScan>=60000) {
+            hooks.detailVerification.schedule();
+            lastDetailScan=Date.now();
+          }
+          if (hooks.koreanOriginals && Date.now()-lastKoreanScan>=3600000) {
+            hooks.koreanOriginals.schedule();
+            lastKoreanScan=Date.now();
           }
           const last = Number(db.get("SELECT value FROM meta WHERE key='last_scheduled'")?.value || 0);
           if (config.apiKey && Date.now() / 1000 - last >= config.interval * 3600) {

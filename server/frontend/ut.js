@@ -1032,7 +1032,12 @@ function detailView() {
   if (S.user?.role === "participant") return `<button class="back" data-action="page" data-value="search">← 전시 목록</button>
     <section class="panel gw-participant-exhibit">${poster(e, "photo")}<h2>${h(val(e, "title"))}</h2>
     <p>${h(facilityName(e))}</p>${subVenue(e) ? `<p>${h(subVenue(e))}</p>` : ""}${val(e,"artist") ? `<p>작가 ${h(val(e,"artist"))}</p>` : ""}${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` :
-      '<p class="sub">쉬운 소개가 아직 없어요.</p>'}${proposalButton(e)}</section>`;
+      `<p class="sub">${({
+        source_missing:"한국어 전시 소개를 아직 찾지 못했어요.",
+        permission_review:"쉬운 소개를 만들 수 있는지 확인하고 있어요.",
+        generation_pending:"쉬운 소개를 준비하고 있어요.",
+        not_generated:"쉬운 소개가 아직 없어요.",
+      })[e.easyExplanationStatus] || "쉬운 소개가 아직 없어요."}</p>`}${proposalButton(e)}</section>`;
   let content = "";
   let intro = "";
   if (S.tab === "edit") return workerEditView();

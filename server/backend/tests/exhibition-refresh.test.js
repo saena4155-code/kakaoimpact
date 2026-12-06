@@ -14,6 +14,41 @@ const { todayKST } = require("../http");
 const { config } = require("../config");
 const sources = require("../../../admin/backend/naver-auto");
 
+test("an already verified introduction does not skip OCR when an official poster can fill missing hours",async t=>{
+  const db=openDatabase(":memory:");
+  const oldKey=config.aiKey;
+  config.aiKey="fixture";
+  t.after(()=>{db.close();config.aiKey=oldKey;});
+  const core=createCore(db), accessibility=createAccessibilityStore(db), today=todayKST();
+  const url="https://museum.example/exhibitions/12";
+  const original="기관이 제공한 전시 공식 소개 원문입니다.";
+  const id=core.merge("poster-field-gap",{title:"기억의 정원",venue:"한빛미술관",region:"서울",genre:"전시",
+    start:today,end:today,eventUrl:url,price:"무료"}, {provider:"fixture"});
+  core.saveVerifiedOriginal(id,original,url,"human_verified");
+  let read=0;
+  const {createPosterReview}=require("../poster-ocr");
+  const entry={text:"10:00~18:00",quote:"운영 시간 10:00~18:00",box:[20,10,200,60],confidence:"high"};
+  const poster=Buffer.from("fixture poster");
+  const refresh=createExhibitionRefresh(core,accessibility,{
+    sources:{...sources,collectDirect:async()=>{},browserInput:()=>({roots:[],
+      compare:()=>({state:"approval_candidate",evidence:{title:{match:"match"}}})})},
+    posterDocument:async()=>({url,poster:"/poster.jpg"}),
+    posterRequest:async()=>({url:"https://museum.example/poster.jpg",type:"image/jpeg",raw:poster}),
+    reviewPoster:createPosterReview(core,{
+      prepare:async()=>({width:600,height:900,variants:[poster.toString("base64")]}),
+      read:async()=>{read++;return {hours:entry};},
+    }),
+  });
+  for(let i=0;i<2;i++) await refresh.run(id,{allowSearch:false,generateEasy:false});
+  assert.equal(read,1);
+  const row=db.get("SELECT source_url,result,status FROM gw_poster_reviews WHERE event_id=?",[id]);
+  assert.equal(row.source_url,url);
+  assert.equal(row.status,"pending_review");
+  assert.equal(JSON.parse(row.result).fields.hours.text,entry.text);
+  assert.equal(db.get("SELECT original FROM gw_verified_sources WHERE event_id=?",[id]).original,original);
+  assert.equal(createEvents(db,accessibility).detail(id).fields.hours,undefined);
+});
+
 test("sync queues enrichment, preserves approved values and exposes updates through the app API", async t => {
   const db = openDatabase(":memory:");
   t.after(() => db.close());
@@ -59,6 +94,9 @@ test("sync queues enrichment, preserves approved values and exposes updates thro
   current.recover();
   while (await current.processOne()) {}
   assert.equal(restartCount,2);
+  const captured = db.all("SELECT operation,external_id,fields FROM gw_public_api_snapshots WHERE event_id=? ORDER BY operation",[id]);
+  assert.deepEqual(captured.map(row=>[row.operation,row.external_id,JSON.parse(row.fields).title]),
+    [["detail2","auto1","전시 자동 등록"],["realm2","auto1","전시 자동 등록"]]);
   assert.equal(events.detail(id).fields.price.value,"5,000원");
   const missing = JSON.parse(db.get("SELECT value FROM gw_source_facts WHERE event_id='culture:auto2' AND field='automatic_refresh'").value);
   assert.equal(missing.browser,"not_found");

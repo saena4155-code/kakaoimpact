@@ -31,10 +31,11 @@ function channelOf(url) {
 
 function classifyPage(url, status, title, body, password) {
   if (/captcha|사람인지 확인|로봇이 아닙니다/iu.test(title + " " + body.slice(0, 600))) return "captcha";
-  if (password || authUrl.test(url) || status === 401) return "authentication_required";
+  if (password || authUrl.test(url) || status === 401 || /^(?:로그인이 필요합니다|login required|sign in required)[.!\s]*$/iu.test(normalize(title || body))) return "authentication_required";
   if ([403, 429].includes(status) || /access denied|접근이 차단|요청하신 접근이 제한/iu.test(title + " " + body.slice(0, 600))) return "access_blocked";
   if ([404, 410].includes(status) || /페이지를 찾을 수 없|존재하지 않는 페이지|Page not found/iu.test(title + " " + body.slice(0, 600))) return "not_found";
   if (status >= 500) return "server_error";
+  if (/(?:^|\/)error(?:\.[a-z]+)?\/?$/iu.test(new URL(url).pathname)) return "empty_page";
   return "";
 }
 
@@ -50,10 +51,11 @@ function createBrowserCollector({ launchBrowser = options => chromium.launch(opt
     args: ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
   });
 
-  async function scan({ roots, listUrls = [], candidateUrls = [], titleMatches, titleLabelMatches, matches, introduction, compare, searchTerm, year }) {
+  async function scan({ roots, listUrls = [], candidateUrls = [], rejectedUrls = [], titleMatches, titleLabelMatches, matches, introduction, compare, searchTerm, year }) {
     const starts = [...new Set(roots.map(safe).filter(Boolean))];
     const listings = [...new Set(listUrls.map(safe).filter(Boolean))];
     const candidates = [...new Set(candidateUrls.map(safe).filter(Boolean))];
+    const rejected = new Set(rejectedUrls.map(reportUrl).filter(Boolean));
     const urls = [...starts, ...listings];
     if (!urls.length) return { status:"no_official_channel", direct:"not_tested" };
     const hosts = new Set(urls.flatMap(url => {
@@ -125,6 +127,7 @@ function createBrowserCollector({ launchBrowser = options => chromium.launch(opt
           }));
           const reason = classifyPage(url, frame === page.mainFrame() ? status : 0, view.title, view.text, view.password);
           if (reason) { blocked ||= reason; continue; }
+          if (rejected.has(reportUrl(url))) continue;
           if (frame !== page.mainFrame() || view.dialogs.length || page.context().pages().length > 1)
             add("surfaces", { url:reportUrl(url), iframe:frame !== page.mainFrame(), dialogs:view.dialogs.length, popup:page.context().pages().length > 1 });
           const full = listingUrl.test(new URL(url).pathname) ? [] : [await frame.content()];
@@ -146,10 +149,12 @@ function createBrowserCollector({ launchBrowser = options => chromium.launch(opt
         const nodes = frame.locator("a,button,[role=link],[onclick],[role=button]");
         const choices = await nodes.evaluateAll(items => items.slice(0, 1200).map((el, index) => ({
           index, label: el.innerText?.trim() || el.getAttribute("aria-label") || el.querySelector("img")?.alt || el.title || "",
+          titles:[el.getAttribute("aria-label"),el.title,...Array.from(
+            el.querySelectorAll("h2,h3,h4,h5,h6,[role=heading]"),heading=>heading.innerText).slice(0,4)],
           tag: el.tagName, scripted:el.hasAttribute("onclick"),
           visible: el.getClientRects().length > 0,
         }))).catch(() => []);
-        const choice = choices.find(el => el.visible && predicate(normalize(el.label)));
+        const choice = choices.find(el => el.visible && [el.label,...el.titles].some(label => label && predicate(normalize(label))));
         if (choice) {
           const before = { url:reportUrl(frame.url()), title: await page.title().catch(() => "") };
           const ok = await nodes.nth(choice.index).click({ timeout:2200, noWaitAfter:true }).then(() => true, () => false);
@@ -306,4 +311,4 @@ function createBrowserCollector({ launchBrowser = options => chromium.launch(opt
   };
 }
 
-module.exports = { createBrowserCollector, classifyPage, channelOf };
+module.exports = { createBrowserCollector, classifyPage, channelOf, reportUrl };

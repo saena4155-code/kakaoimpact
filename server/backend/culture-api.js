@@ -9,6 +9,15 @@ const SOURCE = {
   provider: "한국문화정보원_한눈에보는문화정보조회서비스",
   catalog: "https://www.data.go.kr/data/15138937/openapi.do",
 };
+function saveSnapshot(db, eventId, operation, seq, row) {
+  const keys = ["title","place","area","realmName","startDate","endDate","contents1","imgUrl","thumbnail","url","price","time","useTime","viewTime"];
+  const data = Object.fromEntries(keys.filter(key=>typeof row[key] === "string").map(key=>[key,
+    ["imgUrl","thumbnail","url"].includes(key) ? require("./exhibition-url").publicExhibitionUrl(row[key]) :
+      row[key].slice(0,key === "contents1" ? 20000 : 1000)]));
+  db.run(`INSERT INTO gw_public_api_snapshots(event_id,operation,external_id,fields,received_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(event_id,operation) DO UPDATE SET external_id=excluded.external_id,fields=excluded.fields,received_at=excluded.received_at`,
+  [eventId,operation,String(seq),JSON.stringify(data),new Date().toISOString()]);
+}
 function find(o, k) {
   if (!o || typeof o !== "object") return undefined;
   if (Object.hasOwn(o, k)) return o[k];
@@ -119,4 +128,4 @@ function createCultureAPI(core, transport = network.request) {
     },
   };
 }
-module.exports = { SOURCE, fields, date, createCultureAPI };
+module.exports = { SOURCE, fields, date, createCultureAPI, saveSnapshot };

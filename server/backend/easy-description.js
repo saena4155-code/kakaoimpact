@@ -13,6 +13,7 @@ const { cleanExhibitionDescription } = require("./exhibition-description");
 const { publicExhibitionUrl } = require("./exhibition-url");
 const { loads } = require("./core");
 const pendingByDatabase = new WeakMap();
+const restrictedTerms = ["restricted","kogl3","kogl4"];
 const participantEasyText = (text) => String(text || "").replace(/(^|[.\n])([ \t]*)당신은[ \t]+/gu, "$1$2");
 
 // 쉬운 글 작성 가이드 검사: 1~3문장, 한 줄에 한 문장(45자 이내), 해요체로 끝남,
@@ -44,6 +45,11 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
   const allowWorker = rateLimiter(10, 15 * 60 * 1000);
   const allowInteractive = rateLimiter(60, 60 * 1000);
   const cacheKey = (value) => crypto.createHash("sha256").update(value).digest("hex");
+  const korean = value => {
+    const text=String(value || "");
+    const count=(text.match(/[가-힣]/gu) || []).length;
+    return count>0 && (text.match(/[A-Za-z]/gu) || []).length<=count*2;
+  };
 
   function source(eventId) {
     const event = events.easySource(eventId);
@@ -54,15 +60,59 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const approvedSource = verified?.original ? verified :
       poster?.actor === "poster-ocr" && poster.source?.kind === "approved_poster_ocr" && description ?
         { original:description, source_url:publicExhibitionUrl(poster.source.url) } : null;
-    return { facts, key, verified, approvedSource, fields:event.fields };
+    const baseline={facts,key,verified,approvedSource,fields:event.fields};
+    const {channelOf,sourcePriority}=require("./korean-originals");
+    const candidate=events.approvedEasyOriginal?.(eventId,event.fields);
+    const baselineChannel=verified?.source_url ? channelOf(publicExhibitionUrl(verified.source_url)) : "";
+    const keepBaseline=verified?.verification==="human_verified" && korean(description) &&
+      (sourcePriority[baselineChannel] || 4)<(sourcePriority[candidate?.channel] || 4);
+    const ocr=poster?.actor==="poster-ocr" && poster.source?.kind==="approved_poster_ocr" && korean(poster.value) ?
+      {original:poster.value,source_url:publicExhibitionUrl(poster.source.url),channel:"ocr"} : null;
+    const alternative=!keepBaseline && (candidate || (!korean(description) && ocr));
+    if (!alternative?.source_url) return baseline;
+    const chosen={...facts,description:alternative.original};
+    const alternativeKey=cacheKey(JSON.stringify(["easy-description",EASY_GUIDE_VERSION,EASY_DESCRIPTION_RULES,
+      eventId,chosen,alternative.source_url]));
+    return {...baseline,facts:chosen,key:alternativeKey,approvedSource:alternative,verified:null,baseline};
   }
   const cachedAt = (key) => {
     const record = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
     return record && followsEasyDescriptionRules(record.text) ? record : null;
   };
+  function cacheRestricted(input, rights) {
+    if (rights.state === "restricted") return true;
+    if (rights.state === "confirmed") return false;
+    if (input.baseline) return true;
+    // A record that was restricted stays held across URL changes and incomplete reviews.
+    return !!db.get("SELECT 1 FROM gw_easy_cache_sources WHERE cache_key=? AND relation='restricted' LIMIT 1",[input.key]);
+  }
+
+  function visibleCache(eventId,input,rights) {
+    if (!cacheRestricted(input,rights)) {
+      const result=cachedAt(input.key);
+      if (result) return result;
+    }
+    if (!input.baseline) return null;
+    const baseline=permission(eventId,input.baseline);
+    if (rights.state==="restricted" && input.facts.description===input.baseline.facts.description &&
+        baseline.state!=="confirmed") return null;
+    return cacheRestricted(input.baseline,baseline) ? null : cachedAt(input.baseline.key);
+  }
+
   function cachedText(eventId) {
-    const input = source(eventId);
-    return permission(eventId,input).state === "restricted" ? "" : cachedAt(input.key)?.text || "";
+    const input=source(eventId);
+    return visibleCache(eventId,input,permission(eventId,input))?.text || "";
+  }
+
+  function participantExplanation(eventId) {
+    const input=source(eventId), rights=permission(eventId,input);
+    const text=visibleCache(eventId,input,rights)?.text || "";
+    if (text) return {text,status:"available"};
+    if (!korean(input.facts.description) || !input.approvedSource?.source_url) return {text,status:"source_missing"};
+    if (rights.state!=="confirmed") return {text,status:"permission_review"};
+    const job=db.get("SELECT status FROM jobs WHERE dedupe=?",["easy_description:"+JSON.stringify({event:eventId})]);
+    if (["queued","running","retry"].includes(job?.status)) return {text,status:"generation_pending"};
+    return {text,status:"not_generated"};
   }
 
   function sourceHash({ approvedSource, fields, facts }) {
@@ -76,7 +126,7 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const hash = sourceHash(input);
     const decision = db.get("SELECT terms,evidence_url FROM gw_easy_source_decisions WHERE event_id=? AND source_hash=?",[eventId,hash]);
     if (decision) {
-      const restrictive = ["restricted","kogl3","kogl4"].includes(decision.terms);
+      const restrictive = restrictedTerms.includes(decision.terms);
       // 유형 2는 비상업 조건과 출처표시 요건을 별도 확인해야 한다.
       // 유형 1도 출처표시까지 포함한 별도 사용 승인 전에는 생성하지 않는다.
       const confirmed = ["explicit","kogl0"].includes(decision.terms) && !!approvedSource?.source_url;
@@ -96,16 +146,20 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
   function inspectAutomatic(eventId, today = todayKST()) {
     const input = source(eventId);
     const { fields, facts, key, verified } = input;
-    const verifiedOriginal = !!verified?.original;
+    const verifiedOriginal = !!(verified?.original || input.baseline?.verified?.original ||
+      input.baseline && input.approvedSource.channel!=="ocr");
     const rights = permission(eventId,input);
     const allowed = rights.state === "confirmed";
     const manual = !!db.get("SELECT 1 FROM gw_worker_explanations WHERE event_id=? AND length(trim(explanation))>0 LIMIT 1",[eventId]);
     const cached = !!cachedAt(key);
+    const held = cached && cacheRestricted(input,rights);
     const legacyCache = !cached && !!db.get("SELECT 1 FROM gw_easy_ai_cache WHERE event_id=? LIMIT 1",[eventId]);
     const status = !isActiveExhibition(fields,today) ? "outside_catalog" : manual ? "worker_explanation" :
-      cached ? "cached_result" : !facts.description ? "source_missing" : !allowed ? "source_review" : "eligible";
+      held ? "source_review" : cached ? "cached_result" : !korean(facts.description) ? "source_missing" : !allowed ? "source_review" : "eligible";
+    const relations = cached ? db.all("SELECT DISTINCT relation FROM gw_easy_cache_sources WHERE cache_key=?",[key]) : [];
     return { status, key, hasOriginal:!!facts.description, verifiedOriginal, allowed, manual, cached, legacyCache,
-      permission:rights, cacheReview:cached && !allowed ? (rights.state === "restricted" ? "restricted" : "review_required") : null,
+      cacheLinked:relations.length>0,cacheRestrictionLinked:relations.some(row=>row.relation==="restricted"),cacheVisible:cached && !held,
+      permission:rights, cacheReview:cached && !allowed ? (held ? "restricted" : "review_required") : null,
       sourceChars:[...(facts.description || "")].length };
   }
 
@@ -119,11 +173,28 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const hash = sourceHash(input);
     url.hash = "";
     url.search = "";
-    db.run(`INSERT INTO gw_easy_source_decisions(event_id,source_hash,terms,evidence_url,decided_at) VALUES(?,?,?,?,?)
-      ON CONFLICT(event_id,source_hash) DO UPDATE SET terms=excluded.terms,evidence_url=excluded.evidence_url,decided_at=excluded.decided_at`,
-      [eventId,hash,terms,url.href,nowIso()]);
+    db.tx(() => {
+      db.run(`INSERT INTO gw_easy_source_decisions(event_id,source_hash,terms,evidence_url,decided_at) VALUES(?,?,?,?,?)
+        ON CONFLICT(event_id,source_hash) DO UPDATE SET terms=excluded.terms,evidence_url=excluded.evidence_url,decided_at=excluded.decided_at`,
+        [eventId,hash,terms,url.href,nowIso()]);
+      if (restrictedTerms.includes(terms)) linkRestriction(input,hash);
+    });
   }
   const allowSource = (eventId,evidence) => recordPermission(eventId,"explicit",evidence);
+
+  function linkRestriction(input, hash) {
+    db.run(`INSERT OR IGNORE INTO gw_easy_cache_sources(cache_key,source_hash,relation)
+      SELECT cache_key,?,'restricted' FROM gw_easy_ai_cache WHERE cache_key=?`,[hash,input.key]);
+  }
+
+  function linkExistingRestrictions() {
+    for (const {event_id} of db.all(`SELECT DISTINCT d.event_id FROM gw_easy_source_decisions d
+      JOIN events e ON e.id=d.event_id WHERE d.terms IN ('restricted','kogl3','kogl4')`)) {
+      const input = source(event_id);
+      for (const version of [input,input.baseline].filter(Boolean))
+        if (permission(event_id,version).state === "restricted") linkRestriction(version,sourceHash(version));
+    }
+  }
 
   function queueAutomatic(eventId, today = todayKST()) {
     if (!config.aiKey || !config.model || !config.backgroundAiDaily || !config.backgroundEasyConcurrency) return false;
@@ -139,11 +210,11 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     });
   }
 
-  function scanAutomatic({ enqueue = false, today = todayKST() } = {}) {
+  function scanAutomatic({ enqueue = false, today = todayKST(), includeOutside = false } = {}) {
     const rows = [];
     for (const row of db.all("SELECT id,fields FROM events ORDER BY json_extract(fields,'$.start.value'),id")) {
       const fields = loads(row.fields,{});
-      if (!isActiveExhibition(fields,today)) continue;
+      if (!includeOutside && !isActiveExhibition(fields,today)) continue;
       const input = inspectAutomatic(row.id,today);
       const dedupe = "easy_description:" + JSON.stringify({ event:row.id });
       const job = db.get("SELECT status,last_error,completion_reason FROM jobs WHERE dedupe=?",[dedupe]);
@@ -151,7 +222,8 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
       const { key,...report } = input;
       const jobStates = { queued:"pending", running:"pending", retry:"pending", failed:"failed",
         config_wait:"config_wait", admin_review:"admin_review" };
-      const generationStatus = input.cached ? "available" : input.status !== "eligible" ? input.status :
+      const generationStatus = input.cacheReview === "restricted" ? "source_review" :
+        input.cached ? "available" : input.status !== "eligible" ? input.status :
         queued ? "pending" : jobStates[job?.status] || "ready";
       rows.push({ id:row.id,...report,generationStatus,queued,job:job || null });
     }
@@ -160,24 +232,27 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
 
   async function generate(eventId, { automatic = false } = {}) {
     const input = source(eventId);
-    const { facts, key, verified } = input;
+    const { facts, key } = input;
     const rights = permission(eventId,input);
+    const hash = sourceHash(input);
     const blocked = () => [422,{code:"SOURCE_PERMISSION_REQUIRED",
       error:"전시 원문의 이용 범위를 확인한 뒤 AI로 생성할 수 있어요. 쉬운 설명을 직접 작성할 수도 있어요."}];
-    if (rights.state === "restricted") return blocked();
+    const denied=cacheRestricted(input,rights);
+    const cached=denied || input.baseline && rights.state!=="confirmed" ?
+      (!automatic && visibleCache(eventId,input,rights)) : cachedAt(key);
+    if (cached)
+      return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
+    if (denied) return blocked();
     const description = facts.description;
-    if (!description)
+    if (!korean(description))
       return [
         422,
         {
           error:
-            "전시 소개가 없어요. 관리자 화면에서 전시 소개를 입력하거나, 지원자가 쉬운 설명을 직접 작성해 주세요.",
+            "한국어 전시 소개가 없어요. 지원자가 쉬운 설명을 직접 작성할 수 있어요.",
           code: "SOURCE_DESCRIPTION_MISSING",
         },
       ];
-    const cached = cachedAt(key);
-    if (cached)
-      return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
     if (rights.state !== "confirmed") return blocked();
     if (!config.aiKey)
       return [
@@ -188,12 +263,16 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
         },
         apiError("AI_NOT_CONFIGURED", config.aiProvider),
       ];
+    const requestKey = key + ":" + hash;
+    const verifyCurrentSource = () => {
+      const current = source(eventId);
+      if (current.key !== key || sourceHash(current) !== hash || permission(eventId,current).state !== "confirmed")
+        throw Error("EASY_SOURCE_CHANGED");
+    };
     try {
-      if (!inflight.has(key)) {
-        const verifyCurrentSource = () => {
-          const current = source(eventId);
-          if (current.key !== key || permission(eventId,current).state !== "confirmed")
-            throw Error("EASY_SOURCE_CHANGED");
+      if (!inflight.has(requestKey)) {
+        const verifyGeneration = () => {
+          verifyCurrentSource();
           if (automatic && ["outside_catalog","worker_explanation"].includes(inspectAutomatic(eventId).status))
             throw Error("EASY_SOURCE_CHANGED");
         };
@@ -202,26 +281,29 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
           .then(async (draft) => {
             let text = normalizeEasyDraft(draft);
             if (!followsEasyDescriptionRules(text)) {
-              verifyCurrentSource();
+              verifyGeneration();
               text = normalizeEasyDraft(await ai.easyDescription(facts,draft));
             }
             if (!followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
             return db.tx(() => {
-              verifyCurrentSource();
+              verifyGeneration();
               const current = cachedAt(key);
               if (current) return current.text;
               db.run(
-                "INSERT OR REPLACE INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)",
+                `INSERT INTO gw_easy_ai_cache(cache_key,event_id,model,text,created_at) VALUES(?,?,?,?,?)
+                 ON CONFLICT(cache_key) DO UPDATE SET model=excluded.model,text=excluded.text,created_at=excluded.created_at`,
                 [key,eventId,config.model,text,nowIso()],
               );
+              db.run("INSERT OR IGNORE INTO gw_easy_cache_sources VALUES(?,?,'generated')",[key,hash]);
               return text;
             });
           })
-          .finally(() => inflight.delete(key));
-        inflight.set(key, job);
+          .finally(() => inflight.delete(requestKey));
+        inflight.set(requestKey, job);
       }
-      const text = await inflight.get(key);
-      const sourceUrl = publicExhibitionUrl(verified?.source_url);
+      const text = await inflight.get(requestKey);
+      verifyCurrentSource();
+      const sourceUrl = publicExhibitionUrl(input.approvedSource?.source_url);
       return [200,{text,source:config.aiProvider,cached:false,...(sourceUrl ? {verifiedSourceUrl:sourceUrl} : {})}];
     } catch (err) {
       const reason = String(err.message || err);
@@ -258,7 +340,9 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     return true;
   }
 
-  return { route, generate, cachedText, scanAutomatic, queueAutomatic, allowSource, recordPermission, generateAutomatic };
+  return { route, generate, cachedText, participantExplanation, scanAutomatic, queueAutomatic, allowSource, recordPermission, generateAutomatic,
+    inspectAutomatic,
+    linkExistingRestrictions };
 }
 
 module.exports = { createEasyDescription, followsEasyDescriptionRules, participantEasyText };

@@ -208,6 +208,16 @@ function openDatabase(filename) {
     });
   }
   normalizeStoredExhibitions(connection);
+  const easySourceMigration = "link-existing-easy-cache-restrictions-v1";
+  if (!connection.get("SELECT 1 FROM gw_auto_migrations WHERE name=?", [easySourceMigration])) {
+    connection.tx(() => {
+      if (!connection.run("INSERT OR IGNORE INTO gw_auto_migrations(name) VALUES(?)", [easySourceMigration]).changes) return;
+      if (!connection.get("SELECT 1 FROM gw_easy_source_decisions WHERE terms IN ('restricted','kogl3','kogl4') LIMIT 1")) return;
+      const { createEvents } = require("./events");
+      const { createEasyDescription } = require("./easy-description");
+      createEasyDescription({db:connection},createEvents(connection),undefined,{}).linkExistingRestrictions();
+    });
+  }
   return connection;
 }
 module.exports = { openDatabase };

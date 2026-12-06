@@ -436,15 +436,20 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       const group = groupId ? groups.find((entry) => entry.id === groupId) : groups[0];
       if (!group)
         throw httpError(403, "전체 전시 보기 권한이 꺼져 있어요.");
-      const participantEvent = (event) => ({
+      const participantEvent = (event) => {
+        const manual=cards.workerExplanation(group.worker_id,event.id);
+        const explanation=manual ? {text:manual,status:"available"} : easy.participantExplanation(event.id);
+        return {
         id: event.id,
         venueIdentity: event.venueIdentity ? {kind:event.venueIdentity.kind,facilityName:event.venueIdentity.facilityName,subVenue:event.venueIdentity.subVenue} : undefined,
         fields: publicExhibitionFields(Object.fromEntries(["title", "artist", "venue", "image", "poster", "thumbnail"].map((key) =>
           [key, { value: event.fields[key]?.value || "" }]))),
-        easyExplanation: participantEasyText(cards.workerExplanation(group.worker_id, event.id) || easy.cachedText(event.id)),
+        easyExplanation: participantEasyText(explanation.text),
+        easyExplanationStatus: explanation.status,
         proposed: Boolean(db.get("SELECT 1 FROM ut_exhibition_proposals WHERE group_id=? AND participant_id=? AND event_id=?",
           [group.id, user.id, event.id])),
-      });
+        };
+      };
       if (catalog[1]) {
         const event = events.detail(decodeURIComponent(catalog[1]));
         if (!isDiscoverable(event)) throw httpError(404, "현재 또는 예정인 전시만 찾아볼 수 있어요.");
