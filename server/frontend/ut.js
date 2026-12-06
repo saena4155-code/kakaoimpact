@@ -757,12 +757,7 @@ function accessibilityView(data) {
       : accessStatus(raw && typeof raw === "object" ? raw.status : raw);
     return `<div class="access-item">${facilityIcons[key] ? `<span class="ds-icon ds-icon-40 ds-icon-mask ds-icon-${facilityIcons[key]} access-icon" aria-hidden="true"></span>` : `<span class="access-emoji" aria-hidden="true">${emoji}</span>`}<div><strong>${name}</strong><span class="access-status ${cls}">${label}</span></div></div>`;
   }).join("");
-  return `<section class="access-section"><h3>편의시설</h3>
- <div class="access-notice"><strong>${unmatched ? "아직 확인되지 않은 정보예요" : "등록된 편의시설 정보예요"}</strong><p>${unmatched ? "이 장소와 일치하는 편의시설 자료를 찾지 못했어요. 시설이 없다는 뜻은 아니에요." : "시설 정보는 변경될 수 있어요. 방문 전에 확인해 주세요."}</p></div>
- <div class="access-grid">${items}</div>
- ${Object.entries(a.extra || {}).map(([name, value]) => `<p class="access-footnote">${h(name)} · ${h(value)}</p>`).join("")}
- ${a.details ? `<p class="access-footnote">${h(a.details)}</p>` : ""}
- ${(a.sourceUrls || []).map((url, index) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">편의시설 정보 출처${a.sourceUrls.length > 1 ? ` ${index + 1}` : ""}</a>`).join(" ")}</section>`;
+  return `<section class="access-section"><h3>편의시설</h3><div class="access-grid">${items}</div></section>`;
 }
 
 function communityPath(eventId) {
@@ -900,13 +895,6 @@ function accessCommunityView(kind) {
   const visitField = visitDate();
   const textArea = (title, placeholder, value = "") => `<label class="field gw-sheet-field">${title}<textarea name="body" maxlength="500" rows="4" required placeholder="${placeholder}">${value}</textarea></label>`;
   const addLabel = '<span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-plus" aria-hidden="true"></span>추가하기';
-  const correction = worker ? `${accessSheetStart("정보 수정 요청", "정보 수정 요청")}
-    <form data-access-post="request" class="gw-sheet-form"><div class="gw-sheet-fields">
-      <label class="field gw-sheet-field">${fieldTitle("항목", true)}<select name="field">${ACCESS_ITEMS.map(([key, , name]) => `<option value="${key}">${h(name)}</option>`).join("")}</select></label>
-      <label class="field gw-sheet-field">${fieldTitle("확인한 상태", true)}<select name="status"><option value="AVAILABLE">이용 가능</option><option value="UNAVAILABLE">이용 불가</option><option value="UNKNOWN">확인 필요</option></select></label>
-      ${textArea(fieldTitle("추가 설명", true), "보충해야 할 내용을 작성해 주세요.")}
-    </div><button class="ds-btn ds-btn-large" type="submit">운영자에게 보내기</button>
-    </form></dialog>` : "";
   const form = worker ? `${accessSheetStart(isReview ? "방문 후기" : "질의응답", addLabel, { trigger: "gw-add-link", aria: isReview ? "방문 후기 추가하기" : "질문 추가하기" })}
     <form data-access-post="${kind}" class="gw-sheet-form"><div class="gw-sheet-fields">
       ${isReview ? visitField : ""}
@@ -947,17 +935,7 @@ function accessCommunityView(kind) {
       </div><button class="ds-btn ds-btn-large" type="submit">답변 남기기</button>
       </form></dialog>` : ""}
   </article>`).join("");
-  const requestStatus = { AVAILABLE: "이용 가능", UNAVAILABLE: "이용 불가", UNKNOWN: "확인 필요" };
-  const requests = worker && S.community ? `<section class="gw-access-community"><h3>내 수정 요청</h3>
-    ${S.community.requests.map((request) => {
-      const name = ACCESS_ITEMS.find(([key]) => key === request.field)?.[2] || request.field;
-      return `<article class="gw-access-post">
-        <div class="gw-request-heading"><strong>${h(name)} · ${h(requestStatus[request.requested_status])}</strong>
-          <span class="${request.resolved_at ? "gw-request-done" : "sub"}">${request.rejected_at ? "반려됨" : request.resolved_at ? "✓ 반영 완료" : "확인 대기"}</span></div>
-        <p class="gw-access-body">${h(request.body)}</p><p class="sub">${h(request.created_at.slice(0, 10))} 요청</p>
-      </article>`;
-    }).join("") || '<p class="sub">이 전시에 보낸 요청이 없어요.</p>'}</section>` : "";
-  return `${isReview && worker ? `<div class="gw-access-correction">${correction}</div>${requests}` : ""}<section class="gw-access-community" ${isReview ? "" : 'id="goruda-questions"'}>
+  return `<section class="gw-access-community" ${isReview ? "" : 'id="goruda-questions"'}>
     <div class="goruda-access-heading"><h3>${isReview ? "방문 후기" : "질의응답"}</h3>${form}</div>
     ${list || `<p class="sub">${S.community ? (isReview ? "아직 접근성 후기가 없어요." : "아직 질문이 없어요.") : "접근성 정보를 불러오는 중이에요."}</p>`}
   </section>`;

@@ -87,3 +87,20 @@ test("approved introduction needs permission before automated easy generation",a
   assert.equal(await easy.generateAutomatic(event),"cached_result");
   assert.equal(calls,1);
 });
+
+test("OCR paragraphs can be approved, cancelled and rejected without changing exhibition data",t=>{
+  const {db,eventData,decide}=setup(t);
+  const before=eventData();
+  const paragraph={id:"paragraph:1",text:"이미지에서 확인한 전시 소개",quote:"이미지에서 확인한 전시 소개",
+    confidence:"medium",box:[0,10,900,100]};
+  db.run("UPDATE gw_poster_reviews SET result=json_set(result,'$.paragraphs',json(?)) WHERE id=1",
+    [JSON.stringify([paragraph])]);
+  assert.throws(()=>decide("paragraph:2","approve"),/추출 근거/);
+  assert.deepEqual(decide("paragraph:1","approve").changed,[]);
+  assert.deepEqual(eventData(),before);
+  decide("paragraph:1","cancel");
+  decide("paragraph:1","reject");
+  assert.deepEqual(db.all("SELECT decision FROM gw_poster_decisions ORDER BY id").map(r=>r.decision),
+    ["approve","cancel","reject"]);
+  assert.deepEqual(eventData(),before);
+});

@@ -11,12 +11,15 @@ const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 const absent=value=>!String(value??"").trim()||/^(?:정보\s*미확인|미확인|미정|[-–—])$/u.test(String(value).trim());
 
 function decidePosterField(db,id,input,actor) {
-  const field=input.field, keys=Object.hasOwn(KEYS,field)?KEYS[field]:null;
+  const field=input.field;
+  const paragraph=typeof field==="string" && /^paragraph:[1-9]\d{0,3}$/u.test(field);
+  const keys=paragraph?[]:Object.hasOwn(KEYS,field)?KEYS[field]:null;
   if (!keys||!["approve","reject","cancel"].includes(input.decision)) throw httpError(400,"항목과 처리 방식을 확인해 주세요.");
   return db.tx(()=>{
     const row=db.get("SELECT p.*,e.fields FROM gw_poster_reviews p JOIN events e ON e.id=p.event_id WHERE p.id=?",[id]);
     if (!row) throw httpError(404,"포스터 검토 기록을 찾지 못했습니다.");
-    const evidence=decode(row.result).fields?.[field];
+    const result=decode(row.result);
+    const evidence=paragraph?result.paragraphs?.find(item=>item.id===field):result.fields?.[field];
     if (!evidence?.text) throw httpError(400,"추출 근거가 있는 항목만 처리할 수 있습니다.");
     const last=db.get("SELECT * FROM gw_poster_decisions WHERE review_id=? AND field=? ORDER BY id DESC LIMIT 1",[id,field]);
     const fields=decode(row.fields), previous={}, applied={};
@@ -25,8 +28,8 @@ function decidePosterField(db,id,input,actor) {
     if (input.decision==="approve") {
       if (last?.decision==="approve") throw httpError(409,"이미 승인된 항목입니다.");
       approved=String(input.value??evidence.text).trim();
-      const prose = field==="introduction" || field==="artworkDescription";
-      if (prose) approved=cleanExhibitionDescription(approved);
+      const prose = paragraph || field==="introduction" || field==="artworkDescription";
+      if (prose && !paragraph) approved=cleanExhibitionDescription(approved);
       if (field==="phone") approved=normalizeExhibitionPhone(approved);
       if (absent(approved)||approved.length>(prose?20000:300)) throw httpError(400,"승인할 내용을 확인해 주세요.");
       const values=field==="period"?approved.split(/\s*[~～]\s*/u):[approved];

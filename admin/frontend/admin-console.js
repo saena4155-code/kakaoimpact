@@ -1170,26 +1170,39 @@ function renderSocial(id,data) {
     image.href="/api/super-admin/sns/poster/"+item.id;
     image.target="_blank"; image.rel="noopener noreferrer"; image.textContent="원본 포스터 보기";
     box.append(heading,image);
+    if (item.source_url) box.append(document.createTextNode(" · "),socialLink(item.source_url));
+    if (item.result.imageUrl) box.append(document.createTextNode(" · "),socialLink(item.result.imageUrl));
+    if (item.result.fullText) {
+      const raw=document.createElement("details"),title=document.createElement("summary"),text=document.createElement("pre");
+      title.textContent="OCR 전체 추출 결과";
+      text.style.whiteSpace="pre-wrap";
+      text.textContent=item.result.fullText;
+      raw.append(title,text);
+      box.append(raw);
+    }
     const labels={title:"전시명",artist:"작가명",period:"전시 기간",venue:"전시장",fee:"관람 요금",hours:"관람 시간",
       phone:"문의처",introduction:"포스터 전시 소개",artworkDescription:"포스터 작품 설명"};
-    for(const [key,value] of Object.entries(item.result.fields||{})){
+    const paragraphs=(item.result.paragraphs||[]).map(value=>[value.id,value]);
+    for(const [key,value] of [...Object.entries(item.result.fields||{}),...paragraphs]){
+      const paragraph=key.startsWith("paragraph:");
       const group=document.createElement("div"),row=document.createElement("p");
-      row.textContent=labels[key]+" · "+(value ? value.text+" · 신뢰도 "+({high:"높음",medium:"보통",low:"낮음"})[value.confidence]+
+      row.textContent=(paragraph ? value.label : labels[key])+" · "+(value ? value.text+" · 신뢰도 "+({high:"높음",medium:"보통",low:"낮음"})[value.confidence]+
         " · 이미지 근거 «"+value.quote+"» · 위치 "+value.box.join(", ") : "확인되지 않음");
       group.append(row);
       box.append(group);
       if(!value)continue;
       const history=(item.decisions||[]).filter(entry=>entry.field===key),last=history.at(-1);
       const current=data.currentFields||{}, mapped={fee:"price",introduction:"description"};
-      const fields=key==="period"?["start","end"]:[mapped[key]||key];
+      const fields=paragraph?[]:key==="period"?["start","end"]:[mapped[key]||key];
       const previous=fields.map(field=>current[field]||"").join(" ~ ");
       const label=document.createElement("label"),entry=document.createElement(
-        ["introduction","artworkDescription"].includes(key)?"textarea":"input");
-      label.className="field";label.append("승인할 "+labels[key],entry);
+        paragraph || ["introduction","artworkDescription"].includes(key)?"textarea":"input");
+      label.className="field";label.append("승인할 "+(paragraph ? value.label : labels[key]),entry);
       entry.value=last?.decision==="approve"?last.approved_value:value.text;
       if(key==="period")entry.placeholder="YYYY-MM-DD ~ YYYY-MM-DD";
       entry.readOnly=last?.decision==="approve";
       const existing=document.createElement("p");existing.textContent="현재 값 · "+(previous||"없음");
+      if (paragraph) existing.textContent="OCR 검토 기록에 저장돼요. 전시 원문 승인과 이용허락은 별도예요.";
       group.append(existing,label);
       const actions=last?.decision==="approve"?[["cancel","승인 취소"]]:
         [["approve","항목 승인"],...(last?.decision==="reject"?[]:[["reject","반려"]])];
