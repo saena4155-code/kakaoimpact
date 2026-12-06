@@ -1799,3 +1799,13 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-detail-photo > .pl-sticker.pl-sticker-on { right: -8px; top: -8px; }
 .pl-sticker.pl-sticker-on { right: -11px; top: -11px; z-index: 1; width: 46px; height: 46px; background: none; border-radius: 50%; box-shadow: none; transform: none; }
 .pl-sticker.pl-sticker-on img { position: static; inset: auto; display: block; width: 46px; height: 46px; border-radius: 0; object-fit: fill; }
+
+/* Figma 619-2650 'choose_01-1' 제목 — heading-1 회색-900 + 아래 초록-800 body-4 안내 한 줄 */
+.pl-round-layout .pl-question { margin: 0 0 4px; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); }
+.pl-round-layout .pl-howto { margin: 0 0 20px; color: var(--ds-green-800); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); word-break: keep-all; }
+
+/* 전시 자세히 보기 '하나씩 보기': 포스터 · 설명 · 기본 정보 페이지를 모두 포스터 페이지 높이로 고정
+   (제목 40px + 포스터 156:200). 설명이 짧아도 박스가 줄지 않고, 길면 박스 안에서 스크롤해요 */
+.pl-detail-shell .pl-detail.is-paged { container-type: inline-size; }
+.pl-detail-shell .is-paged .pl-detail-page { box-sizing: border-box; height: 409px; height: calc(40px + 100cqi * 200 / 156); }
+.pl-detail-shell .is-paged .pl-detail-page:not(.is-poster) { align-content: start; overflow-y: auto; overscroll-behavior: contain; }

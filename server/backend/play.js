@@ -252,7 +252,7 @@ function createPlay(db, { events, cards, mobile }) {
       roundNo: round.round_no,
       isLatest: latest.id === round.id,
       open: sessionOpen(session) && latest.id === round.id && canVoteInGroup(session, client),
-      question: "어느 전시에 가고 싶어요?",
+      question: "어떤 전시에 가고 싶어요?",
       cards: round.eventIds.map((id) => cards.card(session.id, id)),
       confirmed: confirmedJson(answers),
     };

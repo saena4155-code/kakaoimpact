@@ -5,7 +5,7 @@
 //   탭 화면(아래 네비게이션 바): 홈 · 내 기록 · 갈 곳
 //     머리: 프로필 사진(없으면 이름 첫 글자) + "○○와 함께 / 나만의 공간" + 알림 설정
 //     홈: 고를 것이 있으면 목록, 없으면 빈 화면(캐릭터 그림 자리 + 안내 문구)
-//   카드 화면: "어느 전시에 가고 싶어요?" + 카드 2열
+//   카드 화면: "어떤 전시에 가고 싶어요?" + 카드 2열
 //     아래 고정 바: 스티커 트레이(좋아요·모르겠어요·싫어요) + 선택 완료
 //     스티커를 고르고 카드를 누르면 붙고, 스티커 없이 카드를 누르면 설명 카드가 뒤집혀 열린다.
 //   완료 화면: "다 골랐어요" + 고른 결과. 선택을 마친 뒤에는 스티커를 옮기거나 다시 고를 수 없다.
@@ -48,8 +48,9 @@ const COPY = {
   recordsEmpty: "아직 고른 것이 없어요.",
   visitsTitle: "가기로 한 곳",
   visitsEmpty: "아직 가기로 한 곳이 없어요.\n지원자와 함께 정하면 여기에 보여요.",
-  question: "어느 전시에 가고 싶어요?",
-  howTo: "사진을 누르고 스티커를 골라요. 스티커를 먼저 고르고 사진을 눌러도 돼요.",
+  question: "어떤 전시에 가고 싶어요?",
+  // Figma 619-2650 'choose_01-1' 제목 아래 안내(초록 글씨 한 줄)
+  howTo: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   pickTitle: "이 전시는 어때요?",
   allPicked: "모든 사진에 스티커를 붙였어요. ‘선택 완료’를 눌러요.",
   sent: "선택을 보냈어요. ‘내가 고른 것’에 쌓여요.",
@@ -1060,7 +1061,7 @@ async function act(name, el, event) {
         const from = app.querySelector(`.pl-tray-btn[data-id="${P.active}"]`)?.getBoundingClientRect();
         P.draft[id] = P.active;
         P.active = null; // 한 번 붙이면 트레이는 비운다(다음에 카드를 누르면 설명이 열린다)
-        P.notice = P.round.cards.every((c) => P.draft[c.id]) ? COPY.allPicked : "";
+        P.notice = ""; // 안내는 제목 아래 한 줄로만 보여요(Figma 619-2650)
         store.save(P.round.roundId, P.draft);
         render();
         flyFrom(id, from);
@@ -1075,7 +1076,7 @@ async function act(name, el, event) {
         stopSpeaking();
         const next = P.round.cards.find((c) => !P.draft[c.id]);
         P.detail = next ? next.id : null;
-        P.notice = next ? "" : COPY.allPicked;
+        P.notice = "";
         render();
         if (next) app.querySelector(".pl-detail")?.scrollTo?.(0, 0);
         else app.querySelector(".pl-done-btn")?.focus();

@@ -3214,3 +3214,12 @@ form.gw-pfind { display: block; margin: 0; }
 .worker-history-session > h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ds-green-700); font: var(--ds-body-4); font-weight: 600; letter-spacing: var(--ds-body-4-tracking); overflow-wrap: anywhere; }
 .worker-history-session > h3::before { content: ""; flex: none; inline-size: 4px; block-size: 14px; border-radius: 2px; background: var(--ds-green-500); }
 .worker-history-visit { box-shadow: 0 0 5px rgba(0, 0, 0, .06); }
+
+/* 전시 상세(지원자): 확인 안 된 편의시설 안내는 한 줄만, 상태 글자색 — 이용 불가 핑크 · 이용 가능 초록(하단바 색) · 확인 필요 회색
+   회색이던 글씨(장소·마감일, 항목 이름, 안내, 출처, 후기·질문)와 전시 원문 설명은 검은색 */
+#app.gw-worker[data-goruda-page="detail"] .access-notice.is-unmatched p { margin: 0; color: var(--ds-black); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+#app.gw-worker[data-goruda-page="detail"] .access-status.available { color: var(--ds-green-500); font-weight: 700; }
+#app.gw-worker[data-goruda-page="detail"] .access-status.unavailable { color: var(--ds-pink-500); font-weight: 700; }
+#app.gw-worker[data-goruda-page="detail"] .access-status.unknown { color: var(--ds-gray-500); }
+#app.gw-worker[data-goruda-page="detail"] :is(.goruda-detail-meta, .goruda-detail-facts .line b, .goruda-detail-facts .line .sub, .access-notice, .access-notice p, .access-item strong, .access-footnote, .access-section > a, .event-links .sub, .gw-access-meta, .gw-access-answer .gw-access-body, .goruda-intro > .panel, .goruda-intro .exhibition-description, .goruda-intro .exhibition-description p) { color: var(--ds-black); }
+.wire-official :is(.goruda-intro > .panel, .exhibition-description, .exhibition-description p, dd) { color: var(--ds-black); }

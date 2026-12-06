@@ -636,7 +636,7 @@ function workerHistoryView() {
 function searchEntryView() {
   return `<section class="goruda-flow goruda-search-entry">${groupHeader("검색", { back: 'data-action="page" data-value="search"' })}
     <form id="goruda-keyword" class="gw-catalog-bar"><div class="search"><input name="q" type="search" value="${h(S.q)}" placeholder="전시, 장소 검색" aria-label="전시, 장소 검색" enterkeyhint="search"><button type="submit" class="goruda-search-icon" aria-label="검색"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-search" aria-hidden="true"></span></button></div></form>
-    <h3>이런 단어로 찾아보세요</h3><div class="goruda-keywords">${["크리스마스","캐릭터","일러스트","마포구","음악","겨울","성수동"].map(word=>`<button type="button" class="ds-btn ds-btn-round" data-action="catalog-keyword" data-value="${word}">${word}</button>`).join("")}</div></section>`;
+    <h3>이런 단어로 찾아보세요</h3><div class="goruda-keywords">${["개인전","테마","마포구","국중박","계절","고흐","이중섭"].map(word=>`<button type="button" class="ds-btn ds-btn-round" data-action="catalog-keyword" data-value="${word}">${word}</button>`).join("")}</div></section>`;
 }
 const catalogSortOptions = [["", "기본순"], ["ending", "마감 빠른순"], ["new", "최근 시작순"]];
 // 기본순일 때는 시안처럼 "정렬"만 보여 주고, 다른 순서를 고르면 그 이름을 보여 준다.
@@ -768,7 +768,7 @@ function accessibilityView(data) {
     return `<div class="access-item">${facilityIcons[key] ? `<span class="ds-icon ds-icon-40 ds-icon-mask ds-icon-${facilityIcons[key]} access-icon" aria-hidden="true"></span>` : `<span class="access-emoji" aria-hidden="true">${emoji}</span>`}<div><strong>${name}</strong><span class="access-status ${cls}">${label}</span></div></div>`;
   }).join("");
   return `<section class="access-section"><h3>편의시설</h3>
- <div class="access-notice"><strong>${unmatched ? "아직 확인되지 않은 정보예요" : "등록된 편의시설 정보예요"}</strong><p>${unmatched ? "이 장소와 일치하는 편의시설 자료를 찾지 못했어요. 시설이 없다는 뜻은 아니에요." : "시설 정보는 변경될 수 있어요. 방문 전에 확인해 주세요."}</p></div>
+ <div class="access-notice${unmatched ? " is-unmatched" : ""}">${unmatched ? "<p>이 장소와 일치하는 편의장소 정보를 찾지 못했어요.</p>" : "<strong>등록된 편의시설 정보예요</strong><p>시설 정보는 변경될 수 있어요. 방문 전에 확인해 주세요.</p>"}</div>
  <div class="access-grid">${items}</div>
  ${Object.entries(a.extra || {}).map(([name, value]) => `<p class="access-footnote">${h(name)} · ${h(value)}</p>`).join("")}
  ${a.details ? `<p class="access-footnote">${h(a.details)}</p>` : ""}
