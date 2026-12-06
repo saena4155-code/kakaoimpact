@@ -399,7 +399,7 @@ function authView() {
       <label class="field">사용할 이름<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
       <div class="goruda-register-submit"><button class="btn" type="submit">시작하기</button></div></form></section>`;
   if (S.page === "signup-role")
-    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span>참여자<small>참여하고 싶은<br>활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker.svg" alt=""></span>지원자<small>활동 후보를<br>준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
+    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span>참여자<small>참여하고 싶은<br>활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span>지원자<small>활동 후보를<br>준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
   return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form></section>`;
 }
 // 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
@@ -586,7 +586,7 @@ function groupsView() {
         <button type="button" class="worker-profile-group" popovertarget="worker-group-picker">${h(group.name)}<span class="ds-icon ds-icon-down" aria-hidden="true"></span></button>` : '<button type="button" class="btn" data-action="group-create">새 그룹 만들기</button>'}
     </section>
     <section class="worker-profile-section" aria-labelledby="worker-profile-name">
-      <div class="worker-profile-heading"><h2 id="worker-profile-name">내 정보</h2><button type="button" data-action="worker-password" aria-label="비밀번호 수정">수정</button></div>
+      <div class="worker-profile-heading"><h2 id="worker-profile-name">내 정보</h2><button type="button" data-action="worker-account-edit" aria-label="내 정보 수정">수정</button></div>
       <dl><div><dt>이름 또는 별명</dt><dd>${h(S.user.nickname)}</dd></div><div><dt>아이디</dt><dd>${h(S.user.socialLogin ? "카카오 계정" : S.user.username)}</dd></div><div><dt>비밀번호</dt><dd>${S.user.socialLogin ? "카카오 계정" : "************"}</dd></div></dl>
     </section>
     <section class="worker-profile-section" aria-labelledby="worker-profile-account">
@@ -1814,34 +1814,72 @@ async function run(action, el) {
       case "worker-contact":
         alert("문의할 내용과 문제가 발생한 화면을 고루다 운영 담당자에게 알려 주세요.");
         break;
-      case "worker-password": {
-        if (S.user.socialLogin) {
-          alert("카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.");
-          break;
-        }
+      case "worker-account-edit": {
+        // 지원자 설정 > 내 정보 수정: ① 비밀번호 확인 → ② 이름 또는 별명 · 프로필 사진 · 비밀번호 변경
+        const social = S.user.socialLogin;
+        const group = S.groups.find((item) => item.id === S.groupId);
         const dialog = document.createElement("dialog");
-        dialog.className = "gw-withdraw-dialog";
-        dialog.innerHTML = '<form id="worker-password-form"><h2>비밀번호 변경</h2><label class="field">현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label><label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" required></label><p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button><button type="button" class="btn outline" data-close-password>닫기</button></form>';
-        dialog.querySelector("[data-close-password]").addEventListener("click", () => dialog.close());
+        dialog.className = "gw-withdraw-dialog gw-account-dialog";
+        dialog.setAttribute("aria-labelledby", "gw-account-title");
+        let currentPassword = "";
+        const closeButton = '<button type="button" class="btn outline" data-close-account>닫기</button>';
+        const editForm = () => {
+          const color = group?.profileColor || "green";
+          dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
+            <label class="field">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required autocomplete="nickname" value="${h(S.user.nickname)}"></label>
+            ${group ? `<fieldset class="gw-account-profiles"><legend>프로필 사진</legend><div>${Object.entries(groupProfileColors).map(([key, label]) => `<label><input type="radio" name="profileColor" value="${key}" ${key === color ? "checked" : ""}>${groupProfileIcon(key)}<span>${label}</span></label>`).join("")}</div></fieldset>` : ""}
+            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend><p class="sub">바꾸지 않으려면 비워 두세요. 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
+              <label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" maxlength="15"></label>
+              <label class="field">새 비밀번호 확인<input type="password" name="newPasswordAgain" autocomplete="new-password" maxlength="15"></label></fieldset>`}
+            <p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button>${closeButton}</form>`;
+          dialog.querySelector('[name="nickname"]').focus();
+        };
+        const checkForm = () => {
+          dialog.innerHTML = `<form id="worker-account-check"><h2 id="gw-account-title">내 정보 수정</h2><p class="sub">정보를 고치려면 비밀번호를 한 번 더 적어 주세요.</p>
+            <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+            <p class="error" role="alert"></p><button type="submit" class="btn">확인</button>${closeButton}</form>`;
+        };
+        dialog.addEventListener("click", (event) => {
+          if (event.target.closest("[data-close-account]")) dialog.close();
+        });
         dialog.addEventListener("close", () => dialog.remove(), { once: true });
-        dialog.querySelector("form").addEventListener("submit", async (event) => {
+        dialog.addEventListener("submit", async (event) => {
           event.preventDefault();
           event.stopPropagation();
-          const form = event.currentTarget;
+          const form = event.target;
           const button = form.querySelector('[type="submit"]');
+          const alertBox = form.querySelector('[role="alert"]');
+          const data = Object.fromEntries(new FormData(form));
           button.disabled = true;
+          alertBox.textContent = "";
           try {
-            await api("/api/mobile/password", { method: "PUT", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+            if (form.id === "worker-account-check") {
+              await post("/api/mobile/password-check", { password: data.password });
+              currentPassword = data.password;
+              editForm();
+              return;
+            }
+            if ((data.newPassword || "") !== (data.newPasswordAgain || "")) throw new Error("새 비밀번호가 서로 달라요.");
+            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify({ currentPassword, nickname: data.nickname, newPassword: data.newPassword || "" }) });
+            S.user = { ...S.user, ...saved.user };
+            if (group && data.profileColor && data.profileColor !== group.profileColor) {
+              const color = await post("/api/ut/groups/" + encodeURIComponent(group.id) + "/profile-color", { color: data.profileColor });
+              group.profileColor = color.profileColor;
+            }
             dialog.close();
-            alert("비밀번호를 바꿨어요.");
+            render();
+            alert(saved.passwordChanged ? "내 정보와 비밀번호를 바꿨어요." : "내 정보를 바꿨어요.");
           } catch (error) {
-            form.querySelector('[role="alert"]').textContent = error.message;
+            alertBox.textContent = error.message;
           } finally {
-            button.disabled = false;
+            if (button.isConnected) button.disabled = false;
           }
         });
+        if (social) editForm();
+        else checkForm();
         app.append(dialog);
         dialog.showModal();
+        if (social) dialog.querySelector('[name="nickname"]').focus();
         break;
       }
       case "visit-questions":

@@ -3108,3 +3108,24 @@ form.gw-pfind { display: block; margin: 0; }
 .wire-vote-home .gw-end-vote-mini { box-sizing: border-box; height: 24px; min-height: 0; font-size: 12px; line-height: 18px; }
 .wire-vote-home .wire-vote-item .wire-result-btn { box-sizing: border-box; height: 48px; min-height: 0; }
 .wire-vote-home .gw-end-vote-mini { padding: 2px 6px !important; font-size: 12px !important; line-height: 18px !important; }
+
+/* ── 회원가입 역할 고르기 (Figma 602-2525 '회원가입') ──
+   고른 카드만 초록(바탕 green-050·테두리 green-200·초록 아이콘), 안 고른 카드는 회색 아이콘 */
+.goruda-auth .goruda-role-options .role { color: var(--ds-gray-900); }
+.goruda-auth .goruda-role-options .role small { color: var(--ds-gray-700); }
+.goruda-auth .goruda-role-options .role.active small { color: var(--ds-gray-600); }
+.goruda-auth .goruda-role-options .role.active { border-width: 1px; border-color: var(--ds-green-200); background: var(--ds-green-050); }
+
+/* ── 지원자 설정 > 내 정보 수정 (Figma 602-2529 '설정' 518:2697) ── */
+.gw-account-dialog form { display: grid; gap: 14px; }
+.gw-account-dialog h2 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); }
+.gw-account-dialog .sub { margin: 0; color: var(--ds-gray-600); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.gw-account-dialog fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.gw-account-dialog legend { margin-bottom: 8px; padding: 0; color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.gw-account-dialog .gw-account-password { margin-top: 6px; }
+.gw-account-profiles > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gw-account-profiles label { position: relative; display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border: 1px solid var(--ds-gray-100); border-radius: 16px; background: var(--ds-white); color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); cursor: pointer; }
+.gw-account-profiles input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.gw-account-profiles .group-profile-icon { inline-size: 56px; block-size: 56px; border-radius: 20px; }
+.gw-account-profiles label:has(input:checked) { border-color: var(--ds-green-200); background: var(--ds-green-050); color: var(--ds-gray-900); font-weight: 600; }
+.gw-account-profiles label:has(input:focus-visible) { outline: 2px solid var(--ds-green-500); outline-offset: 2px; }

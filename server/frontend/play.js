@@ -56,23 +56,20 @@ const COPY = {
   trayLabel: "붙일 스티커",
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
-  detailRows: { period: "기간", hours: "시간", venue: "장소" },
-  detailModes: { all: "한번에 보기", pages: "하나씩 보기" },
+  detailRows: { period: ["calendar-color", "기간"], hours: ["time-color", "시간"], venue: ["location", "위치"] },
+  detailModes: { pages: "하나씩 보기", all: "한번에 보기" },
   detailModeLabel: "설명 보는 방식",
   sectionPhoto: "전시 포스터",
   sectionStory: "전시 설명",
   pagePrev: "이전",
   pageNext: "다음",
   noInfo: "정보 없음",
-  listen: "읽어주기",
+  listen: "읽어 주기",
   stopListen: "그만 읽기",
   close: "닫기",
-  doneTop: "투표 결과",
-  doneTitle: "다 골랐어요",
-  doneBody: "지원자와 함께 확인해 볼게요",
-  doneHint: "고른 결과가 지원자 선생님께 전해졌어요.",
+  doneTitle: "고른 것을 보냈어요!",
+  doneBody: "갈 곳이 정해지면 알려 줄게요.",
   toHome: "홈으로 가기",
-  closedNote: "고르는 시간이 끝나서 더 바꿀 수 없어요.",
   restored: "전에 붙이던 스티커를 다시 가져왔어요.",
   leaveDevice: "이 기기에서 나가기",
   leaveConfirm: "이 기기에서 나갈까요? 다시 들어오려면 링크가 필요해요.",
@@ -204,7 +201,7 @@ function headerView() {
       P.home?.canBrowseExhibitions
         ? `<a class="pl-home-pill" href="/main#exhibitions"><span class="pl-home-pill-icon" aria-hidden="true"><span class="ds-icon ds-icon-search-color" aria-hidden="true"></span></span>전시 찾기</a>`
         : `<span></span>`
-    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="ds-icon ds-icon-bell" aria-hidden="true"></span>알림${unread ? `<i aria-hidden="true"></i><span class="pl-sr">새 알림 있음</span>` : ""}</button>
+    }<button type="button" class="pl-home-pill pl-home-alert" data-act="nav" data-id="messages"><span class="ds-icon ds-icon-bell${unread ? "-badge" : ""}" aria-hidden="true"></span>알림${unread ? `<span class="pl-sr">새 알림 있음</span>` : ""}</button>
   </header>`;
   // 로그아웃(나가기)은 홈 탭에서만 보인다
   const out =
@@ -492,18 +489,19 @@ function settingsTab() {
     ${account ? `<div class="pl-account-actions"><button class="pl-logout" data-act="logout">로그아웃</button><a class="pl-logout pl-withdraw" href="/main#withdraw">회원탈퇴</a></div>` : ""}</section>`;
 }
 
+// Figma 602-2527 '사용 방법' — 단계마다 실제 화면을 잘라 둔 그림(icons/help-step-N.webp)
 const helpSteps = [
-  ["그룹에 참여해요", "지원자가 보낸 참여 코드를 넣어요.", "⌨"],
-  ["함께 고를 전시를 봐요", "지원자가 준비한 전시를 봐요.", "▤"],
-  ["마음에 드는 전시를 골라요", "가고 싶은 전시에 스티커를 붙여요.", ICONS.like],
-  ["갈 곳이 정해져요", "달쏭이가 가는 날을 알려 줘요.", '<img src="/icons/goruda-character.png" alt="">'],
-  ["다녀와서 기록해요", "본 전시를 기록으로 남겨요.", '<img src="/icons/nav-records-on.svg" alt="">'],
+  ["그룹에 참여해요", "지원자가 보낸 참여 코드를 넣어요."],
+  ["함께 고를 전시를 봐요", "지원자가 준비한 전시를 봐요."],
+  ["마음에 드는 전시를 골라요", "가고 싶은 전시에 스티커를 붙여요."],
+  ["갈 곳이 정해져요", "달쏭이가 가는 날을 알려 줘요."],
+  ["내 기록을 봐요", "내가 고른 것이 기록에 남아요."],
 ];
 
 function helpTab() {
   return `<section class="pl-help-guide"><header class="pl-inbox-header"><button type="button" data-act="nav" data-id="settings" aria-label="설정으로 돌아가기"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h1>사용 방법</h1></header>
-    ${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="ds-icon ds-icon-sound" aria-hidden="true"></i>${P.speaking === "help" ? "읽기 멈추기" : "읽어 주기"}</button>` : ""}
-    <h2>이렇게 하면 돼요</h2><ol>${helpSteps.map(([title, description, visual], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><div class="pl-help-visual" aria-hidden="true">${visual}</div><p>${h(description)}</p></li>`).join("")}</ol>
+    <div class="pl-help-title"><h2>이렇게 하면 돼요</h2>${"speechSynthesis" in window ? `<button class="pl-help-listen" data-act="listen-help"><i class="ds-icon ds-icon-sound" aria-hidden="true"></i>${P.speaking === "help" ? "그만 읽기" : "읽어 주기"}</button>` : ""}</div>
+    <ol>${helpSteps.map(([title, description], index) => `<li><h3><span aria-hidden="true">${index + 1}</span>${h(title)}</h3><img class="pl-help-shot" src="/icons/help-step-${index + 1}.webp" width="144" height="192" alt="" loading="lazy"><p>${h(description)}</p></li>`).join("")}</ol>
     </section>`;
 }
 
@@ -612,7 +610,7 @@ function detailView() {
   const photos = c.photos.map(safeImg).filter(Boolean);
   const idx = Math.min(P.photoIdx[c.id] || 0, Math.max(0, photos.length - 1));
   const rows = Object.entries(COPY.detailRows)
-    .map(([k, label]) => `<div class="pl-info-row"><span>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
+    .map(([k, [icon, label]]) => `<div class="pl-info-row"><span><i class="ds-icon ds-icon-${icon}" aria-hidden="true"></i>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
     .join("");
   const speaking = P.speaking === c.id;
   const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
@@ -627,7 +625,7 @@ function detailView() {
   const paged = P.detailMode === "pages";
   const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, pages.length - 1) : 0;
   const pagerButton = (direction, label) => `<button class="pl-secondary" data-act="detail-page" data-id="${direction}">${h(label)}</button>`;
-  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : section(COPY.sectionPhoto, photo) + section(COPY.sectionStory, story);
+  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : pages.join("");
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
     <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
     <section class="pl-detail ${paged ? "is-paged" : "is-all"}">
@@ -640,9 +638,8 @@ function detailView() {
           `<button class="pl-tray-btn ${P.draft[c.id] === s.key ? "is-on" : ""}" data-act="pick" data-id="${h(c.id)}" data-sticker="${s.key}" aria-pressed="${P.draft[c.id] === s.key}"><span class="pl-tray-emoji" aria-hidden="true">${s.emoji}</span><small>${s.label}</small></button>`,
       ).join("")}</div>
     </div>` : ""}
-    ${paged ? "" : info}
     <div class="pl-detail-actions">
-      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-mask ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
+      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
   </section></div></div>`;
@@ -650,29 +647,16 @@ function detailView() {
 
 // ── 완료 화면 ───────────────────────────────────────────────────────────────
 function doneView() {
-  const r = P.round;
-  const answers = r.confirmed?.answers || {};
-  const editable = r.open;
-  // 선택을 마친 결과는 보기만 한다(스티커를 옮길 수 없다).
-  const tiles = r.cards
-    .map((c) => {
-      const s = stickerOf(answers[c.id]);
-      return `<div class="pl-result" data-card="${h(c.id)}">
-        <span class="pl-result-photo">${photoOrEmpty(c.photos[0])}${stickerChip(answers[c.id], "pl-sticker-sm")}</span>
-        <strong>${h(c.title)}</strong><span class="pl-sr">: ${h(s?.label || "")}</span>
-      </div>`;
-    })
-    .join("");
-  return `<div class="pl-page">
-    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>${h(COPY.doneTop)}</strong><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}">✕</button></div>
-    <div class="pl-character" aria-hidden="true"><span>${ART.character}</span></div>
-    <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
-    <p class="pl-done-sub">${h(COPY.doneBody)}</p>
-    <div class="pl-results cols-${r.cards.length === 4 || r.cards.length === 2 ? 2 : 3}">${tiles}</div>
-    <p class="pl-hint" role="status">${h(editable ? COPY.doneHint : COPY.closedNote)}</p>
-    <div class="pl-done-actions">
-      <button class="pl-secondary pl-wide" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button>
+  // Figma 602-2528 '투표 완료'(542:4708): 알림·하트·위치 그림, 보낸 안내, 아래 '홈으로 가기'
+  return `<div class="pl-page pl-vote-done">
+    <img class="pl-vote-done-glow" src="/icons/vote-done-glow.svg" width="826" height="826" alt="" aria-hidden="true">
+    <div class="pl-done-top"><button class="pl-back-btn" data-act="home" aria-label="${h(COPY.back)}"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button class="pl-icon-btn" data-act="home" aria-label="${h(COPY.close)}"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>
+    <div class="pl-vote-done-body">
+      <div class="pl-vote-done-art" aria-hidden="true"><img class="is-bell" src="/icons/vote-done-bell.svg" width="40" height="46" alt=""><img class="is-pin" src="/icons/vote-done-pin.svg" width="56" height="64" alt=""><img class="is-heart" src="/icons/vote-done-heart.svg" width="68" height="60" alt=""></div>
+      <h1 class="pl-done-title">${h(COPY.doneTitle)}</h1>
+      <p class="pl-done-sub" role="status">${h(COPY.doneBody)}</p>
     </div>
+    <div class="pl-vote-done-cta"><button class="pl-primary" data-act="home">${sharedDevice ? "지원자 화면으로 돌아가기" : h(COPY.toHome)}</button></div>
   </div>`;
 }
 
