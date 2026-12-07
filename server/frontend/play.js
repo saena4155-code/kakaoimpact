@@ -159,31 +159,25 @@ const store = {
 function bearer() {
   try {
     if (sharedDevice) return {};
-    const t = sessionStorage.getItem("gw_token");
+    const t = GorudaRuntime.token.get();
     return t ? { Authorization: "Bearer " + t } : {};
   } catch {
     return {};
   }
 }
 async function api(path, opts = {}) {
-  let r;
-  try {
-    r = await fetch(path, {
-      ...opts,
-      credentials: "same-origin",
-      headers: { ...(opts.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...(opts.headers || {}) },
-    });
-  } catch {
-    throw Object.assign(Error("인터넷 연결을 확인해 주세요."), { status: 0 });
-  }
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(Error(d.error || `잠시 후 다시 해 주세요. (${r.status})`),
+  const [r, d] = await GorudaRuntime.json(path, {
+    ...opts,
+    credentials: "same-origin",
+    headers: { ...(opts.body ? { "Content-Type": "application/json" } : {}), ...bearer(), ...(opts.headers || {}) },
+  });
+  if (!r.ok) throw Object.assign(Error(GorudaRuntime.errorMessage(d)),
     { status: r.status, sharedRoundId: d.sharedRoundId, code: d.code });
   return d;
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
-const photoOrEmpty = (src, alt = "") =>
-  safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+const photoOrEmpty = (src, alt = "", lazy = false) =>
+  safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}"${lazy ? ' loading="lazy"' : ""}>` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
 // Figma 619-2650: 사진에 붙은 스티커는 연두 원 배지(46px)로, 사진 오른쪽 위 모서리에 살짝 걸쳐 붙어요
 const STICKER_ON = { like: "/icons/ds-sticker-on-like.svg", unsure: "/icons/ds-sticker-on-unsure.svg", dislike: "/icons/ds-sticker-on-hate.svg" };
 const stickerChip = (key, cls = "") => {
@@ -230,7 +224,7 @@ const waveCharacter = (label) => `<picture class="pl-wave-character">
 </picture>`;
 // Figma 565-2425 홈 캐릭터: 움직이는 WebP, '동작 줄이기'를 켠 기기에는 멈춘 그림
 const HOME_ART = {
-  backpack: ["goruda-backpack.webp", "goruda-character-stand.png", 352],
+  backpack: ["goruda-backpack.webp", "goruda-character-stand.webp", 352],
   letter: ["goruda-letter.webp", "goruda-character-letter.png", 287],
 };
 const homeCharacter = (key, label) => {
@@ -285,7 +279,7 @@ function recordsTab() {
       <article class="pl-record"><button class="pl-record-more" data-act="open-round" data-id="${h(round.roundId)}" aria-label="${h(name)} 선택 기록 더보기">더보기</button>
       <ul>${round.events.map((event) => {
         const sticker = stickerOf(round.answers[event.id]);
-        return `<li class="pl-record-item">${photoOrEmpty(event.image)}
+        return `<li class="pl-record-item">${photoOrEmpty(event.image, "", true)}
           <span class="pl-record-sticker" aria-hidden="true">${sticker?.emoji || ""}</span>
           <strong>${h(event.title)}${sticker ? `<span class="pl-sr">: ${h(sticker.label)}</span>` : ""}</strong></li>`;
       }).join("")}</ul></article>`).join("")}</section>`).join("") : `<p class="pl-sub">${h(COPY.recordsEmpty)}</p>`}</section>`;
@@ -703,15 +697,16 @@ function sentView() {
 
 function messageView() {
   const m = P.message;
-  return `<div class="pl-page"><section class="pl-empty-state"><div class="pl-art" aria-hidden="true">${ART.empty}</div><h1>${h(m.title)}</h1>${m.body ? `<p>${h(m.body)}</p>` : ""}</section></div>`;
+  return `<div class="pl-page"><section class="pl-empty-state"><div class="pl-art" aria-hidden="true">${ART.empty}</div><h1>${h(m.title)}</h1>${m.body ? `<p>${h(m.body)}</p>` : ""}${m.account ? '<a class="pl-primary" href="/main">로그인</a>' : ""}</section></div>`;
 }
 
 function render() {
+  playLive.start();
   window.GWTextSize?.apply(true);
   const view = { tabs: tabsView, round: roundView, done: doneView, sent: sentView, message: messageView, review: visitReviewView, reward: visitRewardView }[P.view];
   app.innerHTML =
     (P.error && P.view !== "round" ? `<p class="pl-error" role="alert">${h(P.error)}</p>` : "") +
-    (view ? view() : `<p class="pl-loading">불러오는 중이에요…</p>`);
+    (view ? view() : P.error ? '<button type="button" class="pl-primary" data-act="retry-route">다시 불러오기</button>' : '<p class="pl-loading">불러오는 중이에요…</p>');
   // 같은 설명 카드 안에서 페이지·보기 방식·사진을 바꿀 때는 뒤집히는 연출을 다시 하지 않는다.
   const detail = app.querySelector(".pl-detail");
   if (detail && flippedDetail === P.detail) detail.classList.add("is-still");
@@ -760,8 +755,12 @@ function flyFrom(eventId, fromRect, duration = 420) {
 }
 
 // ── 데이터 ──────────────────────────────────────────────────────────────────
+let homeRequest = 0;
 async function loadHome() {
-  P.home = await api("/api/play/me");
+  const request = ++homeRequest;
+  const home = await api("/api/play/me");
+  if (request !== homeRequest) return;
+  P.home = home;
   P.view = "tabs";
   P.round = null;
 }
@@ -778,13 +777,18 @@ async function markInboxRead() {
 }
 
 let refreshingHome = false;
+let pendingHome = false;
 async function refreshHomeNotifications() {
   const canRefresh = () => !document.hidden && P.view === "tabs" && !P.detail && P.home;
   const round = ["round", "done"].includes(P.view) && !P.sending ? P.round : null;
-  if (document.hidden || (!canRefresh() && !round) || refreshingHome) return;
+  if (document.hidden || (!canRefresh() && !round)) return;
+  if (refreshingHome) { pendingHome = true; return; }
   refreshingHome = true;
+  const request = ++homeRequest;
+  const previousHome = P.home;
   try {
     const home = await api("/api/play/me");
+    if (request !== homeRequest || P.home !== previousHome || document.hidden) return;
     checkToast(home);
     if (round && P.round === round && !P.sending && ["round", "done"].includes(P.view)) {
       const next = home.todo.find((item) => item.sessionId === round.sessionId && item.roundNo > round.roundNo);
@@ -799,15 +803,41 @@ async function refreshHomeNotifications() {
         home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
         home.messages?.some((message, index) => message.readAt !== P.home.messages?.[index]?.readAt) ||
         home.messages?.length !== P.home.messages?.length || visitKey(home) !== visitKey(P.home) ||
+        JSON.stringify(home.groups) !== JSON.stringify(P.home.groups) ||
+        JSON.stringify(home.memories) !== JSON.stringify(P.home.memories) ||
         home.todo.map((item) => item.roundId).join(",") !== P.home.todo.map((item) => item.roundId).join(","))) {
       P.home = home;
       if (P.tab === "messages") await markInboxRead();
-      render();
+      if (request !== homeRequest || P.home !== home || !canRefresh()) return;
+      const template = document.createElement("template");
+      template.innerHTML = tabsView();
+      const updated = template.content.querySelector(".pl-page");
+      const current = app.querySelector(".pl-page");
+      if (current && updated && P.tab !== "settings" && P.tab !== "help") {
+        const content = P.tab === "home" && current.querySelector(".pl-ready-home") && updated.querySelector(".pl-ready-home")
+          ? [".pl-ready-cards", ".pl-home-bubble"]
+          : [":scope > section"];
+        for (const selector of [...content, ":scope > header", ".pl-visit-banner"]) {
+          const child = current.querySelector(selector);
+          const replacement = updated.querySelector(selector);
+          if (child?.contains(document.activeElement)) continue;
+          if (selector === ".pl-ready-cards" && child && replacement) {
+            GorudaRuntime.reconcile(child, replacement.children, (node) => node.dataset.id || node.className);
+          } else if (child && replacement && !child.isEqualNode(replacement)) child.replaceWith(replacement);
+          else if (child && !replacement) child.remove();
+          else if (!child && replacement) current.insertBefore(replacement, current.querySelector(":scope > section"));
+        }
+      }
+      const beforeNav = app.querySelector(".pl-nav");
+      const afterNav = template.content.querySelector(".pl-nav");
+      if (beforeNav && afterNav && !beforeNav.isEqualNode(afterNav)) beforeNav.replaceWith(afterNav);
     }
-  } catch {
+  } catch (error) {
+    if (error.status === 401 && !P.sending) showError(error);
     // 화면은 유지하고 다음 확인에서 다시 시도한다.
   } finally {
     refreshingHome = false;
+    if (pendingHome) { pendingHome = false; void refreshHomeNotifications(); }
   }
 }
 
@@ -919,7 +949,11 @@ async function submit(answersMap) {
 
 function showError(e) {
   if (e.status === 401) {
-    P.message = { title: COPY.needLink, body: "" };
+    const account = !sharedDevice && P.home?.mode === "account";
+    if (account) GorudaRuntime.token.set("");
+    P.home = null;
+    P.round = null;
+    P.message = { title: account ? "로그인이 필요해요. 다시 로그인해 주세요." : COPY.needLink, body: "", account };
     P.view = "message";
     P.error = "";
   } else P.error = e.message || String(e);
@@ -939,6 +973,12 @@ async function act(name, el, event) {
   P.error = "";
   try {
     switch (name) {
+      case "retry-route":
+        P.error = "";
+        P.view = "";
+        render();
+        await route();
+        break;
       case "memory-photos": {
         const gallery = el.closest(".pl-memory").querySelector(".pl-memory-photos");
         const { photos } = await api("/api/play/reviews/" + encodeURIComponent(id) + "?event=" + encodeURIComponent(el.dataset.event));
@@ -1015,7 +1055,7 @@ async function act(name, el, event) {
         if (!confirm(COPY.logoutConfirm)) break;
         await api("/api/mobile/logout", { method: "POST" }).catch(() => {});
         try {
-          sessionStorage.removeItem("gw_token");
+          GorudaRuntime.token.set("");
         } catch {}
         location.replace("/main");
         break;
@@ -1298,6 +1338,14 @@ async function route() {
   }
 }
 window.addEventListener("hashchange", route);
-document.addEventListener("visibilitychange", refreshHomeNotifications);
-setInterval(refreshHomeNotifications, 15000);
+window.addEventListener("storage", (event) => {
+  if (!sharedDevice && P.home?.mode === "account" && (event.key === "gw_token" || event.key === null))
+    location.reload();
+});
+const playLive = GorudaRuntime.live("/api/play/live", {
+  enabled: () => Boolean(P.home || P.round),
+  bearer: () => !sharedDevice && (!P.home || P.home.mode === "account") ? GorudaRuntime.token.get() : "",
+  refresh: refreshHomeNotifications,
+  unauthorized: () => showError({ status: 401 }),
+});
 route();

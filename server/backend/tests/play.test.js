@@ -61,7 +61,7 @@ async function setup() {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { db, ids, call, done };
+  return { db, ids, call, done, port };
 }
 
 async function workerWithSession(t, eventIds = t.ids.slice(0, 3)) {
@@ -90,6 +90,387 @@ async function registerParticipant(t, username, nickname = username) {
     body: { username, password: "River123!Stone", nickname, role: "participant" },
   });
 }
+
+test("실시간 변경은 인증된 그룹에만 전송되고 투표 제출 후 Chrome에 즉시 반영된다", async (testContext) => {
+  const t = await setup();
+  const base = `http://127.0.0.1:${t.port}`;
+  config.origins.push(base);
+  const streams = [];
+  let browser;
+  try {
+    const { token } = await workerWithSession(t);
+    const group = (await t.call("POST", "/api/ut/groups", { token, body: { name: "실시간 그룹" } })).json;
+    const other = (await t.call("POST", "/api/mobile/register", {
+      body: { username: "worker2", password: "River123!Stone", nickname: "다른 지원자", role: "worker" },
+    })).json.token;
+    const { token: participant } = (await registerParticipant(t, "liveparty")).json;
+    await t.call("POST", "/api/ut/join", { token: participant, body: { code: group.code } });
+    const session = (await t.call("POST", "/api/ut/sessions", {
+      token, body: { groupId: group.id, eventIds: t.ids.slice(0, 2), durationMinutes: 1440 },
+    })).json;
+    const guest = (await t.call("POST", `/api/play/sessions/${session.id}/participants`, { token, body: { alias: "링크 참여자" } })).json;
+    const cookie = await enter(t, guest.link.url);
+    assert.equal((await t.call("GET", "/api/live/main")).status, 401);
+    assert.equal((await t.call("GET", "/api/live/main", { token: participant })).status, 401);
+    assert.equal((await t.call("GET", "/api/play/live")).status, 401);
+    for (const file of ["/ut.js", "/ut.css", "/play.js", "/play.css"]) {
+      const plain = await fetch(base + file, { headers: { "Accept-Encoding": "gzip;q=0, identity" } });
+      const compressed = await fetch(base + file, { headers: { "Accept-Encoding": "gzip" } });
+      assert.equal(plain.headers.get("content-encoding"), null);
+      assert.equal(compressed.headers.get("content-encoding"), "gzip");
+      assert.notEqual(plain.headers.get("etag"), compressed.headers.get("etag"));
+      assert.equal(await plain.text(), await compressed.text());
+      testContext.diagnostic(`${file}: ${plain.headers.get("content-length")} → ${compressed.headers.get("content-length")} bytes`);
+    }
+    async function stream(url, headers) {
+      const controller = new AbortController();
+      streams.push(controller);
+      const response = await fetch(base + url, { headers, signal: controller.signal });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("x-accel-buffering"), "no");
+      assert.match(response.headers.get("content-type"), /^text\/event-stream/);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      assert.match((await reader.read()).value, /event: ready/);
+      return reader;
+    }
+    const main = await stream("/api/live/main", { Authorization: "Bearer " + token });
+    const unrelated = await stream("/api/live/main", { Authorization: "Bearer " + other });
+    const play = await stream("/api/play/live", { Cookie: cookie });
+    const roundId = (await t.call("GET", "/api/play/me", { token: participant })).json.todo[0].roundId;
+    let page, context;
+    if (process.env.GORUDA_TEST_BROWSER) {
+      const { chromium } = require("playwright-core");
+      browser = await chromium.launch({ executablePath: process.env.GORUDA_BROWSER_BINARY, channel: process.env.GORUDA_BROWSER_BINARY ? undefined : "msedge" });
+      context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      await context.route("https://example.com/**", (route) => route.abort());
+      page = await context.newPage();
+      await page.goto(base + "/main");
+      await page.evaluate((value) => sessionStorage.setItem("gw_token", value), token);
+      await page.reload();
+      await page.locator(".gw-home-progress").waitFor();
+      await page.locator(".gw-home-progress").evaluate((node) => { node.dataset.testMarker = "keep"; });
+    }
+    const answers = t.ids.slice(0, 2).map((eventId) => ({ eventId, value: "like" }));
+    assert.equal((await t.call("POST", `/api/play/rounds/${roundId}/confirm`, { token: participant, body: { answers } })).status, 200);
+    const deadline = new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(Error("실시간 변경 신호 없음")), 2500);
+      timer.unref();
+    });
+    const nextChange = async (reader) => {
+      while (true) {
+        const item = await reader.read();
+        if (item.done || /(^|\n)event: change\n/.test(item.value)) return item;
+      }
+    };
+    const changed = await Promise.race([Promise.all([nextChange(main), nextChange(play)]), deadline]);
+    for (const item of changed) {
+      const payload = JSON.parse(/event: change\ndata: (.+)/.exec(item.value)[1]);
+      assert.deepEqual(payload, { groupId: group.id, type: "vote" });
+    }
+    const leaked = await Promise.race([nextChange(unrelated).then((item) => !item.done), new Promise((resolve) => setTimeout(resolve, 200, false))]);
+    assert.equal(leaked, false);
+    if (page) {
+      await page.locator('.gw-home-progress[value="1"][data-test-marker="keep"]').waitFor({ timeout: 2500 });
+      await page.locator('[data-action="page"][data-value="groups"]').last().click();
+      await page.locator('#app[data-goruda-page="groups"]').waitFor();
+      await page.goBack();
+      await page.locator('#app[data-goruda-page="home"]').waitFor();
+      await page.goForward();
+      await page.locator('#app[data-goruda-page="groups"]').waitFor();
+      await page.reload();
+      await page.locator('#app[data-goruda-page="groups"]').waitFor();
+      assert.equal(await page.evaluate(() => Boolean(localStorage.getItem("gw_token")) && !sessionStorage.getItem("gw_token")), true);
+      await page.close();
+      page = await context.newPage();
+      await page.goto(base + "/main");
+      await page.locator('.gw-home-progress[value="1"]').waitFor();
+      await context.setOffline(true);
+      const lateGuest = await t.call("POST", `/api/play/groups/${group.id}/participants`, {
+        token, body: { alias: "오프라인 중 합류" },
+      });
+      assert.equal(lateGuest.status, 201);
+
+      const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+      await guestContext.route("https://example.com/**", (route) => route.abort());
+      const guestPage = await guestContext.newPage();
+      await guestPage.goto(base + new URL(guest.link.url).pathname);
+      await guestPage.locator('[data-act="open-round"]').first().click();
+      for (const eventId of t.ids.slice(0, 2)) {
+        await guestPage.locator('[data-act="tray"][data-id="like"]').click();
+        await guestPage.locator(`[data-card="${eventId}"]`).click();
+      }
+      const confirmed = guestPage.waitForResponse((response) => response.url().endsWith("/confirm"));
+      await guestPage.locator(".pl-done-btn").click();
+      assert.equal((await confirmed).status(), 200);
+      await context.setOffline(false);
+      await page.locator('.gw-home-progress[value="2"]').waitFor({ timeout: 5000 });
+      await page.locator('.gw-home-menu [data-value="groupMembers"] small').filter({ hasText: /^2명$/ }).waitFor();
+      await page.locator('.gw-home-menu [data-value="groupMembers"]').click();
+      await page.locator(".gw-group-members").getByText("오프라인 중 합류").waitFor();
+      await page.locator('.gw-group-header [data-value="home"]').click();
+
+      const concurrent = await Promise.all(["liveone", "livetwo"].map(async (username) => {
+        const { token: next } = (await registerParticipant(t, username)).json;
+        await t.call("POST", "/api/ut/join", { token: next, body: { code: group.code } });
+        return next;
+      }));
+      const confirmedTogether = await Promise.all(concurrent.map((token) =>
+        t.call("POST", `/api/play/rounds/${roundId}/confirm`, { token, body: { answers } })));
+      assert.ok(confirmedTogether.every((response) => response.status === 200));
+      await page.locator('.gw-home-progress[value="4"]').waitFor({ timeout: 5000 });
+
+      let stall = true;
+      const rejectStream = (route) => route.abort();
+      await page.route("**/api/live/main", rejectStream);
+      await context.setOffline(true);
+      await context.setOffline(false);
+      const fallback = page.waitForResponse((response) => response.url().endsWith("/api/ut/proposals/unread"), { timeout: 18000 });
+      await page.route("**/api/events?*", (route) => stall ? undefined : route.continue());
+      await page.locator('[data-action="page"][data-value="search"]').last().click();
+      const retry = page.locator('[data-action="retry-search"]');
+      const started = Date.now();
+      await retry.waitFor({ timeout: 18000 });
+      assert.ok(Date.now() - started >= 14000);
+      assert.equal((await fallback).status(), 200);
+      await page.unroute("**/api/live/main", rejectStream);
+      stall = false;
+      await retry.click();
+      await page.locator('#gw-search-results [data-action="detail"]').first().waitFor();
+      await page.locator('#gw-search-results [data-action="detail"]').first().click();
+      await page.locator('#app[data-goruda-page="detail"]').waitFor();
+      await page.goBack();
+      await page.locator('#app[data-goruda-page="search"]').waitFor();
+      await page.goForward();
+      await page.locator('#app[data-goruda-page="detail"]').waitFor();
+      await page.reload();
+      await page.locator('#app[data-goruda-page="detail"]').waitFor();
+
+      const heartbeat = async () => {
+        while (true) {
+          const frame = await main.read();
+          assert.equal(frame.done, false);
+          if (frame.value.includes("event: heartbeat")) return;
+        }
+      };
+      await Promise.race([heartbeat(), new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(Error("heartbeat not received")), 28000);
+        timer.unref();
+      })]);
+      const otherTab = await context.newPage();
+      await otherTab.goto(base + "/main#groups");
+      await otherTab.locator('#app[data-goruda-page="groups"]').waitFor();
+      for (const tab of [page, otherTab]) {
+        await tab.bringToFront();
+        const dedup = await tab.evaluate(async () => {
+          const nativeFetch = window.fetch;
+          const seen = [];
+          let feed;
+          let requests = 0;
+          const stream = new ReadableStream({ start(controller) { feed = controller; } });
+          window.fetch = (path, options) => {
+            if (path !== "/audit-sse") return nativeFetch(path, options);
+            requests++;
+            return Promise.resolve(new Response(stream, { headers: { "Content-Type": "text/event-stream" } }));
+          };
+          let enabled = true;
+          const live = GorudaRuntime.live("/audit-sse", {
+            enabled: () => enabled, bearer: () => "local-test-token",
+            refresh: (types) => seen.push([...types]),
+          });
+          const send = (text) => feed.enqueue(new TextEncoder().encode(text));
+          const wait = () => new Promise((resolve) => setTimeout(resolve, 160));
+          try {
+            live.start();
+            live.start();
+            send("event: ready\ndata: {}\n\n");
+            await wait();
+            send('id: 2\nevent: change\ndata: {"type":"vote"}\n\nid: 3\nevent: change\ndata: {"type":"round"}\n\n');
+            await wait();
+            send('id: 2\nevent: change\ndata: {"type":"vote"}\n\n');
+            await wait();
+            return { requests, seen };
+          } finally {
+            enabled = false;
+            live.stop();
+            feed.close();
+            window.fetch = nativeFetch;
+          }
+        });
+        assert.deepEqual(dedup, { requests: 1, seen: [["sync"], ["vote", "round"]] });
+      }
+      await page.goto(base + "/main#groups");
+      await page.reload();
+      await page.locator('[data-action="logout"]').click();
+      await page.locator('#app[data-goruda-page="login"]').waitFor();
+      await otherTab.locator('#app[data-goruda-page="login"]').waitFor();
+      await page.locator('[data-action="page-login"]').click();
+      await page.locator('#login-form input[name="username"]').fill("worker1");
+      await page.locator('#login-form input[name="password"]').fill("River123!Stone");
+      await page.locator('#login-form button').click();
+      await page.locator('#app[data-goruda-page="home"]').waitFor();
+
+      const { chromium } = require("playwright-core");
+      const profile = fs.mkdtempSync(path.join(os.tmpdir(), "gw-remember-login-"));
+      const launch = () => chromium.launchPersistentContext(profile, {
+        executablePath: process.env.GORUDA_BROWSER_BINARY,
+        channel: process.env.GORUDA_BROWSER_BINARY ? undefined : "msedge",
+        serviceWorkers: "block",
+      });
+      let persistent;
+      try {
+        const remembered = await page.evaluate(() => localStorage.getItem("gw_token"));
+        persistent = await launch();
+        let persistentPage = persistent.pages()[0];
+        await persistentPage.goto(base + "/main");
+        await persistentPage.evaluate((value) => localStorage.setItem("gw_token", value), remembered);
+        await persistent.close();
+        persistent = await launch();
+        persistentPage = persistent.pages()[0];
+        await persistentPage.goto(base + "/main");
+        await persistentPage.locator('#app[data-goruda-page="home"]').waitFor();
+      } finally {
+        await persistent?.close();
+        const resolvedProfile = path.resolve(profile);
+        assert.equal(path.dirname(resolvedProfile), path.resolve(os.tmpdir()));
+        fs.rmSync(resolvedProfile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+      }
+      t.db.run("UPDATE mobile_sessions SET expires_at=?", [new Date(0).toISOString()]);
+      await page.reload();
+      await page.locator('#app[data-goruda-page="login"]').waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("gw_token")), null);
+    } else testContext.diagnostic("Chrome 흐름은 GORUDA_TEST_BROWSER=1에서 함께 실행");
+  } finally {
+    streams.forEach((controller) => controller.abort());
+    await browser?.close();
+    config.origins.splice(config.origins.indexOf(base), 1);
+    await t.done();
+  }
+});
+
+test("SSE 저장 알림은 변경된 행만 반영하고 게스트 제외는 즉시 기존 연결과 초대를 철회한다", async () => {
+  const t = await setup();
+  const base = `http://127.0.0.1:${t.port}`;
+  config.origins.push(base);
+  const controller = new AbortController();
+  const changes = [];
+  let observer;
+  let browser;
+  try {
+    const { token, session: legacy } = await workerWithSession(t);
+    const group = (await t.call("POST", "/api/ut/groups", { token, body: { name: "초대 검증 그룹" } })).json;
+    const request = (method, url, body) => t.call(method, url, { token, body });
+    async function open(url, headers) {
+      const response = await fetch(base + url, { headers, signal: controller.signal });
+      assert.equal(response.status, 200);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      assert.match((await reader.read()).value, /event: ready/);
+      return reader;
+    }
+    const worker = await open("/api/live/main", { Authorization: "Bearer " + token });
+    observer = (async () => {
+      let buffer = "";
+      while (!controller.signal.aborted) {
+        const item = await worker.read();
+        if (item.done) break;
+        buffer += item.value;
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop();
+        for (const frame of frames) if (frame.includes("event: change"))
+          changes.push(JSON.parse(/^data: (.+)$/m.exec(frame)[1]));
+      }
+    })().catch((error) => { if (!controller.signal.aborted) throw error; });
+    async function expectChange(action, type, groupId) {
+      const before = changes.length;
+      const response = await action();
+      assert.ok(response.status >= 200 && response.status < 300, JSON.stringify(response.json));
+      const deadline = Date.now() + 2000;
+      while (changes.length === before && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.deepEqual(changes.slice(before), [{ groupId, type }]);
+      return response.json;
+    }
+    const guestPath = `/api/play/groups/${group.id}/participants`;
+    const guest = await expectChange(() => request("POST", guestPath, { alias: "제외할 게스트" }), "membership", group.id);
+    const guestCookie = await enter(t, guest.link.url);
+    const second = await expectChange(() => request("POST", guestPath, { alias: "남아 있는 게스트" }), "membership", group.id);
+    const vote = await expectChange(() => request("POST", "/api/ut/sessions", {
+      eventIds: t.ids.slice(0, 2), durationMinutes: 1440, groupId: group.id, recipientIds: [guest.client.id],
+    }), "round", group.id);
+    const sessionPath = `/api/play/sessions/${vote.id}`;
+    await expectChange(() => request("POST", `/api/ut/sessions/${vote.id}/all-members`, {}), "round", group.id);
+    const round = (await t.call("GET", "/api/play/me", { cookie: guestCookie })).json.todo[0];
+    const link = (await request("POST", `/api/play/clients/${guest.client.id}/links`, { sessionId: vote.id })).json.link;
+    await expectChange(() => t.call("POST", `/api/play/rounds/${round.roundId}/confirm`, {
+      cookie: guestCookie, body: { answers: t.ids.slice(0, 2).map((eventId) => ({ eventId, value: "like" })) },
+    }), "vote", group.id);
+    await expectChange(() => request("POST", sessionPath + "/decisions", { decision: "visit", eventId: t.ids[0] }), "visit", group.id);
+    const prep = { section: "contact", values: ["관람 문의"] };
+    await expectChange(() => request("POST", sessionPath + "/visit-prep", prep), "visit", group.id);
+    const review = () => t.call("POST", `/api/play/reviews/${vote.id}`, { cookie: guestCookie, body: { eventId: t.ids[0], mood: "good", photos: [] } });
+    await expectChange(review, "review", group.id);
+    const beforeNoChange = changes.length;
+    assert.equal((await request("POST", sessionPath + "/visit-prep", prep)).status, 200);
+    assert.equal((await review()).status, 200);
+    assert.equal((await request("POST", guestPath, { alias: "" })).status, 400);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(changes.length, beforeNoChange);
+
+    const account = (await registerParticipant(t, "legacyjoin")).json.token;
+    await expectChange(() => t.call("POST", "/api/ut/join", { token: account, body: { code: legacy.code } }), "membership", null);
+    let page;
+    if (process.env.GORUDA_TEST_BROWSER) {
+      const { chromium } = require("playwright-core");
+      browser = await chromium.launch({ executablePath: process.env.GORUDA_BROWSER_BINARY, channel: process.env.GORUDA_BROWSER_BINARY ? undefined : "msedge" });
+      const workerContext = await browser.newContext({ viewport: { width: 390, height: 420 }, serviceWorkers: "block" });
+      await workerContext.addInitScript((value) => localStorage.setItem("gw_token", value), token);
+      await workerContext.route("https://example.com/**", (route) => route.abort());
+      const detail = await workerContext.newPage();
+      await detail.goto(base + "/main#result=" + vote.id);
+      await detail.locator('[data-action="result-mode"][data-value="participant"]').click();
+      await detail.locator(`.wire-result-person[data-id="${second.client.id}"]`).click();
+      const identity = detail.locator(".wire-person-identity");
+      await identity.evaluate((node) => { node.dataset.audit = "preserved"; });
+      const secondCookie = await enter(t, second.link.url);
+      await expectChange(() => t.call("POST", `/api/play/rounds/${round.roundId}/confirm`, {
+        cookie: secondCookie, body: { answers: t.ids.slice(0, 2).map((eventId) => ({ eventId, value: "like" })) },
+      }), "vote", group.id);
+      await detail.locator("[data-live-person-answers] .gwp-chip").first().waitFor();
+      assert.equal(await identity.getAttribute("data-audit"), "preserved");
+      page = await browser.newPage({ serviceWorkers: "block" });
+      await page.route("https://example.com/**", (route) => route.abort());
+      const connected = page.waitForResponse((response) => response.url().endsWith("/api/play/live") && response.ok());
+      await page.goto(base + new URL(guest.link.url).pathname);
+      await connected;
+    }
+    const guestStream = await open("/api/play/live", { Cookie: guestCookie });
+    await expectChange(() => request("DELETE", `/api/ut/groups/${group.id}/members/${guest.client.id}`), "membership", group.id);
+    const revoked = await Promise.race([guestStream.read(), new Promise((resolve) => setTimeout(resolve, 1500, null))]);
+    assert.match(revoked?.value || "", /event: revoked/);
+    const closed = await Promise.race([guestStream.read(), new Promise((resolve) => setTimeout(resolve, 1500, null))]);
+    assert.equal(closed?.done, true);
+    if (page) await page.waitForFunction(() => P.view === "message" && !P.home, { timeout: 3000 });
+    assert.equal((await t.call("GET", "/api/play/live", { cookie: guestCookie })).status, 401);
+    assert.equal((await t.call("GET", `/api/play/rounds/${round.roundId}`, { cookie: guestCookie })).status, 401);
+    for (const old of [guest.link, link]) {
+      const response = await t.call("GET", new URL(old.url).pathname);
+      assert.equal(response.headers.location, "/play?link=expired");
+      assert.equal(response.headers["set-cookie"], undefined);
+    }
+    assert.ok(t.db.get("SELECT revoked_at FROM play_invites WHERE session_id=? AND client_id=?", [vote.id, guest.client.id]).revoked_at);
+    assert.ok(t.db.get("SELECT 1 FROM play_responses WHERE round_id=? AND client_id=?", [round.roundId, guest.client.id]));
+    assert.ok(t.db.get("SELECT 1 FROM play_visit_reviews WHERE session_id=? AND client_id=?", [vote.id, guest.client.id]));
+    const secondCookie = await enter(t, second.link.url);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie: secondCookie })).status, 200);
+    await expectChange(() => request("DELETE", `/api/ut/groups/${group.id}`), "membership", group.id);
+    assert.ok(t.db.get("SELECT closed_at FROM ut_sessions WHERE id=?", [vote.id]).closed_at);
+    assert.equal((await t.call("GET", "/api/play/me", { cookie: secondCookie })).status, 401);
+  } finally {
+    controller.abort();
+    await observer;
+    await browser?.close();
+    config.origins.splice(config.origins.indexOf(base), 1);
+    await t.done();
+  }
+});
 
 test("공식 취소 전시는 새 활동 선택에서 제외하고 기존 투표·저장 설명은 유지한다", async () => {
   const t = await setup();

@@ -66,7 +66,7 @@ const parseIds = (text) => {
   }
 };
 
-function createPlay(db, { events, cards, mobile }) {
+function createPlay(db, { events, cards, mobile, live }) {
   const linkLimit = rateLimiter(60, 10 * 60 * 1000);
 
   // ── 세션·라운드 ───────────────────────────────────────────────────────────
@@ -129,11 +129,26 @@ function createPlay(db, { events, cards, mobile }) {
     );
   }
   function invite(sessionId, clientId) {
-    db.run("INSERT OR IGNORE INTO play_invites(session_id,client_id,created_at) VALUES(?,?,?)", [
+    return db.run(`INSERT INTO play_invites(session_id,client_id,created_at) VALUES(?,?,?)
+      ON CONFLICT(session_id,client_id) DO UPDATE SET revoked_at=NULL WHERE play_invites.revoked_at IS NOT NULL`, [
       sessionId,
       clientId,
       nowIso(),
-    ]);
+    ]).changes > 0;
+  }
+  const activeInvite = (sessionId, clientId) => db.get(
+    "SELECT 1 FROM play_invites WHERE session_id=? AND client_id=? AND revoked_at IS NULL", [sessionId, clientId],
+  );
+  const guestHistoryAllowed = (client, sessionId) => client.user_id || !db.get(
+    "SELECT 1 FROM play_invites WHERE session_id=? AND client_id=? AND revoked_at IS NOT NULL", [sessionId, client.id],
+  );
+  function revokeGroupGuest(groupId, clientId, at) {
+    const sessions = "SELECT id FROM ut_sessions WHERE group_id=?";
+    db.run(`UPDATE play_invites SET revoked_at=? WHERE client_id=? AND revoked_at IS NULL AND session_id IN (${sessions})`, [at, clientId, groupId]);
+    db.run(`UPDATE client_links SET revoked_at=? WHERE client_id=? AND revoked_at IS NULL
+      AND (session_id IS NULL OR session_id IN (${sessions}))`, [at, clientId, groupId]);
+    // Legacy device cookies identify the guest, without recording which invitation minted them.
+    db.run("DELETE FROM client_sessions WHERE client_id=?", [clientId]);
   }
   function ownClient(workerId, clientId) {
     const row = ID_RE.test(clientId) ? db.get("SELECT * FROM clients WHERE id=?", [clientId]) : null;
@@ -159,7 +174,7 @@ function createPlay(db, { events, cards, mobile }) {
       sha256(code),
       nowIso(),
     ]);
-    if (!link) return null;
+    if (!link || (link.session_id && !activeInvite(link.session_id, link.client_id))) return null;
     const token = newToken();
     const expiresAt = new Date(Date.now() + DEVICE_SESSION_DAYS * 86400000).toISOString();
     db.run("INSERT INTO client_sessions(token_hash,client_id,created_at,expires_at) VALUES(?,?,?,?)", [
@@ -221,7 +236,10 @@ function createPlay(db, { events, cards, mobile }) {
   function canVoteInGroup(session, client) {
     if (!session.group_id) return true;
     if (!client.user_id) {
-      return !!db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NULL", [session.group_id]);
+      return !!db.get(`SELECT 1 FROM ut_groups g WHERE g.id=? AND g.deleted_at IS NULL AND (
+        EXISTS(SELECT 1 FROM ut_group_guests m WHERE m.group_id=g.id AND m.client_id=?) OR
+        EXISTS(SELECT 1 FROM client_links l WHERE l.session_id=? AND l.client_id=? AND l.revoked_at IS NULL)
+      )`, [session.group_id, client.id, session.id, client.id]);
     }
     return !!db.get(`SELECT 1 FROM ut_group_members WHERE group_id=? AND client_id=?`, [session.group_id, client.id]);
   }
@@ -235,7 +253,8 @@ function createPlay(db, { events, cards, mobile }) {
     const full = withIds(round);
     const client = v.clients.find((c) =>
       receives(full, c.id) &&
-      db.get("SELECT 1 AS x FROM play_invites WHERE session_id=? AND client_id=?", [session.id, c.id]),
+      (v.kind === "account" || canVoteInGroup(session, c)) &&
+      activeInvite(session.id, c.id),
     );
     if (!client) throw httpError(404, "고를 내용을 찾지 못했어요.");
     return { round: full, session, client };
@@ -309,6 +328,7 @@ function createPlay(db, { events, cards, mobile }) {
       if (/UNIQUE/i.test(e.message)) throw httpError(409, "다른 기기에서 방금 보냈어요. 다시 열어 주세요.");
       throw e;
     }
+    live?.publish(session.group_id, "vote", { sessionId: session.id, participantId: client.user_id });
     return { ok: true, confirmedAt: at, edits: submission - 1,
       ...(sharedToken ? { returnTo: "/main#result=" + session.id } : {}) };
   }
@@ -324,7 +344,7 @@ function createPlay(db, { events, cards, mobile }) {
       const rows = db.all(
         `SELECT s.*, i.client_id, g.name AS group_name FROM ut_sessions s JOIN play_invites i ON i.session_id=s.id
          LEFT JOIN ut_groups g ON g.id=s.group_id
-         WHERE i.client_id IN (${ids.map(() => "?").join(",")}) ORDER BY s.created_at DESC LIMIT 30`,
+         WHERE i.revoked_at IS NULL AND i.client_id IN (${ids.map(() => "?").join(",")}) ORDER BY s.created_at DESC LIMIT 30`,
         ids,
       );
       for (const s of rows) {
@@ -390,13 +410,17 @@ function createPlay(db, { events, cards, mobile }) {
         LEFT JOIN play_coordination_receipts r ON r.message_id=m.id
         LEFT JOIN ut_sessions s ON s.id=m.session_id
         LEFT JOIN ut_groups g ON g.id=s.group_id
-        WHERE m.client_id=? ORDER BY m.id DESC LIMIT 30`, [id])) {
+        WHERE m.client_id=? AND NOT EXISTS(SELECT 1 FROM play_invites i
+          WHERE i.session_id=m.session_id AND i.client_id=m.client_id AND i.revoked_at IS NOT NULL)
+        ORDER BY m.id DESC LIMIT 30`, [id])) {
         messages.push({ id: row.id, text: row.message, createdAt: row.created_at, readAt: row.read_at, reply: row.reply,
           sessionId: row.session_id, groupName: row.group_name || "",
           event: row.event_id ? cards.thumb(row.session_id, row.event_id) : null,
           card: row.event_id ? cards.card(row.session_id, row.event_id) : null });
       }
-      for (const row of db.all("SELECT session_id,event_id,mood,created_at FROM play_visit_reviews WHERE client_id=? ORDER BY created_at DESC LIMIT 30", [id])) {
+      for (const row of db.all(`SELECT r.session_id,r.event_id,r.mood,r.created_at FROM play_visit_reviews r WHERE r.client_id=?
+        AND NOT EXISTS(SELECT 1 FROM play_invites i WHERE i.session_id=r.session_id AND i.client_id=r.client_id AND i.revoked_at IS NOT NULL)
+        ORDER BY r.created_at DESC LIMIT 30`, [id])) {
         memories.push({ sessionId: row.session_id, event: cards.thumb(row.session_id, row.event_id), mood: row.mood, createdAt: row.created_at });
       }
     }
@@ -412,23 +436,34 @@ function createPlay(db, { events, cards, mobile }) {
       throw httpError(400, "메시지를 확인해 주세요.");
     const clients = new Set(viewer.clients.map((client) => client.id));
     const at = nowIso();
-    db.tx(() => {
+    const updates = db.tx(() => {
+      const changes = [];
       for (const id of new Set(ids)) {
-        const row = db.get("SELECT client_id FROM play_coordination_messages WHERE id=?", [id]);
-        if (!row || !clients.has(row.client_id)) throw httpError(404, "메시지를 찾을 수 없어요.");
+        const row = db.get("SELECT client_id,session_id FROM play_coordination_messages WHERE id=?", [id]);
+        if (!row || !clients.has(row.client_id) || !guestHistoryAllowed(viewer.clients.find((c) => c.id === row.client_id), row.session_id))
+          throw httpError(404, "메시지를 찾을 수 없어요.");
         const changed = db.run(`INSERT INTO play_coordination_receipts(message_id,read_at,reply,replied_at) VALUES(?,?,?,?)
           ON CONFLICT(message_id) DO UPDATE SET reply=excluded.reply,replied_at=excluded.replied_at
           WHERE play_coordination_receipts.reply IS NULL AND excluded.reply IS NOT NULL`, [id, at, reply, reply ? at : null]);
         if (reply && !changed.changes) throw httpError(409, "이미 답장을 보냈어요.");
+        if (changed.changes) changes.push(row);
       }
+      return changes;
     });
+    for (const row of updates) {
+      const session = db.get("SELECT group_id FROM ut_sessions WHERE id=?", [row.session_id]);
+      const client = viewer.clients.find((item) => item.id === row.client_id);
+      live?.publish(session?.group_id, reply ? "reply" : "message", {
+        sessionId: row.session_id, clientId: row.client_id, participantId: client?.user_id,
+      });
+    }
     return { readAt: at, reply };
   }
 
   function saveVisitReview(viewer, sessionId, input) {
     const decision = latestDecision(sessionId);
     const client = viewer.clients.find((c) =>
-      db.get("SELECT 1 FROM play_invites WHERE session_id=? AND client_id=?", [sessionId, c.id]),
+      activeInvite(sessionId, c.id),
     );
     const plan = visitPlan(sessionId, decision);
     if (!client || decision?.decision !== "visit" || decision.event_id !== input.eventId ||
@@ -438,14 +473,18 @@ function createPlay(db, { events, cards, mobile }) {
     if (!["good", "okay", "bad"].includes(input.mood) || !Array.isArray(photos) || photos.length > 3 ||
         photos.some((photo) => typeof photo !== "string" || photo.length > 360000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)))
       throw httpError(400, "관람 느낌이나 사진을 다시 확인해 주세요.");
-    db.run(`INSERT INTO play_visit_reviews(session_id,client_id,event_id,mood,photos,created_at) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(session_id,client_id,event_id) DO UPDATE SET mood=excluded.mood,photos=excluded.photos`,
+    const changed = db.run(`INSERT INTO play_visit_reviews(session_id,client_id,event_id,mood,photos,created_at) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(session_id,client_id,event_id) DO UPDATE SET mood=excluded.mood,photos=excluded.photos
+      WHERE play_visit_reviews.mood IS NOT excluded.mood OR play_visit_reviews.photos IS NOT excluded.photos`,
       [sessionId, client.id, decision.event_id, input.mood, JSON.stringify(photos), nowIso()]);
+    const session = db.get("SELECT group_id FROM ut_sessions WHERE id=?", [sessionId]);
+    if (changed.changes) live?.publish(session?.group_id, "review", { sessionId, clientId: client.id, participantId: client.user_id });
     return { ok: true };
   }
 
   function visitPhotos(viewer, sessionId, eventId) {
     for (const client of viewer.clients) {
+      if (!guestHistoryAllowed(client, sessionId)) continue;
       const row = db.get("SELECT photos FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [sessionId, client.id, eventId]);
       if (row) return { photos: JSON.parse(row.photos) };
     }
@@ -497,13 +536,16 @@ function createPlay(db, { events, cards, mobile }) {
     const detail = { ...plan, actualDate: status === "completed" ? actualDate : null,
       actualAttendees: status === "completed" ? actualAttendees : null,
       cancellationReason: status === "cancelled" ? cancellationReason.trim() : "", eventId: decision.event_id, date: [date], time, meeting, internal, instructions, supplies, status,
-      visitParticipants: attendees.map(({ id, escort, note }) => ({ id, escort, note })), checklist, updatedAt: nowIso() };
+      visitParticipants: attendees.map(({ id, escort, note }) => ({ id, escort, note })), checklist };
+    if (JSON.stringify(detail) === JSON.stringify(plan)) return false;
+    detail.updatedAt = nowIso();
     db.tx(() => {
       db.run("INSERT INTO play_visit_prep(session_id,details) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET details=excluded.details",
         [session.id, JSON.stringify(detail)]);
     db.run("UPDATE play_visit_shares SET expires_at=? WHERE session_id=? AND decision_id=? AND expires_at>?",
       [new Date(Math.max(Date.now(), Date.parse(date)) + 14 * 86400000).toISOString(), session.id, decision.id, nowIso()]);
     });
+    return true;
   }
 
   function summary(workerId, sessionId) {
@@ -515,7 +557,7 @@ function createPlay(db, { events, cards, mobile }) {
     const groupDeleted = Boolean(s.group_id && db.get("SELECT 1 FROM ut_groups WHERE id=? AND deleted_at IS NOT NULL", [s.group_id]));
     const prep = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [s.id])?.details || "{}");
     const people = db.all(
-      "SELECT c.*, i.created_at AS invited_at FROM clients c JOIN play_invites i ON i.client_id=c.id WHERE i.session_id=? ORDER BY i.created_at",
+      "SELECT c.*, i.revoked_at AS revoked_at FROM clients c JOIN play_invites i ON i.client_id=c.id WHERE i.session_id=? ORDER BY i.created_at",
       [s.id],
     );
     const participants = people.map((c) => {
@@ -540,7 +582,8 @@ function createPlay(db, { events, cards, mobile }) {
     });
 
     // 조율 안내에 쓰는 사실들(최신 라운드 기준). 순위·다수결은 계산하지 않는다.
-    const receiving = participants.filter((p) => receives(current, p.clientId));
+    const revoked = new Set(people.filter((p) => p.revoked_at).map((p) => p.id));
+    const receiving = participants.filter((p) => !revoked.has(p.clientId) && receives(current, p.clientId));
     const responded = receiving.filter((p) => p.current);
     const likesOf = (p) => current.eventIds.filter((id) => p.current.answers[id] === "like");
     const cases = {
@@ -597,11 +640,13 @@ function createPlay(db, { events, cards, mobile }) {
     const alias = String(input.alias || "").trim();
     if (alias.length < 1 || alias.length > 24) throw httpError(400, "부를 이름(별칭)을 1~24자로 적어 주세요.");
     let client, link;
-    db.tx(() => {
+    const changed = db.tx(() => {
       client = input.clientId ? ownClient(workerId, String(input.clientId)) : createClient(workerId, alias);
-      invite(s.id, client.id);
+      const invited = invite(s.id, client.id);
       link = issueLink(client, workerId, s.id, origin);
+      return invited;
     });
+    if (changed) live?.publish(s.group_id, "membership", { sessionId: s.id, clientId: client.id });
     return { client: { id: client.id, alias: client.alias }, link };
   }
 
@@ -612,8 +657,9 @@ function createPlay(db, { events, cards, mobile }) {
     const existingId = String(input.clientId || "");
     if (!existingId && (alias.length < 1 || alias.length > 24))
       throw httpError(400, "부를 이름을 1~24자로 입력해 주세요.");
-    return db.tx(() => {
+    const result = db.tx(() => {
       let client;
+      let changed = !existingId;
       if (existingId) {
         if (!db.get("SELECT 1 FROM ut_group_guests WHERE group_id=? AND client_id=?", [group.id, existingId]))
           throw httpError(404, "이 그룹의 참여자를 찾을 수 없어요.");
@@ -623,19 +669,27 @@ function createPlay(db, { events, cards, mobile }) {
         db.run("INSERT INTO ut_group_guests(group_id,client_id,joined_at) VALUES(?,?,?)", [group.id, client.id, nowIso()]);
       }
       for (const session of db.all("SELECT * FROM ut_sessions WHERE group_id=?", [group.id]))
-        if (!session.selected_recipients && sessionOpen(session)) invite(session.id, client.id);
+        if (!session.selected_recipients && sessionOpen(session)) changed = invite(session.id, client.id) || changed;
       return {
+        changed,
         client: { id: client.id, alias: client.alias },
         ...(input.sharedOnly === true ? {} : { link: issueLink(client, workerId, null, origin) }),
       };
     });
+    const { changed, ...response } = result;
+    if (changed) live?.publish(group.id, "membership");
+    return response;
   }
 
   function newLink(workerId, clientId, input, origin) {
     const client = ownClient(workerId, clientId);
-    const sessionId = input.sessionId ? ownSession(workerId, String(input.sessionId)).id : null;
-    if (sessionId) invite(sessionId, client.id);
-    return { client: { id: client.id, alias: client.alias }, link: issueLink(client, workerId, sessionId, origin) };
+    const session = input.sessionId ? ownSession(workerId, String(input.sessionId)) : null;
+    const { invited, link } = db.tx(() => ({
+      invited: session && invite(session.id, client.id),
+      link: issueLink(client, workerId, session?.id, origin),
+    }));
+    if (invited) live?.publish(session.group_id, "membership", { sessionId: session.id, clientId: client.id });
+    return { client: { id: client.id, alias: client.alias }, link };
   }
 
   function decide(workerId, sessionId, input) {
@@ -656,7 +710,8 @@ function createPlay(db, { events, cards, mobile }) {
       if (hasSchedule && (!validDate(input.date) || input.date < todayKST()))
         throw httpError(400, "오늘 이후의 방문 날짜를 골라 주세요.");
     }
-    return db.tx(() => {
+    const previousDecision = latestDecision(s.id);
+    const result = db.tx(() => {
       const r = latestRound(s);
       const saved = latestDecision(s.id);
       if (saved?.decision === "visit") {
@@ -678,6 +733,8 @@ function createPlay(db, { events, cards, mobile }) {
       }
       return { ok: true, decision: recorded };
     });
+    if (result.decision?.id !== previousDecision?.id) live?.publish(s.group_id, "visit", { sessionId: s.id });
+    return result;
   }
 
   // 조율·재선택: 기존 후보 일부 + 새 후보를 섞어 새 라운드를 연다. 이전 라운드 응답은 그대로 남는다.
@@ -726,6 +783,7 @@ function createPlay(db, { events, cards, mobile }) {
         db.run("UPDATE ut_sessions SET closed_at=NULL, expires_at=? WHERE id=?", [until, s.id]);
       }
     });
+    live?.publish(s.group_id, "round", { sessionId: s.id });
     return { ok: true, roundId: round.id, roundNo: round.no };
   }
 
@@ -791,6 +849,31 @@ function createPlay(db, { events, cards, mobile }) {
         return (send({ error: "함께 고르기 화면으로 돌아가 주세요.", sharedRoundId: shared.round_id }, 403), true);
       if (shared) throw httpError(403, "함께 고르기에서는 현재 투표 후보에만 답할 수 있어요.");
     }
+    if (parts[0] === "live" && parts.length === 1 && method === "GET" && live) {
+      live.connect(ctx.res, (change) => {
+        const v = viewer(req);
+        if (!v) return false;
+        if (!change) return true;
+        if (change.workerOnly) return false;
+        if (change.type === "membership" && v.userId && change.formerUserIds?.includes(v.userId)) return true;
+        if (change.clientId && !v.clients.some((client) => client.id === change.clientId)) return false;
+        if (!change.sessionId) {
+          if (change.type === "proposal" || v.shared || (change.type === "catalog" && change.participantId && change.participantId !== v.userId))
+            return false;
+          return v.clients.some((client) => db.get(
+            `SELECT 1 FROM ${v.userId ? "ut_group_members" : "ut_group_guests"} m
+             JOIN ut_groups g ON g.id=m.group_id WHERE m.group_id=? AND m.client_id=? AND g.deleted_at IS NULL`,
+            [change.groupId, client.id],
+          ));
+        }
+        const session = db.get("SELECT id,group_id FROM ut_sessions WHERE id=?", [change.sessionId]);
+        if (!session) return false;
+        if (v.shared && !db.get("SELECT 1 FROM play_rounds WHERE id=? AND session_id=?", [v.shared.round_id, session.id])) return false;
+        return v.clients.some((client) => canVoteInGroup(session, client) &&
+          activeInvite(session.id, client.id));
+      });
+      return true;
+    }
     if (parts[0] === "me" && method === "GET") return (send(home(requireViewer(req))), true);
     if (parts[0] === "messages" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
@@ -848,14 +931,16 @@ function createPlay(db, { events, cards, mobile }) {
       const token = newToken();
       const at = nowIso();
       const expiresAt = new Date(Date.now() + 30 * 60000).toISOString();
-      db.tx(() => {
-        invite(session.id, client.id);
+      const invited = db.tx(() => {
+        const changed = invite(session.id, client.id);
         const old = cookies(req)[PLAY_COOKIE];
         if (old && db.get("SELECT 1 FROM shared_play_sessions WHERE token_hash=?", [sha256(old)]))
           db.run("DELETE FROM client_sessions WHERE token_hash=?", [sha256(old)]);
         db.run("INSERT INTO client_sessions(token_hash,client_id,created_at,expires_at) VALUES(?,?,?,?)",[sha256(token),client.id,at,expiresAt]);
         db.run("INSERT INTO shared_play_sessions(token_hash,round_id,choice_mode) VALUES(?,?,?)",[sha256(token),round.id,input.mode]);
+        return changed;
       });
+      if (invited) live?.publish(group.id, "membership", { sessionId: session.id, workerOnly: true });
       return (send({url:"/play?shared=1#round="+round.id},200,undefined,{"Set-Cookie":playCookie(token,1800)}),true);
     }
     if (parts[0] === "groups" && parts.length === 3 && parts[2] === "participants" && method === "POST") {
@@ -896,7 +981,8 @@ function createPlay(db, { events, cards, mobile }) {
       if (!Number.isSafeInteger(id) || id <= 0 || !db.get(`SELECT 1 FROM play_coordination_messages m
         JOIN play_coordination_receipts r ON r.message_id=m.id WHERE m.id=? AND m.session_id=? AND r.reply IS NOT NULL`, [id, session.id]))
         throw httpError(404, "답장을 찾을 수 없어요.");
-      db.run("INSERT OR IGNORE INTO play_coordination_reply_reads(message_id,read_at) VALUES(?,?)", [id, nowIso()]);
+      const read = db.run("INSERT OR IGNORE INTO play_coordination_reply_reads(message_id,read_at) VALUES(?,?)", [id, nowIso()]);
+      if (read.changes) live?.publish(session.group_id, "reply", { sessionId: session.id, workerOnly: true });
       return (send({ ok: true }), true);
     }
     if (parts[0] === "sessions" && parts.length === 3 && method === "POST" && ["message", "visit-prep"].includes(parts[2])) {
@@ -911,11 +997,12 @@ function createPlay(db, { events, cards, mobile }) {
           throw httpError(400, "전시와 메시지를 확인해 주세요.");
         db.run("INSERT INTO play_coordination_messages(session_id,client_id,event_id,message,created_at) VALUES(?,?,?,?,?)",
           [session.id, input.clientId, input.eventId || null, message, nowIso()]);
+        live?.publish(session.group_id, "message", { sessionId: session.id, clientId: input.clientId });
       } else {
         const decision = latestDecision(session.id);
         if (decision?.decision !== "visit") throw httpError(400, "먼저 갈 전시를 정해 주세요.");
         if (input.section === "all") {
-          saveVisitPlan(session, decision, input);
+          if (saveVisitPlan(session, decision, input)) live?.publish(session.group_id, "visit", { sessionId: session.id });
           return (send({ ok: true }), true);
         }
         const previous = JSON.parse(db.get("SELECT details FROM play_visit_prep WHERE session_id=?", [session.id])?.details || "{}");
@@ -924,8 +1011,10 @@ function createPlay(db, { events, cards, mobile }) {
             input.values.length > 120 || input.values.some((v) => typeof v !== "string" || v.length > 1000))
           throw httpError(400, "방문 준비 내용을 확인해 주세요.");
         const detail = { ...(previous.eventId === decision.event_id ? previous : {}), eventId: decision.event_id, [key]: input.values };
+        if (JSON.stringify(detail) === JSON.stringify(previous)) return (send({ ok: true }), true);
         db.run("INSERT INTO play_visit_prep(session_id,details) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET details=excluded.details",
           [session.id, JSON.stringify(detail)]);
+        live?.publish(session.group_id, "visit", { sessionId: session.id });
       }
       return (send({ ok: true }), true);
     }
@@ -946,6 +1035,7 @@ function createPlay(db, { events, cards, mobile }) {
     latestRound,
     clientForUser,
     invite,
+    revokeGroupGuest,
     latestVotesForResults,
     sessionOpen,
   };

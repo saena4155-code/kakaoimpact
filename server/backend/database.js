@@ -44,6 +44,7 @@ const ADDED_COLUMNS = [
   ["gw_job_attempts", "worker_id", "TEXT"],
   ["gw_job_attempts", "run_token", "TEXT"],
   ["gw_job_attempts", "recovered_at", "TEXT"],
+  ["play_invites", "revoked_at", "TEXT"],
 ];
 function migrate(db) {
   db.exec("BEGIN IMMEDIATE");

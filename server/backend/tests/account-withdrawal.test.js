@@ -23,7 +23,7 @@ function fixture(db) {
   for (const [client,user] of [["c1",participant.id],["c2",other]]) {
     db.run("INSERT INTO clients VALUES(?,?,?, ?,?)",[client,owner.id,client,user,timestamp]);
     db.run("INSERT INTO ut_group_members(group_id,user_id,client_id,joined_at) VALUES('g',?,?,?)",[user,client,timestamp]);
-    db.run("INSERT INTO play_invites VALUES('s',?,?)",[client,timestamp]);
+    db.run("INSERT INTO play_invites(session_id,client_id,created_at) VALUES('s',?,?)",[client,timestamp]);
     db.run("INSERT INTO play_responses(round_id,client_id,event_id,value,confirmed_at) VALUES('r',?,'e','like',?)",[client,timestamp]);
   }
   db.run("INSERT INTO mobile_preferences VALUES(?,0,0)",[participant.id]);

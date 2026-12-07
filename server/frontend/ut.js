@@ -11,7 +11,7 @@ const S = {
   communityNotice: "",
   page: "login",
   role: "participant",
-  token: sessionStorage.getItem("gw_token") || "",
+  token: GorudaRuntime.token.get() || "",
   user: null,
   events: [],
   total: 0,
@@ -123,20 +123,12 @@ function kakaoStartLink() {
     </a>`;
 }
 async function api(path, opts = {}) {
-  let r;
-  try {
-    r = await fetch(path, {
-      ...opts,
-      headers: {
-        ...(opts.body ? { "Content-Type": "application/json" } : {}),
-        ...(S.token ? { Authorization: "Bearer " + S.token } : {}),
-        ...(opts.headers || {}),
-      },
-    });
-  } catch {
-    throw Error("서버에 연결할 수 없습니다. 같은 주소에서 앱과 API를 제공하는지 확인해 주세요.");
-  }
-  const d = await r.json().catch(() => ({}));
+  const token = S.token;
+  const [r, d] = await GorudaRuntime.json(path, {
+    ...opts,
+    credentials: "same-origin",
+    headers: { ...(opts.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: "Bearer " + token } : {}), ...(opts.headers || {}) },
+  });
   if (!r.ok) {
     if (r.status === 403 && path.startsWith("/api/ut/catalog/events")) {
       S.canBrowseExhibitions = false;
@@ -145,18 +137,18 @@ async function api(path, opts = {}) {
       S.current = null;
       location.replace("/play");
     }
-    if (r.status === 401 && !/\/api\/mobile\/(login|register)/.test(path)) {
+    if (r.status === 401 && token && token === S.token && !/\/api\/mobile\/(login|register)/.test(path)) {
       S.token = "";
       S.user = null;
       S.page = "login";
       try {
-        sessionStorage.removeItem("gw_token");
+        GorudaRuntime.token.set("");
       } catch {}
-      throw Error("로그인 인증이 만료되었거나 유효하지 않습니다. 다시 로그인해 주세요.");
+      S.error = "로그인이 필요해요. 다시 로그인해 주세요.";
+      render();
+      throw Object.assign(Error(S.error), { status: 401 });
     }
-    if (r.status === 502)
-      throw Error((d.error || "외부 서비스 연결에 실패했습니다.") + " (502: 서버 로그에서 원인을 확인해 주세요.)");
-    throw Object.assign(Error(d.error || `요청 실패 (${r.status})`), { status: r.status });
+    throw Object.assign(Error(GorudaRuntime.errorMessage(d)), { status: r.status });
   }
   return d;
 }
@@ -335,10 +327,14 @@ function proposalCount(eventId) {
   const proposals = S.proposals.find(({ event }) => event.id === eventId)?.proposals || [];
   return new Set(proposals.map(({ participantId }) => participantId)).size;
 }
+let groupsRequest = 0;
 async function loadGroups() {
-  if (!S.user) return;
+  const user = S.user;
+  if (!user) return;
+  const request = ++groupsRequest;
   try {
     const d = await api("/api/ut/groups");
+    if (request !== groupsRequest || S.user !== user) return;
     S.groups = d.items || [];
     S.canBrowseExhibitions = Boolean(d.canBrowseExhibitions);
     if (S.user.role === "participant" && !S.groups.some((g) => g.id === S.catalogGroupId && g.canBrowseExhibitions))
@@ -346,7 +342,7 @@ async function loadGroups() {
     S.groupsLoaded = true;
     if (S.user.role === "worker" && !S.groups.some((g) => g.id === S.groupId)) S.groupId = S.groups[0]?.id || "";
   } catch (e) {
-    S.error = e.message;
+    if (request === groupsRequest && S.user === user) S.error = e.message;
   }
 }
 // 그룹 참여 코드든 예전 투표 참여코드든 같은 칸에 입력한다.
@@ -424,7 +420,7 @@ function home() {
   const hasMembers = group.memberCount > 0;
   const inviteLink = qr?.url || inviteUrl(group.code);
   const hero = `<div class="ds-card-hero gw-home-hero${cover ? " is-exhibition" : ""}">
-      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.jpg" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.png" alt="">'}
+      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.webp" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.webp" alt="">'}
       <div class="gw-home-hero-alert">${proposalAlert()}</div>
       <div class="ds-card-hero-text">${vote?.visit ? `<small>${h(group.name)}</small><h2>${h(vote.title || group.name)}</h2><p>${h(visitMessage)}</p>` : `<h2>${h(group.name)}</h2><p>${vote ? "함께 고를 전시가 있어요." : "아직 그룹에 예정된 활동이 없어요."}</p>`}</div></div>`;
   const voteSection = vote ? `<section class="gw-home-section" aria-labelledby="gw-home-vote"><h3 id="gw-home-vote">투표 안내</h3>
@@ -496,25 +492,31 @@ function catalogSettings(group) {
     <p class="gw-catalog-feedback sub" role="status"></p>
     </section>`;
 }
+let activityRequest = 0;
 async function loadHomeActivity() {
-  S.homeActivity = null;
+  const request = ++activityRequest;
   const groupId = S.groupId;
+  const user = S.user;
+  const current = () => request === activityRequest && S.groupId === groupId && S.user === user;
+  if (S.homeActivity?.groupId !== groupId) S.homeActivity = null;
   if (!groupId || S.user?.role !== "worker") return;
   const group = S.groups.find((item) => item.id === groupId);
   if (group?.memberCount === 0 && S.groupQr?.id !== groupId) {
     const id = groupId;
-    try { S.groupQr = {id,...await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr")}; }
-    catch (err) { S.groupQr = {id,error:err.message}; }
+    try { const qr = await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr"); if (current()) S.groupQr = {id,...qr}; }
+    catch (err) { if (current()) S.groupQr = {id,error:err.message}; }
   }
-  const { items } = await api("/api/ut/sessions").catch(() => ({items:[]}));
+  const data = await api("/api/ut/sessions").catch(() => null);
+  if (!data || !current()) return;
+  const { items } = data;
   const votes = items.filter((item) => item.groupId === groupId);
   const vote = votes.find((item) => item.status === "open") || votes[0];
-  if (!vote) return;
+  if (!vote) { S.homeActivity = null; return; }
   const detail = await api("/api/play/sessions/" + encodeURIComponent(vote.id)).catch(() => null);
-  if (!detail || S.groupId !== groupId) return;
+  if (!detail || !current()) return;
   const schedule = detail.visitSchedule;
   const visit = detail.decision?.decision === "visit" && (!schedule || schedule.status === "planned") ? detail.visitCard : null;
-  if (vote.status !== "open" && !visit) return;
+  if (vote.status !== "open" && !visit) { S.homeActivity = null; return; }
   S.homeActivity = {groupId,id:vote.id,title:visit?.title,image:visit?.photos?.[0] || visit?.image,visit:!!visit,date:visit ? schedule?.date : "",days:visit ? schedule?.days : undefined,
     invited:detail.cases?.invited || 0,responded:detail.cases?.responded || 0};
 }
@@ -571,7 +573,7 @@ const groupProfileColors = { green: "초록색", pink: "분홍색", yellow: "노
 
 function groupProfileIcon(color) {
   const variant = Object.hasOwn(groupProfileColors, color) ? color : "green";
-  return `<span class="group-profile-icon group-profile-${variant}"><img src="/icons/group-profile-${variant}.png" alt=""></span>`;
+  return `<span class="group-profile-icon group-profile-${variant}"><img src="/icons/group-profile-${variant}.webp" alt=""></span>`;
 }
 
 function groupsView() {
@@ -1203,16 +1205,16 @@ function sessionsView() {
   return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
 }
 function joinView() {
-  if (S.joinPreview) return `<section class="goruda-flow goruda-code goruda-join-confirm"><header><button class="back" data-action="join-cancel" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h2>그룹 참여</h2></header><div class="goruda-join-confirm-body"><h3>이 그룹이 맞나요?</h3><p>그룹을 확인해주세요.</p><div class="goruda-group-mark"><img src="/icons/group-profile-green.png" alt=""></div><p class="pill">${h(S.joinPreview.name)}</p></div><div class="goruda-join-decisions">${btn("아니에요","join-cancel","outline")}${btn("맞아요","join-confirm")}</div></section>`;
+  if (S.joinPreview) return `<section class="goruda-flow goruda-code goruda-join-confirm"><header><button class="back" data-action="join-cancel" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h2>그룹 참여</h2></header><div class="goruda-join-confirm-body"><h3>이 그룹이 맞나요?</h3><p>그룹을 확인해주세요.</p><div class="goruda-group-mark"><img src="/icons/group-profile-green.webp" alt=""></div><p class="pill">${h(S.joinPreview.name)}</p></div><div class="goruda-join-decisions">${btn("아니에요","join-cancel","outline")}${btn("맞아요","join-confirm")}</div></section>`;
   const groups = S.user.role === "participant" && S.groups.length
     ? `<section class="panel"><h3>내 그룹</h3>${S.groups.map((g) => `<div class="gw-p-session"><b>👥 ${h(g.name)}</b><button class="btn outline gw-group-leave" data-action="leave-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 해제</button></div>`).join("")}<p class="sub">그룹을 해제해도 이미 고른 기록은 ‘내 선택’에 남아요.</p></section>`
     : "";
   return `<section class="goruda-flow goruda-join"><header><a class="back" href="/play" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></a><h2>그룹 참여</h2></header><div class="goruda-join-copy"><span class="ds-icon ds-icon-code goruda-join-lock" aria-hidden="true"></span><h3>참여코드</h3><p>코드는 지원자가 문자로 보내줘요.</p></div>${joinForm()}${groups}</section>`;
 }
-function resultsDetailView() {
+function resultsDetailView({ live = false } = {}) {
   const d = S.results;
   if (!d) return "<p>결과를 불러오는 중이에요.</p>";
-  const flow = typeof GWPlay !== "undefined" && GWPlay.screen(d);
+  const flow = !live && typeof GWPlay !== "undefined" && GWPlay.screen(d);
   if (flow) return flow;
   const votes = d.votes || [];
   const items = (d.events || []).map((e) => {
@@ -1248,7 +1250,7 @@ function resultsDetailView() {
           })
           .join("")
       : (typeof GWPlay !== "undefined" ? GWPlay.peopleView(d) : "")
-  }</section>${typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}</div>`;
+  }</section>${!live && typeof GWPlay !== "undefined" ? GWPlay.panel(d) : ""}</div>`;
 }
 function profileView() {
   if (!S.user.needsNickname) return `<section class="goruda-flow"><h1>내 정보</h1><p>내 이름은 <strong>${h(S.user.nickname)}</strong>이에요.</p></section>`;
@@ -1281,6 +1283,10 @@ function render() {
     location.replace("/play");
     return;
   }
+  rememberScreen();
+  if (S.page !== "search") searchController?.abort();
+  if (S.user?.role === "worker") mainLive.start();
+  else mainLive.stop();
   let view = S.user
     ? (
         {
@@ -1333,14 +1339,18 @@ function render() {
     loadSessions();
   }
 }
-async function loadSessions() {
+let sessionsRequest = 0;
+async function loadSessions({ background = false } = {}) {
+  const request = ++sessionsRequest;
+  const target = $("#sessions-list");
+  const current = () => request === sessionsRequest && target?.isConnected && S.page === "sessions";
   try {
     const d = await api("/api/ut/sessions");
-    const target = $("#sessions-list");
-    if (!target) return;
+    if (!current()) return;
     const voteHome = target.closest(".wire-vote-home");
     voteHome.classList.toggle("is-empty", !d.items.length);
-    target.innerHTML =
+    const template = document.createElement("template");
+    template.innerHTML =
       d.items
         .filter((x) => x.status === S.sessionFilter)
         .map(
@@ -1357,11 +1367,11 @@ async function loadSessions() {
         )
         .join("") ||
       (S.sessionFilter === "open"
-        ? `<div class="wire-vote-empty"><span class="wire-vote-stand"><img src="/icons/goruda-character-stand.png" alt=""></span><h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
+        ? `<div class="wire-vote-empty"><span class="wire-vote-stand"><img src="/icons/goruda-character-stand.webp" alt=""></span><h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
         : '<div class="panel">종료된 투표가 없어요. 종료된 투표의 결과는 여기에 보관돼요.</div>');
+    GorudaRuntime.reconcile(target, template.content.children, (node) => node.querySelector(".wire-result-btn")?.dataset.id || node.className);
   } catch (e) {
-    const target = $("#sessions-list");
-    if (target) target.textContent = e.message;
+    if (current() && !background) target.innerHTML = `<p role="alert">${h(e.message)}</p>${btn("다시 불러오기", "sessions")}`;
   }
 }
 async function openResult(id) {
@@ -1375,6 +1385,9 @@ async function run(action, el) {
     id = el.dataset.id;
   try {
     switch (action) {
+      case "retry-search":
+        await search();
+        break;
       case "session-filter":
         S.sessionFilter = v;
         render();
@@ -1669,13 +1682,13 @@ async function run(action, el) {
         S.proposalNoticeEvent = null;
         S.groupsLoaded = false;
         S.groupId = "";
-        sessionStorage.removeItem("gw_token");
+        GorudaRuntime.token.set("");
         S.page = "login";
         render();
         break;
       case "set-catalog": {
         if (el.disabled) break;
-        const section = el.closest(".gw-group-section");
+        const section = el.closest(".gw-group-catalog-card");
         const toggles = section.querySelectorAll('[role="switch"]');
         const feedback = section.querySelector(".gw-catalog-feedback");
         for (const toggle of toggles) toggle.disabled = true;
@@ -2069,6 +2082,7 @@ async function run(action, el) {
   }
 }
 let searchRequest = 0;
+let searchController;
 function catalogPath() {
   return S.user?.role === "participant" ? "/api/ut/catalog/events" : "/api/events";
 }
@@ -2093,6 +2107,8 @@ function applySearchFilters(form) {
   return search();
 }
 async function search({ keepResults = false } = {}) {
+  searchController?.abort();
+  const controller = searchController = new AbortController();
   const request = ++searchRequest;
   S.page = "search";
   S.searchLoading = true;
@@ -2112,8 +2128,8 @@ async function search({ keepResults = false } = {}) {
       if (S.visitStart) query.set("visitStart", S.visitStart);
       if (S.visitEnd) query.set("visitEnd", S.visitEnd);
     }
-    const d = await api(catalogPath() + "?" + query);
-    if (request !== searchRequest) return;
+    const d = await api(catalogPath() + "?" + query, { signal: controller.signal });
+    if (request !== searchRequest || controller.signal.aborted) return;
     S.searchLoading = false;
     if (S.page !== "search") return;
     S.events = d.items || [];
@@ -2124,14 +2140,15 @@ async function search({ keepResults = false } = {}) {
       const count = document.getElementById("gw-catalog-count");
       if (count) count.textContent = catalogCountText();
     } else render();
+    rememberScreen();
     return true;
   } catch (e) {
-    if (request !== searchRequest) return;
+    if (request !== searchRequest || controller.signal.aborted) return;
     S.searchLoading = false;
     if (S.page !== "search") return;
     const results = document.getElementById("gw-search-results");
     if (results) {
-      results.innerHTML = `<p class="error" role="alert">${h(e.message)}</p>`;
+      results.innerHTML = `<p class="error" role="alert">${h(e.message)}</p>${btn("다시 불러오기", "retry-search")}`;
     } else alertError(e);
   }
 }
@@ -2239,7 +2256,7 @@ app.addEventListener("submit", async (e) => {
       message.hidden = true;
       try {
         const result = await post("/api/mobile/withdraw", { confirm: true, password: d.password, successor: d.successor });
-        sessionStorage.removeItem("gw_token");
+        GorudaRuntime.token.set("");
         sessionStorage.setItem("gw_withdraw_notice", result.kakao === "pending" ? "고루다 계정을 삭제했어요. 카카오 연결 끊기는 다시 시도할 예정이에요." : "회원탈퇴를 완료했어요.");
         location.replace("/main");
       } catch (error) {
@@ -2254,7 +2271,7 @@ app.addEventListener("submit", async (e) => {
         const result = await post("/api/oauth/mobile-session", { role: S.role, nickname: d.nickname });
         S.token = result.token;
         S.user = result.user;
-        sessionStorage.setItem("gw_token", S.token);
+        GorudaRuntime.token.set(S.token);
         const url = new URL(location.href);
         url.searchParams.delete("oauth");
         history.replaceState(null, "", url);
@@ -2295,7 +2312,7 @@ app.addEventListener("submit", async (e) => {
       });
       S.token = res.token;
       S.user = res.user;
-      sessionStorage.setItem("gw_token", S.token);
+      GorudaRuntime.token.set(S.token);
       await loadGroups();
       if (S.user.role === "worker") await loadHomeActivity();
       S.page = (S.pendingInvite || S.pendingQr) && S.user.role === "participant" ? "join" : "home";
@@ -2430,6 +2447,146 @@ async function joinPendingInvite() {
     render();
   }
 }
+let liveRefreshing = false;
+const livePending = new Set();
+async function refreshLiveWorker(types) {
+  if (liveRefreshing) { for (const type of types) livePending.add(type); return; }
+  liveRefreshing = true;
+  try {
+    const worker = S.user;
+    if (["sync", "proposal", "reply"].some((type) => types.has(type))) await refreshProposalBadge();
+    if (S.user !== worker || worker?.role !== "worker") return;
+    if (types.has("membership") || types.has("sync")) {
+      const groupId = S.groupId;
+      await loadGroups();
+      if (S.user !== worker) return;
+      if (S.groupId !== groupId && ["home", "groupMembers", "groups"].includes(S.page)) {
+        if (S.page === "home") await loadHomeActivity();
+        if (S.user === worker) render();
+        return;
+      }
+      if (S.groupId === groupId && S.page === "home") {
+        const count = S.groups.find((group) => group.id === groupId)?.memberCount;
+        const label = app.querySelector('.gw-home-menu [data-value="groupMembers"] small');
+        if (label && count != null) label.textContent = count + "명";
+      }
+      if (S.page === "groupMembers") {
+        const list = app.querySelector(".gw-group-members");
+        const template = document.createElement("template");
+        template.innerHTML = groupManageView(true);
+        const next = template.content.querySelector(".gw-group-members");
+        if (list && next) GorudaRuntime.reconcile(list, next.children, (node) =>
+          node.querySelector("[data-id]")?.dataset.id || (node.tagName === "HR"
+            ? "separator:" + node.previousElementSibling?.querySelector("[data-id]")?.dataset.id : "empty"));
+      }
+    }
+    if (S.page === "sessions") await loadSessions({ background: true });
+    else if (S.page === "home" && (types.has("round") || types.has("visit") || types.has("membership") || types.has("sync") || !S.homeActivity)) {
+      const homeView = app.querySelector(".gw-home");
+      const groupId = S.groupId;
+      await loadHomeActivity();
+      if (!homeView?.isConnected || S.page !== "home" || S.groupId !== groupId || S.user !== worker) return;
+      const template = document.createElement("template");
+      template.innerHTML = home();
+      const selector = '[aria-labelledby="gw-home-vote"]';
+      const before = homeView.querySelector(selector);
+      const after = template.content.querySelector(selector);
+      if (before && after && !before.isEqualNode(after)) {
+        const oldProgress = before.querySelector("progress");
+        const nextProgress = after.querySelector("progress");
+        const unchangedVote = before.querySelector('[data-action="result"]')?.dataset.id === after.querySelector('[data-action="result"]')?.dataset.id;
+        if (oldProgress && nextProgress && unchangedVote) {
+          oldProgress.max = nextProgress.max;
+          oldProgress.value = nextProgress.value;
+          before.querySelector(".ds-progress-label").textContent = after.querySelector(".ds-progress-label").textContent;
+        } else before.replaceWith(after);
+      }
+      else if (before && !after) before.remove();
+      else if (after && !before) homeView.insertBefore(after, homeView.querySelector('#gw-home-reply'));
+    } else if (S.page === "home" && S.homeActivity && !S.homeActivity.visit) {
+      const activity = S.homeActivity;
+      const detail = await api("/api/play/sessions/" + encodeURIComponent(activity.id));
+      if (S.page !== "home" || S.homeActivity !== activity || S.user !== worker) return;
+      const count = activity.responded = detail.cases?.responded ?? activity.responded;
+      const total = activity.invited = detail.cases?.invited ?? activity.invited;
+      const label = app.querySelector(".gw-home-part .ds-progress-label");
+      const progress = app.querySelector(".gw-home-progress");
+      if (label) label.textContent = `${total}명 중 ${count}명 참여`;
+      if (progress) { progress.max = Math.max(1, total); progress.value = count; }
+    } else if (S.page === "resultDetail" && S.results && app.querySelector(".wire-results, .wire-person-identity")) {
+      const current = S.results;
+      const next = await api("/api/ut/results/" + encodeURIComponent(current.id));
+      if (S.page !== "resultDetail" || S.results !== current) return;
+      await GWPlay.refreshDisplayedResult(next, current);
+    }
+  } catch {
+    // Keep the existing view during a transient disconnect.
+  } finally {
+    liveRefreshing = false;
+    if (livePending.size) {
+      const pending = new Set(livePending);
+      livePending.clear();
+      void refreshLiveWorker(pending);
+    }
+  }
+}
+
+const mainLive = GorudaRuntime.live("/api/live/main", {
+  enabled: () => S.user?.role === "worker" && Boolean(S.token),
+  bearer: () => S.token,
+  refresh: refreshLiveWorker,
+  unauthorized: () => void api("/api/mobile/me").catch(() => {}),
+});
+
+const screenKeys = ["page", "groupId", "groupManageOrigin", "current", "tab", "results", "resultMode",
+  "sessionFilter", "returnToChoose", "detailFromResults", "detailFromHistory", "q", "region", "exhibitionStatus",
+  "searchSort", "facilities", "visitStart", "visitEnd", "pageNum", "events", "total"];
+const screens = new Map();
+let screenIndex = 0;
+let activeScreen;
+let restoringScreen = false;
+function rememberScreen() {
+  if (!S.user) { screens.clear(); activeScreen = undefined; return; }
+  const identity = [S.page, S.page === "detail" ? S.current?.id : S.page === "resultDetail" ? S.results?.id : ""].join(":");
+  const old = screens.get(activeScreen);
+  if (!restoringScreen && old?.identity !== identity) {
+    activeScreen = ++screenIndex;
+    const method = old ? "pushState" : "replaceState";
+    const url = new URL(location.href);
+    const mainViews = { home: "", groups: "#groups", search: "#exhibitions", sessions: "#votes" };
+    if (S.user.role === "worker") {
+      if (Object.hasOwn(mainViews, S.page)) url.hash = mainViews[S.page];
+      else if (S.page === "detail" && S.current?.id) url.hash = "exhibition=" + encodeURIComponent(S.current.id);
+    }
+    history[method]({ gorudaScreen: activeScreen }, "", url);
+  }
+  const state = Object.fromEntries(screenKeys.map((key) => [key, S[key]]));
+  screens.set(activeScreen, { identity, state, scroll: old?.identity === identity ? old.scroll : 0 });
+  if (screens.size > 60) screens.delete(screens.keys().next().value);
+}
+window.addEventListener("scroll", () => {
+  const entry = screens.get(activeScreen);
+  if (entry && !restoringScreen) entry.scroll = window.scrollY;
+}, { passive: true });
+window.addEventListener("popstate", (event) => {
+  const index = event.state?.gorudaScreen;
+  const entry = screens.get(index);
+  if (!S.user || !entry) return;
+  activeScreen = index;
+  restoringScreen = true;
+  Object.assign(S, entry.state, { error: "", searchLoading: false });
+  render();
+  if (S.page === "search" && !S.events.length) void search({ keepResults: true });
+  requestAnimationFrame(() => {
+    window.scrollTo(0, entry.scroll);
+    restoringScreen = false;
+  });
+});
+window.addEventListener("storage", (event) => {
+  if ((event.key === "gw_token" || event.key === null) && GorudaRuntime.token.get() !== S.token)
+    location.reload();
+});
+
 (async () => {
   const withdrawn = sessionStorage.getItem("gw_withdraw_notice");
   if (withdrawn) { S.error = withdrawn; sessionStorage.removeItem("gw_withdraw_notice"); }
@@ -2464,7 +2621,7 @@ async function joinPendingInvite() {
         }
         S.token = result.token;
         S.user = result.user;
-        sessionStorage.setItem("gw_token", S.token);
+        GorudaRuntime.token.set(S.token);
         S.page = (S.pendingInvite || S.pendingQr) && S.user.role === "participant" ? "join" : "home";
       } catch (error) {
         S.error = error.message;
@@ -2476,9 +2633,8 @@ async function joinPendingInvite() {
       const d = await api("/api/mobile/me");
       S.user = d.user;
       S.page = (S.pendingInvite || S.pendingQr) && S.user.role === "participant" ? "join" : "home";
-    } catch {
-      S.token = "";
-      sessionStorage.removeItem("gw_token");
+    } catch (error) {
+      if (error.status !== 401) S.error = error.message;
     }
   }
   if (S.user?.role === "participant" && location.hash === "#join") {
@@ -2486,6 +2642,19 @@ async function joinPendingInvite() {
     history.replaceState(null, "", location.pathname + location.search);
   }
   if (S.user?.role === "worker" && location.hash === "#groups") S.page = "groups";
+  if (S.user?.role === "worker" && location.hash === "#votes") S.page = "sessions";
+  const exhibitionLink = /^#exhibition=([^&]{1,600})$/.exec(location.hash);
+  if (S.user?.role === "worker" && exhibitionLink) {
+    try {
+      const id = decodeURIComponent(exhibitionLink[1]);
+      S.current = await api(catalogPath() + "/" + encodeURIComponent(id));
+      S.details[id] = S.current;
+      S.page = "detail";
+    } catch (error) {
+      if (S.user) S.page = "search";
+      S.error = error.message;
+    }
+  }
   const sharedResult = /^#result=([0-9a-f-]{36})$/.exec(location.hash);
   if (S.user?.role === "worker" && sharedResult) {
     try {
@@ -2518,7 +2687,7 @@ async function joinPendingInvite() {
   if (S.user) await loadGroups();
   if (S.user?.role === "worker" && S.page === "home") await loadHomeActivity();
   if (S.user?.role === "worker") void refreshProposalBadge();
-  if (S.user?.role === "participant" && S.canBrowseExhibitions && location.hash === "#exhibitions") {
+  if ((S.user?.role === "worker" || S.user?.role === "participant" && S.canBrowseExhibitions) && location.hash === "#exhibitions") {
     await search();
   }
   render();
@@ -2572,8 +2741,7 @@ app.addEventListener("change", (e) => {
     document.querySelector(".wire-send").disabled = S.creating || S.statusLoading || !S.recipientIds.length || S.selected.some((id) => !explanationState(id).text);
   }
 });
-document.addEventListener("visibilitychange", refreshProposalBadge);
-setInterval(refreshProposalBadge, 15000);
+
 
 async function resizePhoto(file, maxCharacters = 1250000) {
   if (!file || !file.size) throw Error("빈 파일이에요. 다른 사진을 선택해 주세요.");

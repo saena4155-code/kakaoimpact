@@ -75,6 +75,7 @@ const STATIC = {
   "/play": "play.html",
   "/play.html": "play.html",
   "/play.js": "play.js",
+  "/goruda-runtime.js": "goruda-runtime.js",
   "/play.css": "play.css",
   "/mobile-frame.css": "mobile-frame.css",
   "/design-system.css": "design-system.css",
@@ -153,6 +154,9 @@ const STATIC = {
   "/icons/group-profile-green.png": "icons/group-profile-green.png",
   "/icons/group-profile-pink.png": "icons/group-profile-pink.png",
   "/icons/group-profile-yellow.png": "icons/group-profile-yellow.png",
+  "/icons/group-profile-green.webp": "icons/group-profile-green.webp",
+  "/icons/group-profile-pink.webp": "icons/group-profile-pink.webp",
+  "/icons/group-profile-yellow.webp": "icons/group-profile-yellow.webp",
   "/icons/group-profile-edit.svg": "icons/group-profile-edit.svg",
   "/icons/auth-kakao.svg": "icons/auth-kakao.svg",
   "/icons/auth-participant.svg": "icons/auth-participant.svg",
@@ -180,7 +184,6 @@ const STATIC = {
   "/icons/help-step-4.webp": "icons/help-step-4.webp",
   "/icons/help-step-5.webp": "icons/help-step-5.webp",
   "/icons/goruda-character.png": "icons/goruda-character.png",
-  "/icons/goruda-notification.webm": "icons/goruda-notification.webm",
   "/icons/goruda-wave.webp": "icons/goruda-wave.webp",
   "/icons/goruda-lets-go.webp": "icons/goruda-lets-go.webp",
   "/icons/goruda-lets-go.png": "icons/goruda-lets-go.png",
@@ -191,6 +194,8 @@ const STATIC = {
   "/icons/home-landscape.png": "icons/home-landscape.png",
   "/icons/goruda-hero-sea.jpg": "icons/goruda-hero-sea.jpg",
   "/icons/goruda-character-stand.png": "icons/goruda-character-stand.png",
+  "/icons/goruda-hero-sea.webp": "icons/goruda-hero-sea.webp",
+  "/icons/goruda-character-stand.webp": "icons/goruda-character-stand.webp",
   "/icons/vote-ground.svg": "icons/vote-ground.svg",
   "/icons/goruda-character-letter.png": "icons/goruda-character-letter.png",
   "/icons/bubble-tail.svg": "icons/bubble-tail.svg",
@@ -252,9 +257,10 @@ function handler(
   const mobile = createMobileAuth(db, { authLimit });
   const social = createSocial(db, auth, mobile);
   const mobileGrants = new Map();
-  const play = createPlay(db, { events, cards, mobile });
+  const live = require("./live").createLive();
+  const play = createPlay(db, { events, cards, mobile, live });
   const easy = createEasyDescription(core, events, mobile);
-  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy,
+  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, live,
     requestBasicRefresh:worker.requestBasicRefresh });
 
   const sessionToken = (req) => {
@@ -262,21 +268,37 @@ function handler(
     return t && /^[A-Za-z0-9_-]{20,256}$/.test(t) ? t : null;
   };
 
+  const gzip = require("node:util").promisify(require("node:zlib").gzip);
+  const compressed = new Map();
+
   async function serveStatic(req, u, send, res) {
     const file = STATIC[u.pathname];
     if (!file) throw httpError(404, "NOT_FOUND");
     const root = file.startsWith("admin-console.") ? ADMIN_FRONTEND : FRONTEND;
-    const content = await fs.readFile(path.join(root, file));
+    let content = await fs.readFile(path.join(root, file));
     const ext = path.extname(file).slice(1);
     const etag = etagOf(content);
+    const compressible = ext === "js" || ext === "css";
+    const accepted = String(req.headers["accept-encoding"] || "").split(",").map((value) => value.trim().toLowerCase());
+    const gzipPreference = accepted.find((value) => /^gzip(?:\s*;|$)/.test(value)) ||
+      accepted.find((value) => /^\*(?:\s*;|$)/.test(value));
+    const useGzip = compressible && !!gzipPreference && !/;\s*q=0(?:\.0*)?(?:\s*;|\s*$)/.test(gzipPreference);
+    const representationTag = useGzip ? etagOf(Buffer.from(etag + "-gzip")) : etag;
     const extra = {
-      "Cache-Control": ext === "png" ? "public, max-age=604800" : "no-cache",
-      ETag: etag,
+      "Cache-Control": /^(png|webp|jpe?g|svg|avif)$/.test(ext) ? "public, max-age=604800" : "no-cache",
+      ETag: representationTag,
+      ...(compressible ? { Vary: [res.getHeader("Vary"), "Accept-Encoding"].filter(Boolean).join(", ") } : {}),
+      ...(useGzip ? { "Content-Encoding": "gzip" } : {}),
       ...(file === "sw.js" || file === "ut-sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
     };
-    if (req.headers["if-none-match"] === etag) {
+    if (req.headers["if-none-match"] === representationTag) {
       res.writeHead(304, extra);
       return res.end();
+    }
+    if (useGzip) {
+      if (compressed.get(file)?.etag !== etag) compressed.set(file, { etag, body: gzip(content) });
+      try { content = await compressed.get(file).body; }
+      catch (error) { compressed.delete(file); throw error; }
     }
     if (ext === "mp4") {
       extra["Accept-Ranges"] = "bytes";
@@ -318,6 +340,19 @@ function handler(
       const ctx = { req, res, u, send, redirect, origin, sameOrigin, secure, ip };
 
       // ── Bearer 토큰 API(/ut 화면, Expo 앱)
+      if (req.method === "GET" && u.pathname === "/api/live/main") {
+        return live.connect(res, (change) => {
+          const user = mobile.user(req);
+          if (user?.role !== "worker") return false;
+          if (!change) return true;
+          if (["vote", "reply", "message"].includes(change.type) && change.participantId &&
+              !require("./catalog-access").canReadGroupActivity(db, change.groupId, change.participantId)) return false;
+          return change.groupId
+            ? !!db.get("SELECT 1 FROM ut_groups WHERE id=? AND worker_id=? AND (deleted_at IS NULL OR ?=1)",
+              [change.groupId, user.id, Number(change.groupDeleted === true)])
+            : !!db.get("SELECT 1 FROM ut_sessions WHERE id=? AND worker_id=?", [change.sessionId, user.id]);
+        });
+      }
       if (await mobile.route(ctx)) return;
       if (await ut.route(ctx)) return;
       if (await easy.route(ctx)) return;

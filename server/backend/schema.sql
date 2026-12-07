@@ -153,7 +153,7 @@ CREATE INDEX IF NOT EXISTS client_links_client ON client_links(client_id);
 CREATE TABLE IF NOT EXISTS client_sessions(token_hash TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,expires_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS client_sessions_expires ON client_sessions(expires_at);
 -- 투표에 초대된 당사자
-CREATE TABLE IF NOT EXISTS play_invites(session_id TEXT NOT NULL,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,PRIMARY KEY(session_id,client_id));
+CREATE TABLE IF NOT EXISTS play_invites(session_id TEXT NOT NULL,client_id TEXT NOT NULL REFERENCES clients(id),created_at TEXT NOT NULL,revoked_at TEXT,PRIMARY KEY(session_id,client_id));
 CREATE INDEX IF NOT EXISTS play_invites_client ON play_invites(client_id);
 -- 라운드: 1라운드는 투표를 열 때, 다음 라운드는 재선택·조율 때 만든다. 최신 라운드만 화면에 보인다.
 CREATE TABLE IF NOT EXISTS play_rounds(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,round_no INTEGER NOT NULL,event_ids TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,created_at TEXT NOT NULL,recipient_ids TEXT,UNIQUE(session_id,round_no));

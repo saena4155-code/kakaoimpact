@@ -41,6 +41,13 @@ pm2 restart "$PM2_APP"
 
 트래픽을 다시 열기 전에 운영과 동일한 진입 경로에서 비로그인 전시 조회, 참여자 조회, 지원자 로그인 및 쉬운 설명, 허용된 관리자 경로 및 비인가 접근 거절을 확인한다. 새로 이용허락을 기록하거나 생성성 API를 점검할 때는 승인된 테스트 전시를 사용한다.
 
+## 실시간 갱신 프록시 확인
+
+`GET /api/live/main`과 `GET /api/play/live` 응답에는 `text/event-stream`, `Cache-Control: no-store, no-transform`, `X-Accel-Buffering: no`가 포함되며 25초마다 heartbeat가 전송된다.
+이 두 경로에 적용되는 기존 Nginx 프록시 설정에서 `proxy_buffering off`, `proxy_cache off`, `proxy_http_version 1.1`, `proxy_read_timeout 75s`를 확인한다. 기존 `proxy_pass`, 인증 및 보안 설정을 상속할 수 있도록 현재 설정에 맞춰 적용한다.
+변경 승인 후 `nginx -t`로 확인하고, 승인된 테스트 계정의 브라우저 네트워크 도구에서 스트림이 열린 상태로 heartbeat가 도착하는지 확인한다.
+이벤트는 Node 프로세스 내부에서 전달되므로 앱 인스턴스를 여러 개로 운영할 경우 인스턴스 간 공유 전송 계층이 필요하다.
+
 ## 장애 복구
 
 1. 서비스 프로세스와 별도 DB 쓰기를 중지한다. 문제가 발생한 DB와 로그는 접근이 제한된 위치에 보존한다.
