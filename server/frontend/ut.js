@@ -653,10 +653,12 @@ function catalogSortView() {
 
 const catalogCountText = () => (S.searchLoading ? "" : `${S.total.toLocaleString()}건`);
 
-// 지원자 전시 찾기 (Figma 555-2412 list-default / list-result / list-filter)
+const catalogFacilityLabels = { disabledEntrance: "전용 출입문", accessibleParking: "전용 주차장" };
+
+// 지원자 전시 찾기 (Figma 695-2966)
 function workerCatalogView() {
   const statuses = [["ongoing", "진행 중"], ["upcoming", "진행 예정"], ["active", "전체 전시"]];
-  const filterCount = (S.facilities?.length || 0) + Number(Boolean(S.region)) + Number(Boolean(S.visitStart || S.visitEnd));
+  const filterCount = Number(Boolean(S.region)) + Number(Boolean(S.visitStart || S.visitEnd));
   const bar = S.q
     ? `<div class="gw-catalog-bar"><div class="goruda-query"><button type="button" data-action="page" data-value="searchEntry" aria-label="검색어 수정: ${h(S.q)}">${h(S.q)}</button><button type="button" data-action="catalog-clear" aria-label="검색어 지우기"><span class="ds-icon ds-icon-16 ds-icon-cancel" aria-hidden="true"></span></button></div></div>`
     : `<div class="gw-catalog-bar goruda-search-toolbar" role="group" aria-label="전시 상태">${statuses.slice(0, 2).map(([value, label]) => `<button type="button" data-action="catalog-status" data-value="${value}" aria-pressed="${searchStatus() === value}">${label}</button>`).join("")}</div>`;
@@ -678,7 +680,6 @@ function workerCatalogView() {
             </div>
             <p class="error" data-search-error role="alert" hidden></p>
           </fieldset>
-          <fieldset class="goruda-facilities"><legend>필요한 시설</legend>${ACCESS_ITEMS.map(([key, , label]) => `<label><input type="checkbox" name="facility" value="${key}" ${S.facilities?.includes(key) ? "checked" : ""}> ${label}</label>`).join("")}</fieldset>
           <label class="field gw-sheet-field"><span class="gw-field-title">지역</span><select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
           <label class="field" hidden>전시 상태<select name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         </div>
@@ -693,6 +694,7 @@ function searchView() {
   const participating = S.user?.role === "participant";
   if (!participating) return workerCatalogView();
   const statuses = participating ? [["ongoing", "지금 하고 있어요"], ["upcoming", "나중에 열릴 거예요"]] :
+      <div class="goruda-facilities gw-catalog-facilities" role="group" aria-label="필요한 시설">${ACCESS_ITEMS.map(([key, , label]) => `<label><input type="checkbox" name="facility" value="${key}" ${S.facilities?.includes(key) ? "checked" : ""}>${catalogFacilityLabels[key] || label}</label>`).join("")}</div>
     [["ongoing", "진행 중"], ["upcoming", "진행 예정"], ["active", "전체 전시"]];
   const participantBack = participating ? `<header class="gw-pfind-head"><a class="back" href="/play" aria-label="참여자 홈으로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></a><h2>전시 찾기</h2><span aria-hidden="true"></span></header>` : "";
   const eligible = participantBack ? S.groups.filter((group) => group.canBrowseExhibitions) : [];
@@ -1554,7 +1556,7 @@ async function run(action, el) {
         if (action === "search-reset") {
           if (el.closest("dialog")) {
             form.elements.region.value = "";
-            for (const input of form.querySelectorAll('input[name="facility"]')) input.checked = false;
+            for (const input of el.closest("dialog").querySelectorAll('input[name="facility"]')) input.checked = false;
             break;
           }
           form.elements.q.value = "";
@@ -2756,6 +2758,15 @@ async function resizePhoto(file, maxCharacters = 1250000) {
     if (typeof createImageBitmap === "function") {
       try {
         picture = await createImageBitmap(file);
+  const facilityFilters = e.target.closest(".gw-catalog-facilities");
+  if (e.target.name === "facility" && facilityFilters) {
+    const inputs = [...facilityFilters.querySelectorAll('input[name="facility"]')];
+    S.facilities = inputs.filter(input => input.checked).map(input => input.value);
+    for (const input of inputs) input.defaultChecked = input.checked;
+    S.pageNum = 1;
+    void search({ keepResults: true });
+    return;
+  }
         bitmap = true;
       } catch (e) {
         /* use img fallback */

@@ -2889,6 +2889,12 @@ html:has(#app.goruda-auth) { scrollbar-gutter: auto; }
 #app.gw-worker .goruda-facilities label { min-block-size: 38px; padding: 7px 12px; border: 1px solid var(--ds-gray-100); border-radius: var(--ds-radius-12); background: var(--ds-white); color: var(--ds-gray-900); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); box-shadow: var(--ds-shadow-btn-the); }
 #app.gw-worker .goruda-facilities label:has(:checked) { border-color: var(--ds-pink-200); background: var(--ds-pink-100); }
 #app.gw-worker .goruda-filter .goruda-date-range { display: flex; align-items: center; gap: 8px; min-block-size: 48px; padding: 0 16px; border: 1px solid var(--ds-opacity-black-100); border-radius: var(--ds-radius-16); background: var(--ds-white); color: var(--ds-gray-500); box-shadow: var(--ds-shadow-btn-the); }
+#app.gw-worker .gw-catalog-facilities { margin-block-start: 16px; padding: 3px 2px 5px; }
+#app.gw-worker .gw-catalog-facilities label { flex: 0 0 auto; min-block-size: 40px; white-space: nowrap; }
+@media (max-width: 600px) {
+  #app.gw-worker .gw-catalog-facilities { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #app.gw-worker .gw-catalog-facilities::-webkit-scrollbar { display: none; }
+}
 #app.gw-worker .goruda-filter .goruda-date-range .field { flex: 1; }
 /* 날짜 칸 어디를 눌러도 달력이 열리게, 브라우저 달력 아이콘은 칸 전체를 덮는 투명 영역으로 둔다 */
 #app.gw-worker :is(.goruda-filter .goruda-date-range, .gw-date-input) input { position: relative; }
