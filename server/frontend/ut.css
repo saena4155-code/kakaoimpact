@@ -3322,3 +3322,5 @@ form.gw-pfind { display: block; margin: 0; }
 .gw-group-settings .gw-catalog-track::after,
 .gw-group-settings .gw-catalog-feedback:empty { display: none; }
 .gw-group-settings .ds-btn-list { border: 0; }
+/* Figma 684:3283 · 카카오 가입 역할 선택: 선택한 카드도 제목은 gray-900, 아이콘만 색이 들어간다 */
+#app.goruda-auth .goruda-auth-role .role .auth-role-copy { color: var(--ds-gray-900); }
