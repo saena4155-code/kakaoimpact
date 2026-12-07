@@ -458,16 +458,17 @@ function visitDateText(schedule) {
   const near = schedule.days === 0 ? "오늘" : schedule.days === 1 ? "내일" : "";
   return [day, schedule.time].filter(Boolean).join(" ") + (near ? ` (${near})` : "");
 }
-const bannerKey = (visit) => "goruda-visit-banner:" + visit.sessionId + ":" + visitNoticeKey(visit);
-function visitBannerClosed(visit) {
-  try { return sessionStorage.getItem(bannerKey(visit)) === "1"; } catch { return false; }
-}
-// Figma '홈'(방문 일정): 머리 바로 아래 반투명 알림 줄 — 누르면 전시 간략 소개, ×로 이번에만 닫기
+// Figma '홈'(방문 일정, 687-3397): 머리 바로 아래 반투명 카드 — 첫 줄 가는 날짜 또는 남은 날(분홍) · 둘째 줄 전시 제목을 줄이지 않고 다 보여 준다.
+// 닫기(×)·더보기는 두지 않고, 누르면 '전시 간략 소개'가 열린다. 지원자가 바꾼 내용은 15초마다 다시 받아 반영한다.
 function visitBanner(visit) {
-  if (!visit || visitBannerClosed(visit)) return "";
+  if (!visit) return "";
+  // 사흘 이상 남으면 "12월 8일에 방문해요!", 이틀 · 하루 · 당일에는 남은 날을 말로 알려 준다.
   const days = visit.schedule?.days;
-  const when = days === 0 ? "오늘" : days === 1 ? "내일" : days > 1 ? days + "일 후" : "방문 확정";
-  return `<div class="pl-visit-banner"><button type="button" class="pl-visit-banner-open" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-when">${when}</span><strong>${h(visit.event.title)}</strong></button><button type="button" class="pl-visit-banner-close" data-act="visit-banner-close" data-id="${h(visit.sessionId)}" aria-label="방문 알림 닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>`;
+  const day = /^\d{4}-(\d{2})-(\d{2})/.exec(visit.schedule?.date || "");
+  const left = { 2: "이틀 남았어요!", 1: "하루 남았어요!", 0: "가는 날이에요!" }[days];
+  const when = left || (day ? `${Number(day[1])}월 ${Number(day[2])}일에 방문해요!` : "방문 날짜를 정하고 있어요");
+  const card = visit.card || visit.event;
+  return `<div class="pl-visit-slot"><button type="button" class="pl-visit-banner" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-body"><span class="pl-visit-when">${h(when)}</span><strong>${h(card.title || visit.event.title)}</strong></span></button></div>`;
 }
 function openVisitBanner(visit) {
   if (!visit) return;
@@ -794,7 +795,7 @@ async function refreshHomeNotifications() {
       }
       return;
     }
-    const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule?.updatedAt, visit.schedule?.days]).join("|");
+    const visitKey = (data) => JSON.stringify((data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule, visit.groupName, visit.card?.title, visit.card?.venue, visit.card?.easyExplanation, visit.event.title, visit.event.image]));
     if (canRefresh() && (home.canBrowseExhibitions !== P.home.canBrowseExhibitions ||
         home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
         home.messages?.some((message, index) => message.readAt !== P.home.messages?.[index]?.readAt) ||
@@ -962,12 +963,6 @@ async function act(name, el, event) {
       case "visit-banner-open":
         openVisitBanner(P.home?.visits.find((visit) => visit.sessionId === id));
         break;
-      case "visit-banner-close": {
-        const visit = P.home?.visits.find((item) => item.sessionId === id);
-        if (visit) try { sessionStorage.setItem(bannerKey(visit), "1"); } catch {}
-        render();
-        break;
-      }
       case "visit-notice":
         await openTab("visits");
         break;
