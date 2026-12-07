@@ -462,11 +462,11 @@ function visitDateText(schedule) {
 // 닫기(×)·더보기는 두지 않고, 누르면 '전시 간략 소개'가 열린다. 지원자가 바꾼 내용은 15초마다 다시 받아 반영한다.
 function visitBanner(visit) {
   if (!visit) return "";
-  // 사흘 이상 남으면 "12월 8일에 방문해요!", 이틀 · 하루 · 당일에는 남은 날을 말로 알려 준다.
+  // 사흘 이상 남으면 "12월 8일 14:00에 방문 예정이에요!", 이틀 · 하루 · 당일에는 남은 날을 말로 알려 준다.
   const days = visit.schedule?.days;
-  const day = /^\d{4}-(\d{2})-(\d{2})/.exec(visit.schedule?.date || "");
+  const date = visitDateText({ ...visit.schedule, days: null });
   const left = { 2: "이틀 남았어요!", 1: "하루 남았어요!", 0: "가는 날이에요!" }[days];
-  const when = left || (day ? `${Number(day[1])}월 ${Number(day[2])}일에 방문해요!` : "방문 날짜를 정하고 있어요");
+  const when = left || (date ? `${date}에 방문 예정이에요!` : "방문 날짜를 정하고 있어요");
   const card = visit.card || visit.event;
   return `<div class="pl-visit-slot"><button type="button" class="pl-visit-banner" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-body"><span class="pl-visit-when">${h(when)}</span><strong>${h(card.title || visit.event.title)}</strong></span></button></div>`;
 }
