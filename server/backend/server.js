@@ -159,6 +159,8 @@ const STATIC = {
   "/icons/auth-participant-frame.svg": "icons/auth-participant-frame.svg",
   "/icons/auth-worker.svg": "icons/auth-worker.svg",
   "/icons/auth-worker-on.svg": "icons/auth-worker-on.svg",
+  "/icons/group-catalog-on.svg": "icons/group-catalog-on.svg",
+  "/icons/group-catalog-off.svg": "icons/group-catalog-off.svg",
   "/icons/auth-participant-off.svg": "icons/auth-participant-off.svg",
   "/icons/ds-time-color.svg": "icons/ds-time-color.svg",
   "/icons/vote-done-bell.svg": "icons/vote-done-bell.svg",

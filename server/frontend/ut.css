@@ -2612,7 +2612,7 @@ html:has(#app.goruda-auth) { scrollbar-gutter: auto; }
 .goruda-welcome .goruda-actions .outline { background: var(--ds-gray-050); color: var(--ds-gray-900); }
 .goruda-welcome .goruda-actions .ghost { background: transparent; color: var(--ds-gray-700); }
 
-#app.goruda-auth:is([data-goruda-page="login-form"], [data-goruda-page="signup-role"], [data-goruda-page="signup-form"]) {
+#app.goruda-auth:is([data-goruda-page="login-form"], [data-goruda-page="signup-role"], [data-goruda-page="signup-form"], [data-goruda-page="kakao-role"]) {
   background: linear-gradient(var(--ds-green-100), var(--ds-white) 20svh);
 }
 .goruda-auth :is(.goruda-login-form, .goruda-auth-role, .goruda-auth-register:has(#register-form)) { padding-bottom: 28px; }
@@ -3251,3 +3251,74 @@ form.gw-pfind { display: block; margin: 0; }
 #app.gw-worker .goruda-search-entry > .gw-group-header > .gw-group-icon-btn .ds-icon { inline-size: 24px; block-size: 24px; }
 #app.gw-worker .goruda-search-entry > .gw-group-header h2 { grid-row: 2; grid-column: 1; margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); text-align: start; }
 #app.gw-worker .goruda-search-entry > .gw-group-header > span:empty { display: none; }
+
+/* Figma 668:2809 · signup role and group settings */
+#app:is([data-goruda-page="signup-role"], [data-goruda-page="kakao-role"]) { --gw-gutter: clamp(12px, 6vw, 20px); padding-block-end: 0; }
+#app[data-goruda-page="kakao-role"] .goruda-auth-role .brand { text-align: center; }
+#app.goruda-auth .goruda-auth-role {
+  min-block-size: calc(100dvh - var(--gw-status-dead-zone));
+  padding-block: 0 max(44px, env(safe-area-inset-bottom, 0px));
+}
+#app.goruda-auth .goruda-auth-role > .back { min-block-size: 64px; margin-block: 0; }
+#app.goruda-auth .goruda-auth-role .goruda-auth-steps { gap: 10px; }
+#app.goruda-auth .goruda-auth-role .brand { padding: clamp(30px, 7.25svh, 58px) 0 0; }
+#app.goruda-auth .goruda-auth-role .brand p { margin: 6px 0 0; color: var(--ds-gray-600); }
+#app.goruda-auth .goruda-auth-role .goruda-role-options { margin-block: clamp(32px, 7.5svh, 60px) 24px; }
+#app.goruda-auth .goruda-auth-role .role {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-block-size: 160px;
+  padding: 16px clamp(6px, 5vw, 24px);
+  text-align: center;
+}
+.goruda-auth-role .role .auth-role-icon,
+.goruda-auth-role .role .auth-role-copy { margin: 0; color: inherit; }
+.goruda-auth-role .role .auth-role-icon { flex: none; }
+.goruda-auth-role .role small { margin: 0; }
+#app.goruda-auth .goruda-auth-role > .btn { border-radius: var(--ds-radius-20); box-shadow: none; }
+#app[data-goruda-page="groupSettings"] { --gw-gutter: clamp(12px, 6vw, 20px); }
+.gw-group-settings .ds-card-table.is-meta > hr { min-block-size: 2px; border-color: var(--ds-gray-100); }
+.gw-group-settings .gw-group-catalog-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 24px;
+  border-radius: var(--ds-radius-24);
+  background: var(--ds-white);
+  box-shadow: var(--ds-shadow-card);
+}
+.gw-group-settings .gw-group-catalog-card > hr {
+  inline-size: 100%;
+  min-block-size: 2px;
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--ds-gray-100);
+}
+.gw-group-settings .gw-catalog-setting {
+  flex-wrap: nowrap;
+  margin: 0;
+  color: var(--ds-gray-900);
+  font: var(--ds-heading-3);
+  letter-spacing: var(--ds-heading-3-tracking);
+}
+.gw-group-settings .gw-catalog-switch {
+  flex: none;
+  min-block-size: 28px;
+  padding: 0;
+}
+.gw-group-settings .gw-catalog-track {
+  display: block;
+  inline-size: 52px;
+  block-size: 28px;
+  padding: 0;
+  background: url("/icons/group-catalog-off.svg") center no-repeat;
+}
+.gw-group-settings .gw-catalog-switch[aria-checked="true"] .gw-catalog-track {
+  background: url("/icons/group-catalog-on.svg") center no-repeat;
+}
+.gw-group-settings .gw-catalog-track::after,
+.gw-group-settings .gw-catalog-feedback:empty { display: none; }
+.gw-group-settings .ds-btn-list { border: 0; }

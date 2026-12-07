@@ -393,13 +393,14 @@ function authView() {
       <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>
       </section>`;
   if (S.page === "kakao-nickname")
-    return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="cancel-kakao-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button>
+    return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="kakao-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button>
       <div class="brand"><h1>고루다에서 사용할 이름을 정해요.</h1><p>지원자가 나를 알아볼 수 있는 이름을 적어 주세요.</p></div>
-      <form id="kakao-nickname-form"><fieldset><legend>고루다를 어떻게 이용하시나요?</legend><label><input type="radio" name="role" value="participant" checked> 참여자</label><label><input type="radio" name="role" value="worker"> 지원자</label></fieldset>
+      <form id="kakao-nickname-form">
       <label class="field">사용할 이름<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
       <div class="goruda-register-submit"><button class="btn" type="submit">시작하기</button></div></form></section>`;
-  if (S.page === "signup-role")
-    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span>참여자<small>참여하고 싶은<br>활동을 골라요</small></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span>지원자<small>활동 후보를<br>준비해요</small></button></div>${btn("다음으로", "signup-form")}</section>`;
+  const kakaoRole = S.page === "kakao-role";
+  if (S.page === "signup-role" || kakaoRole)
+    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="${kakaoRole ? "cancel-kakao-role" : "page"}" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span><span class="auth-role-copy">참여자<small>${kakaoRole ? "참여하고 싶은<br>활동을 골라요" : "시설 이용자예요"}</small></span></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span><span class="auth-role-copy">지원자<small>${kakaoRole ? "활동 후보를<br>준비해요" : "사회복지사 또는<br>보호자예요"}</small></span></button></div>${btn("다음으로", kakaoRole ? "kakao-nickname" : "signup-form")}</section>`;
   return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form></section>`;
 }
 // 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
@@ -485,15 +486,13 @@ function catalogSettings(group) {
       <button type="button" class="gw-catalog-switch" role="switch" data-action="set-catalog"
         data-group="${h(group.id)}" data-id="${h(member?.userId || "")}"
         aria-label="${h(member?.nickname || group.name)} 전시 탐색 허용" aria-checked="${enabled}">
-        <span class="gw-catalog-state" aria-hidden="true">${enabled ? "켜짐" : "꺼짐"}</span>
+        <span class="gw-catalog-state goruda-visually-hidden" aria-hidden="true">${enabled ? "켜짐" : "꺼짐"}</span>
         <span class="gw-catalog-track" aria-hidden="true"></span>
       </button>`;
   };
-  return `<section class="gw-group-section"><div class="gw-code-line"><h4>참여자 관리</h4><span class="sub">${personal.length}명</span></div>
-    <p class="sub">개인 기기 참여자의 전체 전시 보기와 제안하기를 설정할 수 있어요.</p>
-    ${personal.map((member) => `<div class="gw-catalog-setting gw-person-row"><strong>${h(member.nickname)}</strong>${switchFor(member)}</div>`).join("") ||
-      '<p class="sub">개인 기기로 참여한 사람이 아직 없어요.</p>'}
-    <div class="gw-catalog-setting"><span>그룹 기본값 · 모두에게 적용</span>${switchFor(null)}</div>
+  return `<section class="gw-group-catalog-card" aria-label="참여자 전시 보기">
+    <div class="gw-catalog-setting"><span>참여자 전시 보기</span>${switchFor(null)}</div>
+    ${personal.length ? `<hr>${personal.map((member) => `<div class="gw-catalog-setting"><span>${h(member.nickname)}</span>${switchFor(member)}</div>`).join("")}` : ""}
     <p class="gw-catalog-feedback sub" role="status"></p>
     </section>`;
 }
@@ -561,11 +560,11 @@ function groupManageView(members) {
   const rows = members
     ? (g.members?.length ? g.members.map((m) => `<div class="ds-table-row gw-group-member"><span>${h(m.nickname)}</span><button type="button" class="gw-group-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}" aria-label="${h(m.nickname)} 제외">제외</button></div>`).join("<hr>") : '<p class="ds-card-info">참여 중인 멤버가 없어요.</p>')
     : [["이름", g.name], ["생성", g.createdAt?.slice(0, 10).replaceAll("-", ".")], ["코드", g.code]].map(([label, value]) => `<div class="gw-group-meta-row"><span>${label}</span><span>${h(value || "")}</span></div>`).join("<hr>");
-  return `<section class="gw-group-screen">${groupHeader(members ? "그룹 멤버" : "그룹 설정", { back: `data-action="page" data-value="${S.groupManageOrigin || "home"}"` })}
+  return `<section class="gw-group-screen${members ? "" : " gw-group-settings"}">${groupHeader(members ? "그룹 멤버" : "그룹 설정", { back: `data-action="page" data-value="${S.groupManageOrigin || "home"}"` })}
     <div class="gw-group-content">
       <section class="gw-group-section-block${members ? " is-members" : ""}"><h3>${members ? "참여 중 멤버" : "그룹 정보"}</h3><div class="${members ? "ds-card-table gw-group-members" : "ds-card-table is-meta"}">${rows}</div></section>
       ${members ? `<button type="button" class="ds-btn ds-btn-list" data-action="open-group-code" data-id="${h(g.id)}">참여 코드${arrow}</button>${sharedDeviceView(g)}`
-        : `<section class="gw-group-section-block"><h3>전시 탐색 설정</h3>${catalogSettings(g)}</section><button type="button" class="ds-btn ds-btn-list" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제${arrow}</button>`}
+        : `${catalogSettings(g)}<button type="button" class="ds-btn ds-btn-list" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제${arrow}</button>`}
     </div></section>`;
 }
 const groupProfileColors = { green: "초록색", pink: "분홍색", yellow: "노란색" };
@@ -1632,6 +1631,12 @@ async function run(action, el) {
         render();
         break;
       }
+      case "kakao-nickname":
+        if (S.page === "kakao-role") {
+          S.page = "kakao-nickname";
+          render();
+        }
+        break;
       case "signup-form":
         S.page = "signup-form";
         render();
@@ -2246,7 +2251,7 @@ app.addEventListener("submit", async (e) => {
       if (submit.disabled) return;
       submit.disabled = true;
       try {
-        const result = await post("/api/oauth/mobile-session", { role: d.role, nickname: d.nickname });
+        const result = await post("/api/oauth/mobile-session", { role: S.role, nickname: d.nickname });
         S.token = result.token;
         S.user = result.user;
         sessionStorage.setItem("gw_token", S.token);
@@ -2450,7 +2455,8 @@ async function joinPendingInvite() {
       try {
         const result = await post("/api/oauth/mobile-session", {});
         if (result.needsRole) {
-          S.page = "kakao-nickname";
+          S.role = "participant";
+          S.page = "kakao-role";
           clean.searchParams.set("oauth", "complete");
           history.replaceState(null, "", clean);
           render();
