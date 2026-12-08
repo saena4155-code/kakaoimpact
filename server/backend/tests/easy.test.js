@@ -261,7 +261,7 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.match(prompts[0], /한자어, 약어, 속어, 은어, 외국어는 쓰지 않는다/);
     assert.match(prompts[0], /특수문자와 문장부호/);
     assert.match(prompts[0], /관람객을 직접 부르지 않는다/);
-    assert.match(prompts[0], /모든 문장을 ‘봐요’나 ‘볼 수 있어요’로 끝내지 않는다/);
+    assert.match(prompts[0], /모든 문장을.*끝내지 않는다/);
     assert.match(prompts[0], /서술어 하나와 정보 하나만/);
 
     const group = (await call("POST", "/api/ut/groups", { token, body: { name: "쉬운 소개" } })).json;
@@ -396,6 +396,19 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal((await call("GET", "/api/easy-description/ev-walk", { token })).status, 200);
     assert.equal((await call("POST", "/api/easy-description/ev-walk", { token, body: {} })).status, 429);
     assert.equal(prompts.length, 4);
+
+    db.run("DELETE FROM gw_easy_ai_cache WHERE event_id='ev-walk'");
+    reply = { sentences: [] };
+    const callCount = prompts.length;
+    const [status, insufficient] = await automatic.generate("ev-walk");
+    assert.equal(status, 200);
+    assert.equal(insufficient.insufficientDetail, true);
+    assert.equal(insufficient.text, "");
+    const [cachedStatus, cachedInsufficient] = await automatic.generate("ev-walk");
+    assert.equal(cachedStatus, 200);
+    assert.equal(cachedInsufficient.cached, true);
+    assert.equal(cachedInsufficient.insufficientDetail, true);
+    assert.equal(prompts.length, callCount + 1);
   } finally {
     Object.assign(network, { request: saved.request });
     Object.assign(config, { aiKey: saved.aiKey, model: saved.model, aiProvider: saved.provider, backgroundAiDaily:saved.backgroundAiDaily });

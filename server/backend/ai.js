@@ -175,10 +175,11 @@ function createAI(core, transport = network.request) {
           "전시 내용 원문이 없어 AI 쉬운 글을 만들 수 없어요. 지원자가 공식 소개를 확인하고 직접 작성해 주세요.",
         );
       const correction = previous ? "\n이전 답변이 형식 검사를 통과하지 못했어요. 원문을 바탕으로 다시 써요. " +
-        "한 문장씩 JSON 배열에 넣고, 최대 3문장, 문장마다 공백 포함 40자 이내, 한글·영문·숫자·공백만 써요. " +
+        "한 문장씩 JSON 배열에 넣고, 최대 3문장, 문장마다 공백과 끝 마침표 포함 45자 이내로 써요. 구체적인 정보가 없으면 빈 배열을 반환해요. " +
         "전시 제목에 기호가 있으면 제목을 생략해요. 각 문장은 해요체로 끝내요. 이전 응답: " + JSON.stringify(previous.slice(0,300)) : "";
       const { result } = await ask(EASY_DESCRIPTION_RULES + "\n사실 자료: " + JSON.stringify(facts) + correction);
-      const lines = Array.isArray(result.sentences)
+      if (Array.isArray(result?.sentences) && result.sentences.length === 0) return "";
+      const lines = Array.isArray(result?.sentences)
         ? result.sentences
             .filter((x) => typeof x === "string")
             .map(tidyEasyLine)

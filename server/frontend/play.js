@@ -176,8 +176,12 @@ async function api(path, opts = {}) {
   return d;
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
+// 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자 화면과 같은 이미지).
+const DEFAULT_POSTER = "/icons/exhibition-default.svg?v=2"; // 이미지를 바꾸면 v를 올려 휴대폰 저장본을 새로 받게 한다
 const photoOrEmpty = (src, alt = "", lazy = false) =>
-  safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}"${lazy ? ' loading="lazy"' : ""}>` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+  safeImg(src)
+    ? `<img src="${h(src)}" alt="${h(alt)}" data-poster-fallback="${DEFAULT_POSTER}"${lazy ? ' loading="lazy"' : ""}>`
+    : `<img class="pl-poster-default" src="${DEFAULT_POSTER}" alt="기본 전시 이미지">`;
 // Figma 619-2650: 사진에 붙은 스티커는 연두 원 배지(46px)로, 사진 오른쪽 위 모서리에 살짝 걸쳐 붙어요
 const STICKER_ON = { like: "/icons/ds-sticker-on-like.svg", unsure: "/icons/ds-sticker-on-unsure.svg", dislike: "/icons/ds-sticker-on-hate.svg" };
 const stickerChip = (key, cls = "") => {
@@ -452,16 +456,17 @@ function visitDateText(schedule) {
   const near = schedule.days === 0 ? "오늘" : schedule.days === 1 ? "내일" : "";
   return [day, schedule.time].filter(Boolean).join(" ") + (near ? ` (${near})` : "");
 }
-const bannerKey = (visit) => "goruda-visit-banner:" + visit.sessionId + ":" + visitNoticeKey(visit);
-function visitBannerClosed(visit) {
-  try { return sessionStorage.getItem(bannerKey(visit)) === "1"; } catch { return false; }
-}
-// Figma '홈'(방문 일정): 머리 바로 아래 반투명 알림 줄 — 누르면 전시 간략 소개, ×로 이번에만 닫기
+// Figma '홈'(방문 일정, 687-3397): 머리 바로 아래 반투명 카드 — 첫 줄 가는 날짜 또는 남은 날(분홍) · 둘째 줄 전시 제목을 줄이지 않고 다 보여 준다.
+// 닫기(×)·더보기는 두지 않고, 누르면 '전시 간략 소개'가 열린다. 지원자가 바꾼 내용은 15초마다 다시 받아 반영한다.
 function visitBanner(visit) {
-  if (!visit || visitBannerClosed(visit)) return "";
+  if (!visit) return "";
+  // 사흘 이상 남으면 "12월 8일 14:00에 방문 예정이에요!", 이틀 · 하루 · 당일에는 남은 날을 말로 알려 준다.
   const days = visit.schedule?.days;
-  const when = days === 0 ? "오늘" : days === 1 ? "내일" : days > 1 ? days + "일 후" : "방문 확정";
-  return `<div class="pl-visit-banner"><button type="button" class="pl-visit-banner-open" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-when">${when}</span><strong>${h(visit.event.title)}</strong></button><button type="button" class="pl-visit-banner-close" data-act="visit-banner-close" data-id="${h(visit.sessionId)}" aria-label="방문 알림 닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></div>`;
+  const date = visitDateText({ ...visit.schedule, days: null });
+  const left = { 2: "이틀 남았어요!", 1: "하루 남았어요!", 0: "가는 날이에요!" }[days];
+  const when = left || (date ? `${date}에 방문 예정이에요!` : "방문 날짜를 정하고 있어요");
+  const card = visit.card || visit.event;
+  return `<div class="pl-visit-slot"><button type="button" class="pl-visit-banner" data-act="visit-banner-open" data-id="${h(visit.sessionId)}"><span class="pl-visit-flag" aria-hidden="true"><span class="ds-icon ds-icon-visit"></span></span><span class="pl-visit-body"><span class="pl-visit-when">${h(when)}</span><strong>${h(card.title || visit.event.title)}</strong></span></button></div>`;
 }
 function openVisitBanner(visit) {
   if (!visit) return;
@@ -619,7 +624,7 @@ function detailView() {
     .map(([k, [icon, label]]) => `<div class="pl-info-row"><span><i class="ds-icon ds-icon-${icon}" aria-hidden="true"></i>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
     .join("");
   const speaking = P.speaking === c.id;
-  const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
+  const photo = `<div class="pl-detail-photo">${photoOrEmpty(photos[idx])}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
     ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
   const section = (title, body) => `<section class="pl-detail-section"><h3 class="pl-section-title">${h(title)}</h3>${body}</section>`;
   const modes = Object.entries(COPY.detailModes)
@@ -798,7 +803,7 @@ async function refreshHomeNotifications() {
       }
       return;
     }
-    const visitKey = (data) => (data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule?.updatedAt, visit.schedule?.days]).join("|");
+    const visitKey = (data) => JSON.stringify((data.visits || []).map((visit) => [visit.sessionId, visit.event.id, visit.decidedAt, visit.schedule, visit.groupName, visit.card?.title, visit.card?.venue, visit.card?.easyExplanation, visit.event.title, visit.event.image]));
     if (canRefresh() && (home.canBrowseExhibitions !== P.home.canBrowseExhibitions ||
         home.messages?.[0]?.id !== P.home.messages?.[0]?.id ||
         home.messages?.some((message, index) => message.readAt !== P.home.messages?.[index]?.readAt) ||
@@ -1002,12 +1007,6 @@ async function act(name, el, event) {
       case "visit-banner-open":
         openVisitBanner(P.home?.visits.find((visit) => visit.sessionId === id));
         break;
-      case "visit-banner-close": {
-        const visit = P.home?.visits.find((item) => item.sessionId === id);
-        if (visit) try { sessionStorage.setItem(bannerKey(visit), "1"); } catch {}
-        render();
-        break;
-      }
       case "visit-notice":
         await openTab("visits");
         break;
@@ -1276,11 +1275,19 @@ app.addEventListener("keydown", (e) => {
     render();
   }
 });
-app.addEventListener(
+document.addEventListener(
   "error",
   (e) => {
     const el = e.target;
-    if (el?.tagName === "IMG" && !el.dataset.fallback) {
+    if (el?.tagName === "IMG" && el.dataset.posterFallback) {
+      const fallback = el.dataset.posterFallback;
+      delete el.dataset.posterFallback;
+      el.classList.add("pl-poster-default");
+      el.alt = "기본 전시 이미지";
+      el.src = fallback;
+      return;
+    }
+    if (el?.tagName === "IMG" && el.closest("#play") && !el.dataset.fallback) {
       el.dataset.fallback = "1";
       el.removeAttribute("src");
       el.alt = COPY.photoFail;

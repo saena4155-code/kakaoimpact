@@ -77,7 +77,7 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
   }
   const cachedAt = (key) => {
     const record = db.get("SELECT text,model FROM gw_easy_ai_cache WHERE cache_key=?", [key]);
-    return record && followsEasyDescriptionRules(record.text) ? record : null;
+    return record && (record.text === "" || followsEasyDescriptionRules(record.text)) ? record : null;
   };
   function cacheRestricted(input, rights) {
     if (rights.state === "restricted") return true;
@@ -241,7 +241,7 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
     const cached=denied || input.baseline && rights.state!=="confirmed" ?
       (!automatic && visibleCache(eventId,input,rights)) : cachedAt(key);
     if (cached)
-      return [200, { text: cached.text, source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
+      return [200, { text: cached.text, insufficientDetail: cached.text === "", source: cached.model.startsWith("gpt-") ? "openai" : "gemini", cached: true }];
     if (denied) return blocked();
     const description = facts.description;
     if (!korean(description))
@@ -280,11 +280,12 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
           .easyDescription(facts)
           .then(async (draft) => {
             let text = normalizeEasyDraft(draft);
-            if (!followsEasyDescriptionRules(text)) {
+            if (draft !== "" && !followsEasyDescriptionRules(text)) {
               verifyGeneration();
-              text = normalizeEasyDraft(await ai.easyDescription(facts,draft));
+              const revised = await ai.easyDescription(facts,draft);
+              text = normalizeEasyDraft(revised);
+              if (revised !== "" && !followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
             }
-            if (!followsEasyDescriptionRules(text)) throw Error("EASY_DESCRIPTION_FORMAT");
             return db.tx(() => {
               verifyGeneration();
               const current = cachedAt(key);
@@ -304,7 +305,7 @@ function createEasyDescription(core, events, mobile, ai = createAI(core)) {
       const text = await inflight.get(requestKey);
       verifyCurrentSource();
       const sourceUrl = publicExhibitionUrl(input.approvedSource?.source_url);
-      return [200,{text,source:config.aiProvider,cached:false,...(sourceUrl ? {verifiedSourceUrl:sourceUrl} : {})}];
+      return [200,{text,insufficientDetail:text === "",source:config.aiProvider,cached:false,...(sourceUrl ? {verifiedSourceUrl:sourceUrl} : {})}];
     } catch (err) {
       const reason = String(err.message || err);
       if (reason === "EASY_SOURCE_CHANGED") return [409,{code:reason,error:"전시 원문이 변경되었어요. 다시 시도해 주세요."}];

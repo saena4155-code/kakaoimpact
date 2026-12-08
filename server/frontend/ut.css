@@ -3329,3 +3329,88 @@ form.gw-pfind { display: block; margin: 0; }
 .gw-group-settings .gw-catalog-track::after,
 .gw-group-settings .gw-catalog-feedback:empty { display: none; }
 .gw-group-settings .ds-btn-list { border: 0; }
+/* Figma 684:3283 · 카카오 가입 역할 선택: 선택한 카드도 제목은 gray-900, 아이콘만 색이 들어간다 */
+#app.goruda-auth .goruda-auth-role .role .auth-role-copy { color: var(--ds-gray-900); }
+
+/* 전시 기본 이미지 (Figma 714-3244): 사진을 못 불러오면 어느 틀이든 흰 배경으로 꽉 채우고 로고를 가운데에 둔다 */
+img.gw-poster-default { object-fit: cover !important; object-position: center !important; background: var(--ds-white) !important; }
+
+/* 참여자가 제안한 전시 (시안 없음): 알림 화면 머리 + ds-card. 사진·전시명을 누르면 전시 상세, 'N명 제안'을 누르면 제안한 사람 작은 창 */
+.gw-proposed-list { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
+.gw-proposed-card.ds-card { gap: 16px; padding: 20px; border-radius: var(--ds-radius-24); box-shadow: var(--ds-shadow-card); }
+.gw-proposed-head { display: flex; align-items: flex-start; gap: 16px; }
+.gw-proposed-thumb { flex: none; inline-size: 88px; block-size: 88px; padding: 0; overflow: hidden; border: 0; border-radius: var(--ds-radius-16); background: var(--ds-gray-050); box-shadow: var(--ds-shadow-card); cursor: pointer; }
+.gw-proposed-thumb > .poster { display: block; inline-size: 100%; block-size: 100%; margin: 0; border-radius: 0; object-fit: cover; aspect-ratio: auto; }
+.gw-proposed-text { display: flex; flex: 1; min-inline-size: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
+.gw-proposed-text h3 { margin: 0; }
+.gw-proposed-name { padding: 0; border: 0; background: none; color: var(--ds-gray-900); text-align: start; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
+.gw-proposed-count { display: inline-flex; align-items: center; gap: 4px; min-block-size: 32px; padding: 4px 12px; border: 1px solid var(--ds-pink-100); border-radius: var(--ds-radius-full); background: var(--ds-pink-050); color: var(--ds-pink-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); white-space: nowrap; cursor: pointer; }
+.gw-proposed-count .ds-icon { inline-size: 16px; block-size: 16px; color: var(--ds-pink-500); }
+:is(.gw-proposed-thumb, .gw-proposed-name, .gw-proposed-count):focus-visible { outline: 2px solid var(--ds-green-700); outline-offset: 2px; }
+.gw-proposed-add.is-added, .gw-proposed-add.is-added:disabled { opacity: 1; background: var(--ds-green-050); color: var(--ds-green-700); box-shadow: none; }
+.gw-proposed-empty { margin: 40px 0; color: var(--ds-gray-600); font: var(--ds-body-3); text-align: center; }
+.gw-proposal-people { box-sizing: border-box; inline-size: min(calc(100vw - 48px), 340px); max-block-size: 70svh; padding: 20px; border: 0; border-radius: var(--ds-radius-24); background: var(--ds-white); color: var(--ds-gray-900); box-shadow: var(--ds-shadow-card); }
+.gw-proposal-people::backdrop { background: color-mix(in srgb, var(--ds-gray-900) 56.86%, transparent); }
+.gw-proposal-people-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.gw-proposal-people-head h2 { flex: 1; min-inline-size: 0; margin: 0; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; overflow-wrap: anywhere; }
+.gw-proposal-people-head form { margin: 0; }
+.gw-proposal-people-close { display: grid; flex: none; place-items: center; inline-size: 44px; block-size: 44px; margin: -10px -10px 0 0; padding: 0; border: 0; border-radius: var(--ds-radius-full); background: none; color: var(--ds-gray-700); cursor: pointer; }
+.gw-proposal-people-close .ds-icon { inline-size: 24px; block-size: 24px; }
+/* 제안한 사람 줄: 투표 결과 참여자 줄(wire-result-person)과 같은 모양, 알약만 'N명 제안' 분홍 */
+.gw-proposal-people-list { margin: 0; padding: 0; list-style: none; }
+.gw-proposal-people-list .wire-result-person { margin: 0; cursor: default; }
+.gw-proposal-people-list .wire-result-person + .wire-result-person { margin-top: 8px; }
+.gw-proposal-people-list .wire-result-person strong { min-inline-size: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.gw-proposal-people-list .wire-response-state.is-proposed { border: 1px solid var(--ds-pink-100); background: var(--ds-pink-050); color: var(--ds-pink-700); }
+
+/* 로그인·회원가입 (Figma 714-3237: 707:2947 시작, 707:2966 역할 선택, 707:3010 회원가입, 707:2991 로그인)
+   상태바(62px) 아래 기준: 머리 64px, 로고·제목은 위에서 98px, 버튼은 아래에서 44px */
+#app.goruda-auth:is([data-goruda-page="login"], [data-goruda-page="signup-role"], [data-goruda-page="signup-form"], [data-goruda-page="login-form"]) {
+  background: linear-gradient(var(--ds-green-100) 65px, var(--ds-white) 141px) no-repeat, var(--ds-white);
+}
+#app.goruda-auth .gw-auth-v2 { box-sizing: border-box; display: flex; flex-direction: column; gap: 0; min-block-size: calc(100dvh - var(--gw-status-dead-zone) - max(16px, env(safe-area-inset-bottom, 0px))); max-inline-size: 480px; margin-inline: auto; padding: 0 0 28px; text-align: center; }
+.gw-auth-v2 .gw-auth-hero { display: flex; flex-direction: column; align-items: center; gap: 24px; }
+.gw-auth-v2 .gw-auth-mark { display: grid; place-items: center; inline-size: 86px; block-size: 86px; }
+.gw-auth-v2 .gw-auth-mark img { display: block; inline-size: 77.64px; block-size: 60.83px; }
+/* 시작 화면 */
+#app.goruda-auth .gw-auth-start .gw-auth-hero { padding-top: clamp(32px, calc(20svh - 62px), 98px); }
+#app.goruda-auth .gw-auth-start .gw-auth-hero p { margin: 0; color: var(--ds-green-600); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+#app.goruda-auth .gw-auth-start .goruda-actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 32px; }
+#app.goruda-auth .gw-auth-start .goruda-actions > :is(a, button) { min-height: 52px; border: 0; border-radius: var(--ds-radius-full); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
+#app.goruda-auth .gw-auth-start .goruda-actions .social-button-kakao { background: #ffe300; color: var(--ds-gray-900); }
+#app.goruda-auth .gw-auth-start .goruda-actions .outline { background: var(--ds-gray-050); color: var(--ds-gray-900); }
+#app.goruda-auth .gw-auth-start .goruda-actions .ghost { background: transparent; color: var(--ds-gray-700); }
+/* 머리: 뒤로 버튼(24px 아이콘, 위아래 20px) */
+#app.goruda-auth .gw-auth-v2 > .back { position: absolute; inset-block-start: var(--gw-status-dead-zone); inset-inline-start: calc(var(--gw-gutter) - 10px); display: grid; place-items: center; inline-size: 44px; block-size: 64px; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ds-gray-900); font-size: 0; }
+#app.goruda-auth .gw-auth-v2 > .back .ds-icon { inline-size: 24px; block-size: 24px; }
+#app.goruda-auth .gw-auth-v2 { position: static; }
+#app.goruda-auth:has(.gw-auth-v2) { position: relative; }
+/* 역할 선택 */
+#app.goruda-auth .gw-auth-rolepage .gw-auth-hero { padding-top: clamp(64px, calc(20svh - 62px), 98px); }
+#app.goruda-auth .gw-auth-rolepage .brand { padding: 0; }
+#app.goruda-auth .gw-auth-rolepage .brand h2 { margin: 0; color: var(--ds-green-600); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); }
+#app.goruda-auth .gw-auth-rolepage .brand .sub { margin: 4px 0 0; color: var(--ds-gray-600); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+#app.goruda-auth .gw-auth-rolepage .goruda-role-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 46px 0 0; }
+#app.goruda-auth .gw-auth-rolepage .goruda-role-options .role { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; inline-size: 100%; min-height: 160px; margin: 0; padding: 26px 16px; border: 1px solid transparent; border-radius: var(--ds-radius-20); background: var(--ds-gray-050); box-shadow: none; transition: background-color .15s, border-color .15s; }
+#app.goruda-auth .gw-auth-rolepage .goruda-role-options .role.active { border-color: var(--ds-green-200); background: var(--ds-green-050); }
+#app.goruda-auth .gw-auth-rolepage .role .auth-role-copy { display: flex; flex-direction: column; align-items: center; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+#app.goruda-auth .gw-auth-rolepage .role .auth-role-copy small { color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+#app.goruda-auth .gw-auth-rolepage .role.active .auth-role-copy small { color: var(--ds-gray-600); }
+/* 회원가입·로그인 입력 화면 */
+#app.goruda-auth .gw-auth-formpage .brand { padding: 124px 0 20px; }
+#app.goruda-auth .gw-auth-formpage .brand h1 { margin: 0; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); }
+#app.goruda-auth .gw-auth-formpage form { display: flex; flex: 1; flex-direction: column; gap: 16px; text-align: start; }
+#app.goruda-auth .gw-auth-formpage form .field { display: flex; flex-direction: column; gap: 8px; margin: 0; color: var(--ds-black, #000); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+#app.goruda-auth .gw-auth-formpage form .field > input { box-sizing: border-box; block-size: 46px; min-height: 0; margin: 0; padding: 0 16px; border: 0; border-radius: 6px; background: var(--ds-gray-050); color: var(--ds-gray-900); font: var(--ds-body-3); font-size: 16px; letter-spacing: var(--ds-body-4-tracking); }
+#app.goruda-auth .gw-auth-formpage form .field > input::placeholder { color: var(--ds-gray-300); opacity: 1; }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules { display: flex; flex-direction: column; gap: 0; margin: -8px 0 0; padding: 0; list-style: none; color: var(--ds-gray-600); font: var(--ds-caption-1); letter-spacing: var(--ds-caption-1-tracking); }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules li { display: flex; align-items: center; min-block-size: 26px; padding: 1px 11px 1px 4px; }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules li::before { content: ""; flex: none; inline-size: 24px; block-size: 24px; background: url("/icons/auth-check-off.svg") center / 24px no-repeat; }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules li.is-met { color: #16a34a; /* Figma 707:3037 원본 색 */ }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules li.is-met::before { background-image: url("/icons/auth-check-on.svg"); }
+#app.goruda-auth .gw-auth-formpage #signupPasswordRules li strong { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* '충족' 안내는 화면 읽기용 */
+#app.goruda-auth .gw-auth-formpage .signup-password-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; min-height: 32px; margin: -8px 0 0; color: var(--ds-gray-600); font: var(--ds-caption-1); }
+#app.goruda-auth .gw-auth-formpage :is(#login-form > .btn, .goruda-register-submit) { margin-top: auto; padding-top: 24px; }
+#app.goruda-auth .gw-auth-formpage :is(#login-form > .btn, .goruda-register-submit .btn) { inline-size: 100%; min-height: 52px; border: 0; border-radius: var(--ds-radius-full); background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
+#app.goruda-auth .gw-auth-formpage #login-form > .btn { padding-top: 0; }
+#app.goruda-auth .gw-auth-formpage #login-form { padding-bottom: 0; }

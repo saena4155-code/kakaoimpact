@@ -20,6 +20,7 @@ const SHELL = [
   "/auth-client.js",
   "/pwa.js",
   "/manifest.webmanifest",
+  "/icons/exhibition-default.svg?v=2",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
 ];
