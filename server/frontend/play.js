@@ -58,8 +58,6 @@ const COPY = {
   finish: "선택 완료",
   progress: (done, total) => `${done}/${total}`,
   detailRows: { period: ["calendar-color", "기간"], hours: ["time-color", "시간"], venue: ["location", "위치"] },
-  detailModes: { pages: "하나씩 보기", all: "한번에 보기" },
-  detailModeLabel: "설명 보는 방식",
   sectionPhoto: "전시 포스터",
   sectionStory: "전시 설명",
   pagePrev: "이전",
@@ -111,9 +109,6 @@ const P = {
   active: null, // 트레이에서 고른 스티커
   detail: null, // 설명 카드가 열린 eventId
   photoIdx: {},
-  detailMode: (() => {
-    try { return localStorage.getItem("goruda-detail-mode") === "pages" ? "pages" : "all"; } catch { return "all"; }
-  })(), // all: 한 페이지에 다 보기 | pages: 페이지 나눠서 보기(이 기기에 기억)
   detailPage: { id: null, index: 0 }, // 페이지 나눠서 보기에서 지금 보는 쪽
   sending: false,
   error: "",
@@ -627,20 +622,18 @@ function detailView() {
   const photo = `<div class="pl-detail-photo">${photoOrEmpty(photos[idx])}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
     ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
   const section = (title, body) => `<section class="pl-detail-section"><h3 class="pl-section-title">${h(title)}</h3>${body}</section>`;
-  const modes = Object.entries(COPY.detailModes)
-    .map(([key, label]) => `<button class="pl-mode-btn ${P.detailMode === key ? "is-on" : ""}" data-act="detail-mode" data-id="${key}" aria-pressed="${P.detailMode === key}">${h(label)}</button>`)
-    .join("");
   const story = `<p class="pl-story">${lines(c.easyExplanation || COPY.noStory)}</p>`;
   const info = `<div class="pl-info">${rows}</div>`;
   const pages = [section(COPY.sectionPhoto, photo), section(COPY.sectionStory, story), section("기본 정보", info)];
-  const paged = P.detailMode === "pages";
+  // Figma 732-3248: 설명은 늘 한 쪽씩(포스터 → 설명 → 기본 정보) 넘겨 본다.
   const page = P.detailPage.id === c.id ? Math.min(P.detailPage.index, pages.length - 1) : 0;
   const pagerButton = (direction, label) => `<button class="pl-secondary" data-act="detail-page" data-id="${direction}">${h(label)}</button>`;
-  const content = paged ? `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>` : pages.join("");
+  const content = `<div class="pl-detail-page ${page === 0 ? "is-poster" : ""}">${pages[page]}</div><div class="pl-pager">${page > 0 ? pagerButton(-1, COPY.pagePrev) : ""}${page < pages.length - 1 ? pagerButton(1, COPY.pageNext) : ""}</div>`;
+  const canListen = P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation;
   return `<div class="pl-sheet-backdrop is-center" data-act="detail-close"><div class="pl-detail-shell" role="dialog" aria-modal="true" aria-labelledby="pl-detail-title">
-    <div class="pl-mode" role="group" aria-label="${h(COPY.detailModeLabel)}">${modes}</div>
-    <section class="pl-detail ${paged ? "is-paged" : "is-all"}">
-    <header class="pl-detail-heading"><h2 id="pl-detail-title">${h(c.title)}</h2><button type="button" data-act="detail-close" aria-label="전시 설명 닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></header>
+    ${canListen ? `<div class="pl-detail-listen"><button type="button" class="pl-listen-btn ${speaking ? "is-on" : ""}" data-act="listen" data-id="${h(c.id)}" aria-pressed="${speaking}"><span class="ds-icon ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button></div>` : ""}
+    <section class="pl-detail is-paged">
+    <header class="pl-detail-heading"><h2 id="pl-detail-title">${h(c.title)}</h2></header>
     ${content}
     ${pickable ? `<div class="pl-detail-pick" role="group" aria-labelledby="pl-pick-title">
       <p id="pl-pick-title">${h(COPY.pickTitle)}</p>
@@ -650,7 +643,6 @@ function detailView() {
       ).join("")}</div>
     </div>` : ""}
     <div class="pl-detail-actions">
-      ${P.home?.preferences?.readAloud !== false && "speechSynthesis" in window && c.easyExplanation ? `<button class="pl-secondary" data-act="listen" data-id="${h(c.id)}"><span class="ds-icon ds-icon-sound" aria-hidden="true"></span>${h(speaking ? COPY.stopListen : COPY.listen)}</button>` : ""}
       <button class="pl-primary" data-act="detail-close">${h(COPY.close)}</button>
     </div>
   </section></div></div>`;
@@ -1064,7 +1056,7 @@ async function act(name, el, event) {
         P.detailCard = visit.card;
         P.detail = visit.card.id;
         render();
-        app.querySelector(".pl-detail .pl-primary")?.focus();
+        app.querySelector(".pl-detail .pl-primary")?.focus({ preventScroll: true });
         break;
       }
       case "message-detail": {
@@ -1111,7 +1103,7 @@ async function act(name, el, event) {
         if (!P.active) {
           P.detail = id;
           render();
-          app.querySelector(".pl-detail .pl-primary")?.focus();
+          app.querySelector(".pl-detail .pl-primary")?.focus({ preventScroll: true });
           break;
         }
         const from = app.querySelector(`.pl-tray-btn[data-id="${P.active}"]`)?.getBoundingClientRect();
@@ -1144,14 +1136,6 @@ async function act(name, el, event) {
         P.detail = null;
         P.detailCard = null;
         render();
-        break;
-      case "detail-mode":
-        if (!COPY.detailModes[id]) break;
-        P.detailMode = id;
-        P.detailPage = { id: P.detail, index: 0 };
-        try { localStorage.setItem("goruda-detail-mode", id); } catch {}
-        render();
-        app.querySelector(`.pl-mode-btn[data-id="${id}"]`)?.focus();
         break;
       case "detail-page": {
         const index = (P.detailPage.id === P.detail ? P.detailPage.index : 0) + Number(id);
