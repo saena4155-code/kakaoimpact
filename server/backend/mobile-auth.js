@@ -137,7 +137,7 @@ function createMobileAuth(db, { authLimit }) {
       send({ user: publicUser(db.get("SELECT * FROM mobile_users WHERE id=?", [me.id])) });
       return true;
     }
-    // 지원자 설정 > 내 정보 수정: 비밀번호를 먼저 확인하고(password-check), 이름·비밀번호를 함께 저장한다(account).
+    // 기존 비밀번호 확인 요청과 지원자 계정 정보 저장을 처리한다.
     if (action === "password-check" && req.method === "POST") {
       const me = requireUser(req, "worker");
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
@@ -161,7 +161,9 @@ function createMobileAuth(db, { authLimit }) {
       if (!social) {
         if (!authLimit(me.id + ":password")) throw httpError(429, "15분 뒤 다시 시도해 주세요.");
         if (typeof input.currentPassword !== "string" || !(await verifyPassword(input.currentPassword, me.password_hash)))
-          throw httpError(403, "현재 비밀번호가 올바르지 않아요.");
+          throw httpError(403, "현재 비밀번호가 일치하지 않습니다.");
+        if (Object.hasOwn(input, "newPasswordAgain") && newPassword !== input.newPasswordAgain)
+          throw httpError(400, "새 비밀번호가 일치하지 않습니다.");
         if (newPassword) validateSignupPassword(newPassword, me.username);
       }
       const hash = newPassword ? await passwordHash(newPassword) : null;

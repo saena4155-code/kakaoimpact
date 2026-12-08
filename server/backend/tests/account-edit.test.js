@@ -32,7 +32,14 @@ test("worker edits name and password after checking the current password", async
     await assert.rejects(call("password-check", "POST", { password: current + "x" }), /올바르지/);
     assert.deepEqual(await call("password-check", "POST", { password: current }), { ok: true });
 
-    await assert.rejects(call("account", "PUT", { currentPassword: current + "x", nickname: "새이름" }), /올바르지/);
+    const next = current + "a";
+    await assert.rejects(call("account", "PUT", {
+      currentPassword: current + "x", nickname: "새이름", newPassword: next, newPasswordAgain: next,
+    }), { message: "현재 비밀번호가 일치하지 않습니다." });
+    await assert.rejects(call("account", "PUT", {
+      currentPassword: current, nickname: "새이름", newPassword: next, newPasswordAgain: next + "x",
+    }), { message: "새 비밀번호가 일치하지 않습니다." });
+    assert.deepEqual(await call("password-check", "POST", { password: current }), { ok: true });
     await assert.rejects(call("account", "PUT", { currentPassword: current, nickname: "새" }), /2~24자/);
     assert.equal(me().nickname, "원래이름");
 
@@ -41,8 +48,9 @@ test("worker edits name and password after checking the current password", async
     assert.equal(nameOnly.passwordChanged, false);
     assert.equal(db.get("SELECT COUNT(*) AS n FROM mobile_sessions").n, 2);
 
-    const next = makePassword();
-    const both = await call("account", "PUT", { currentPassword: current, nickname: "바뀐 이름", newPassword: next });
+    const both = await call("account", "PUT", {
+      currentPassword: current, nickname: "바뀐 이름", newPassword: next, newPasswordAgain: next,
+    });
     assert.equal(both.user.nickname, "바뀐 이름");
     assert.equal(both.passwordChanged, true);
     assert.equal(db.get("SELECT COUNT(*) AS n FROM mobile_sessions").n, 1, "다른 기기 로그인은 끝난다");

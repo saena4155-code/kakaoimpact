@@ -1974,27 +1974,19 @@ async function run(action, el) {
         alert("문의할 내용과 문제가 발생한 화면을 고루다 운영 담당자에게 알려 주세요.");
         break;
       case "worker-account-edit": {
-        // 지원자 설정 > 내 정보 수정: ① 비밀번호 확인 → ② 이름 또는 별명 · 비밀번호 변경
         const social = S.user.socialLogin;
         const dialog = document.createElement("dialog");
         dialog.className = "gw-withdraw-dialog gw-account-dialog";
         dialog.setAttribute("aria-labelledby", "gw-account-title");
-        let currentPassword = "";
         const closeButton = '<button type="button" class="btn outline" data-close-account>닫기</button>';
-        const editForm = () => {
-          dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
+        dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
             <label class="field">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required autocomplete="nickname" value="${h(S.user.nickname)}"></label>
-            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend><p class="sub">바꾸지 않으려면 비워 두세요. 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
+            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend>
+              <label class="field">현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+              <p class="sub">비밀번호를 유지하려면 아래 두 칸을 비워 두세요. 새 비밀번호는 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
               <label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" maxlength="15"></label>
               <label class="field">새 비밀번호 확인<input type="password" name="newPasswordAgain" autocomplete="new-password" maxlength="15"></label></fieldset>`}
             <p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button>${closeButton}</form>`;
-          dialog.querySelector('[name="nickname"]').focus();
-        };
-        const checkForm = () => {
-          dialog.innerHTML = `<form id="worker-account-check"><h2 id="gw-account-title">내 정보 수정</h2><p class="sub">정보를 고치려면 비밀번호를 한 번 더 적어 주세요.</p>
-            <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
-            <p class="error" role="alert"></p><button type="submit" class="btn">확인</button>${closeButton}</form>`;
-        };
         dialog.addEventListener("click", (event) => {
           if (event.target.closest("[data-close-account]")) dialog.close();
         });
@@ -2009,14 +2001,7 @@ async function run(action, el) {
           button.disabled = true;
           alertBox.textContent = "";
           try {
-            if (form.id === "worker-account-check") {
-              await post("/api/mobile/password-check", { password: data.password });
-              currentPassword = data.password;
-              editForm();
-              return;
-            }
-            if ((data.newPassword || "") !== (data.newPasswordAgain || "")) throw new Error("새 비밀번호가 서로 달라요.");
-            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify({ currentPassword, nickname: data.nickname, newPassword: data.newPassword || "" }) });
+            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify(data) });
             S.user = { ...S.user, ...saved.user };
             dialog.close();
             render();
@@ -2027,11 +2012,8 @@ async function run(action, el) {
             if (button.isConnected) button.disabled = false;
           }
         });
-        if (social) editForm();
-        else checkForm();
         app.append(dialog);
         dialog.showModal();
-        if (social) dialog.querySelector('[name="nickname"]').focus();
         break;
       }
       case "visit-questions":
