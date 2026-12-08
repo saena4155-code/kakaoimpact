@@ -1898,7 +1898,8 @@ async function run(action, el) {
           }
           el.setAttribute("aria-checked", String(enabled));
           el.querySelector(".gw-catalog-state").textContent = enabled ? "켜짐" : "꺼짐";
-          feedback.textContent = enabled ? "전체 전시 보기 설정을 켰어요." : "전체 전시 보기 설정을 껐어요.";
+          // 스위치 모양으로 켜고 끈 게 보이니 완료 문구는 따로 띄우지 않는다(실패할 때만 안내).
+          feedback.textContent = "";
         } catch (err) {
           feedback.textContent = err.message === "NOT_FOUND"
             ? "연결된 서버에서 전시 탐색 설정을 찾을 수 없어요. 서버 업데이트가 필요해요."
