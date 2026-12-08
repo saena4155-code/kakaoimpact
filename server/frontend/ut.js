@@ -292,16 +292,22 @@ async function loadProposals() {
 let candidateOrigin;
 let copyToastTimer;
 
-async function copyLink(url, message = "링크가 복사되었어요.") {
-  await navigator.clipboard.writeText(url);
+// Figma 225:2573 Toast(노랑 알약) — 링크 공유·복사 뒤 버튼 위에 5초 동안 보인다.
+const LINK_TOAST_MS = 5000;
+function showLinkToast(message) {
   const toast = document.getElementById("link-copy-toast");
+  if (!toast) return;
   clearTimeout(copyToastTimer);
   toast.classList.add("is-visible");
   toast.textContent = message;
   copyToastTimer = setTimeout(() => {
     toast.classList.remove("is-visible");
     toast.textContent = "";
-  }, 3000);
+  }, LINK_TOAST_MS);
+}
+async function copyLink(url, message = "링크가 복사되었어요.") {
+  await navigator.clipboard.writeText(url);
+  showLinkToast(message);
 }
 
 function rememberCandidateOrigin() {
@@ -1492,6 +1498,7 @@ async function run(action, el) {
               text: "고루다에서 함께 전시를 골라요! 참여 코드: " + el.dataset.code,
               url,
             });
+            showLinkToast("링크가 공유되었어요.");
           } catch (e) {
             if (e.name !== "AbortError") throw e;
           }
