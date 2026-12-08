@@ -495,7 +495,11 @@ function home() {
       <button type="button" class="ds-table-row" data-action="page" data-value="groupSettings">${icon("filter", "gw-home-row-icon")}<span>그룹 설정</span>${arrow}</button><hr>
       <button type="button" class="ds-table-row" data-action="worker-group-history">${icon("folder", "gw-home-row-icon")}<span>지난 방문 기록</span>${arrow}</button></div></section>`;
   return `<section class="gw-home">${hero}${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}
+    <div data-home-activity-error${S.homeActivityError ? "" : " hidden"}>${homeActivityError(S.homeActivityError)}</div>
     ${voteSection}${inviteSection}${replyCard}${manage}${hasMembers && !vote ? browse : ""}</section>`;
+}
+function homeActivityError(message) {
+  return message ? `<p role="alert">${h(message)}</p><button type="button" class="ds-btn ds-btn-mid" data-action="retry-home-activity">다시 불러오기</button>` : "";
 }
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupQrView(group) {
@@ -555,6 +559,7 @@ async function loadHomeActivity() {
   const groupId = S.groupId;
   const user = S.user;
   const current = () => request === activityRequest && S.groupId === groupId && S.user === user;
+  S.homeActivityError = "";
   if (S.homeActivity?.groupId !== groupId) S.homeActivity = null;
   if (!groupId || S.user?.role !== "worker") return;
   const group = S.groups.find((item) => item.id === groupId);
@@ -563,13 +568,17 @@ async function loadHomeActivity() {
     try { const qr = await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr"); if (current()) S.groupQr = {id,...qr}; }
     catch (err) { if (current()) S.groupQr = {id,error:err.message}; }
   }
-  const data = await api("/api/ut/sessions").catch(() => null);
+  const unavailable = (error) => {
+    if (current()) S.homeActivityError = error.message;
+    return null;
+  };
+  const data = await api("/api/ut/sessions").catch(unavailable);
   if (!data || !current()) return;
   const { items } = data;
   const votes = items.filter((item) => item.groupId === groupId);
   const vote = votes.find((item) => item.status === "open") || votes[0];
   if (!vote) { S.homeActivity = null; return; }
-  const detail = await api("/api/play/sessions/" + encodeURIComponent(vote.id)).catch(() => null);
+  const detail = await api("/api/play/sessions/" + encodeURIComponent(vote.id)).catch(unavailable);
   if (!detail || !current()) return;
   const schedule = detail.visitSchedule;
   const visit = detail.decision?.decision === "visit" && (!schedule || schedule.status === "planned") ? detail.visitCard : null;
@@ -1399,6 +1408,8 @@ function render() {
   app.innerHTML =
     (S.user && !groupScreen && !participantFind && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw","workerAlerts","proposals"].includes(S.page) && !(worker && ["home", "search", "detail", "groups", "groupHistory"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
+    (S.groupsError && S.user?.role === "worker" && ["home","groups"].includes(S.page) ? btn("그룹 다시 불러오기", "retry-groups", "outline") : "") +
+    (!S.user && S.token && S.error ? btn("로그인 상태 다시 확인", "retry-session-check", "outline") : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
     detailActions + (showNav ? nav() : "") +
@@ -1457,6 +1468,20 @@ async function run(action, el) {
     switch (action) {
       case "retry-search":
         await search();
+        break;
+      case "retry-groups":
+        el.disabled = true;
+        await loadGroups();
+        if (S.page === "home") await loadHomeActivity();
+        if (el.isConnected) render();
+        break;
+      case "retry-home-activity":
+        el.disabled = true;
+        await refreshLiveWorker(new Set(["visit"]));
+        if (el.isConnected) el.disabled = false;
+        break;
+      case "retry-session-check":
+        location.reload();
         break;
       case "session-filter":
         S.sessionFilter = v;
@@ -2612,6 +2637,32 @@ async function refreshLiveWorker(types) {
       if (!homeView?.isConnected || S.page !== "home" || S.groupId !== groupId || S.user !== worker) return;
       const template = document.createElement("template");
       template.innerHTML = home();
+      const oldHero = homeView.querySelector(".gw-home-hero");
+      const newHero = template.content.querySelector(".gw-home-hero");
+      if (oldHero && newHero) {
+        if (oldHero.classList.contains("is-exhibition") !== newHero.classList.contains("is-exhibition")) {
+          oldHero.replaceWith(newHero);
+        } else {
+          for (const selector of [".gw-home-cover", ".ds-card-hero-text"]) {
+            const before = oldHero.querySelector(selector);
+            const after = newHero.querySelector(selector);
+            if (before && after && !before.isEqualNode(after)) before.replaceWith(after);
+          }
+        }
+      }
+      const activityError = homeView.querySelector("[data-home-activity-error]");
+      if (activityError) {
+        const message = homeActivityError(S.homeActivityError);
+        if (activityError.innerHTML !== message) activityError.innerHTML = message;
+        activityError.hidden = !message;
+      }
+      const reply = homeView.querySelector("#gw-home-reply");
+      const oldInvite = homeView.querySelector('[aria-labelledby="gw-home-invite"]');
+      const newInvite = template.content.querySelector('[aria-labelledby="gw-home-invite"]');
+      if (oldInvite && !newInvite) oldInvite.remove();
+      else if (!oldInvite && newInvite) homeView.insertBefore(newInvite, reply);
+      else if (oldInvite && newInvite && !oldInvite.isEqualNode(newInvite) &&
+        !oldInvite.contains(document.activeElement)) oldInvite.replaceWith(newInvite);
       const selector = '[aria-labelledby="gw-home-vote"]';
       const before = homeView.querySelector(selector);
       const after = template.content.querySelector(selector);
@@ -2626,7 +2677,7 @@ async function refreshLiveWorker(types) {
         } else before.replaceWith(after);
       }
       else if (before && !after) before.remove();
-      else if (after && !before) homeView.insertBefore(after, homeView.querySelector('#gw-home-reply'));
+      else if (after && !before) homeView.insertBefore(after, homeView.querySelector('[aria-labelledby="gw-home-invite"]') || reply);
     } else if (S.page === "home" && S.homeActivity && !S.homeActivity.visit) {
       const activity = S.homeActivity;
       const detail = await api("/api/play/sessions/" + encodeURIComponent(activity.id));
@@ -2678,10 +2729,12 @@ function rememberScreen() {
     activeScreen = ++screenIndex;
     const method = old ? "pushState" : "replaceState";
     const url = new URL(location.href);
-    const mainViews = { home: "", groups: "#groups", search: "#exhibitions", sessions: "#votes" };
+    const mainViews = { home: "", groups: "#groups", search: "#exhibitions", sessions: "#votes", profile: "#profile" };
     if (S.user.role === "worker") {
       if (Object.hasOwn(mainViews, S.page)) url.hash = mainViews[S.page];
       else if (S.page === "detail" && S.current?.id) url.hash = "exhibition=" + encodeURIComponent(S.current.id);
+      else if (S.page === "resultDetail" && /^[0-9a-f-]{36}$/i.test(S.results?.id || ""))
+        url.hash = "result=" + encodeURIComponent(S.results.id);
       else if (isGroupManage() && S.groupId)
         url.hash = (S.page === "groupMembers" ? "group-members=" : "group-settings=") + encodeURIComponent(S.groupId);
     }
@@ -2799,7 +2852,6 @@ window.addEventListener("storage", (event) => {
       S.page = "sessions";
       S.error = error.message;
     }
-    history.replaceState(null, "", location.pathname + location.search);
   }
   const withdrawalReturn = initialQuery.get("withdraw") === "1";
   const priorWithdrawalUser = withdrawalReturn ? sessionStorage.getItem("gw_withdraw_user") : null;

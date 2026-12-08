@@ -423,7 +423,7 @@ function messagesTab() {
   };
   const list = (P.home?.messages || [])
     .map(
-      (m) => `<li class="pl-inbox-message${m.readAt ? "" : " is-new"}">
+      (m) => `<li class="pl-inbox-message${m.readAt ? "" : " is-new"}" data-message-id="${h(m.id)}">
       <time class="pl-inbox-date" datetime="${h(m.createdAt)}">${h(dotDate(m.createdAt))}</time>
       <div class="pl-message-bubble${m.event && m.card ? " has-event" : ""}"><div class="pl-message-copy"><small><span class="ds-icon ds-icon-message" aria-hidden="true"></span>지원자님이 메시지를 보냈어요</small><p>${h(m.text)}</p></div>
       ${m.event && m.card ? `<button class="pl-message-event" data-act="message-detail" data-id="${h(m.id)}"><span class="pl-message-thumb">${photoOrEmpty(m.event.image)}</span><strong>${h(m.event.title)}</strong><img class="pl-message-arrow" src="/icons/icon-right.svg" width="24" height="24" alt=""></button>` : ""}</div>
@@ -818,9 +818,16 @@ async function refreshHomeNotifications() {
         for (const selector of [...content, ":scope > header", ".pl-visit-banner"]) {
           const child = current.querySelector(selector);
           const replacement = updated.querySelector(selector);
-          if (child?.contains(document.activeElement)) continue;
+          if (child?.contains(document.activeElement) && !child.matches(".pl-inbox")) continue;
           if (selector === ".pl-ready-cards" && child && replacement) {
             GorudaRuntime.reconcile(child, replacement.children, (node) => node.dataset.id || node.className);
+          } else if (child?.matches(".pl-inbox") && replacement?.matches(".pl-inbox")) {
+            GorudaRuntime.reconcile(child, replacement.children, (node) => node.dataset.id || node.className,
+              (previous, next) => {
+                if (!previous.matches(".pl-list")) return false;
+                GorudaRuntime.reconcile(previous, next.children, (node) => node.dataset.messageId);
+                return true;
+              });
           } else if (child && replacement && !child.isEqualNode(replacement)) child.replaceWith(replacement);
           else if (child && !replacement) child.remove();
           else if (!child && replacement) current.insertBefore(replacement, current.querySelector(":scope > section"));

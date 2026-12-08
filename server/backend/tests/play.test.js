@@ -146,7 +146,14 @@ test("실시간 변경은 인증된 그룹에만 전송되고 투표 제출 후 
       page = await context.newPage();
       await page.goto(base + "/main");
       await page.evaluate((value) => sessionStorage.setItem("gw_token", value), token);
+      let failActivity = true;
+      await page.route("**/api/ut/sessions", (route) => failActivity && route.request().method() === "GET"
+        ? route.fulfill({status:503, json:{error:"일시적인 오류"}}) : route.continue());
       await page.reload();
+      const retryActivity = page.getByRole("button", {name:"다시 불러오기", exact:true});
+      await retryActivity.waitFor();
+      failActivity = false;
+      await retryActivity.press("Enter");
       await page.locator(".gw-home-progress").waitFor();
       await page.locator(".gw-home-progress").evaluate((node) => { node.dataset.testMarker = "keep"; });
     }
