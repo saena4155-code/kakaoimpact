@@ -11,20 +11,65 @@ const urlKey = value => {
   if (!URL.canParse(value)) return "";
   const url = new URL(value);
   url.hash = "";
-  for (const name of [...url.searchParams.keys()]) if (/^utm_/i.test(name)) url.searchParams.delete(name);
+  for (const name of [...url.searchParams.keys()])
+    if (/^utm_/i.test(name) || url.hostname === "culture.seoul.go.kr" && name === "menuNo") url.searchParams.delete(name);
   url.searchParams.sort();
   return url.href;
 };
 
+// Official detail pages confirm the title, date range, and specific room listed by the portal.
+const verifiedPortalListings = [
+  ["권병준내마음속에너는","2026-06-11","2027-05-16","158044","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1538201"],
+  ["보편타당한당신","2026-06-25","2027-04-11","158239","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1549929"],
+  ["린허쉬만리슨나의나들","2026-10-21","2027-02-21","159756","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1559068"],
+  ["탈피하지못하는뱀은","2026-11-05","2027-02-28","159988","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1604602"],
+  ["기계적시선접촉하여보기","2026-10-28","2026-12-20","159987","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1597041"],
+  ["나무의비밀","2026-11-03","2027-09-19","160085","https://craftmuseum.seoul.go.kr/exhibit/plan/view/199"],
+  ["육아가족의성장","2026-11-06","2027-03-28","160144","https://museum.seoul.go.kr/sulm/board/NR_boardView.do?bbsCd=1002&seq=20261104133629673"],
+  ["요모조모이슬기","2026-11-26","2027-02-28","160261","https://sema.seoul.go.kr/kr/whatson/exhibition/detail?exNo=1596752"],
+];
+
+function titleVariants(value) {
+  const raw = String(value || "").normalize("NFKC");
+  const withoutPrefix = raw.replace(/^(?:\s*\[[^\]]+\])+\s*(?=\S)/u,"");
+  const quoted = [...raw.matchAll(/[《〈「『“]([^》〉」』”]+)[》〉」』”]/gu)].map(match => match[1]);
+  return [...new Set([withoutPrefix,...quoted].flatMap(text => [
+    normalize(text), normalize(text.replace(/(?<=\p{Script=Hangul})[\s:–—-]+[A-Za-z][A-Za-z\s:,.!?'-]*$/u,"")),
+  ]).filter(key => key.length >= 6))];
+}
+
 function identity(fields, facility, venue = {}) {
+  const title = normalize(val(fields, "title"));
+  const location = normalize(val(fields, "venue"));
+  const url = urlKey(publicExhibitionDetailUrl(val(fields, "eventUrl")) || "");
+  // The organizer confirms that these two listings refer to the same DDP gallery.
+  // Scope the correction to these dated detail URLs, not other DDP exhibitions.
+  const verifiedDdpListing = val(fields, "start") === "2026-11-20" && val(fields, "end") === "2027-01-29" &&
+    title.includes("가장긴시작thelongestbeginning") &&
+    (url === "https://science.seoul.go.kr/special/special/read?menuId=67&progMstId=2422" && location === "ddp동대문디자인플라자" ||
+     url === "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=160197" &&
+     location === "동대문디자인플라자ddp뮤지엄3층둘레길갤러리");
+  // https://soma.kspo.or.kr/dspy/display/240 lists the dates and the second gallery.
+  const verifiedSomaListing = val(fields,"start") === "2026-10-09" && val(fields,"end") === "2027-05-30" &&
+    title.includes("군락여섯개의뜰") && (
+      url === "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=160194" && location === "소마미술관" ||
+      location === "소마미술관2관" && val(fields,"eventUrl") === "https://soma.kspo.or.kr/main" ||
+      url === "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=159729" && location === "소마미술관2관기획전시실");
+  const verifiedPortal = verifiedPortalListings.find(([name,start,end,code,official]) =>
+    val(fields,"start") === start && val(fields,"end") === end && title.includes(name) &&
+    (url === urlKey(official) || url === "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=" + code));
   return {
-    title: normalize(val(fields, "title")), region: regionKey(val(fields, "region")),
-    venue: normalize(val(fields, "venue")), facility, room: normalize(venue.subVenue),
+    verifiedPortal: verifiedPortal?.[3],
+    title: verifiedDdpListing ? "가장긴시작thelongestbeginning" : verifiedSomaListing ? "군락여섯개의뜰" : title,
+    variants: titleVariants(val(fields,"title")),
+    region: regionKey(val(fields, "region")),
+    venue: location, facility: verifiedDdpListing ? "csv:F004" : verifiedSomaListing ? "csv:F145" : facility,
+    room: verifiedDdpListing ? "뮤지엄3층둘레길갤러리" : verifiedSomaListing ? "2관기획전시실" : normalize(venue.subVenue),
     unresolved: /^(?:미정|미확인|정보미확인|전시장|전시실|온라인|기타장소)$/.test(normalize(val(fields, "venue"))) ||
       ["unresolved", "online"].includes(venue.kind),
     needsVenueEvidence: venue.kind === "review",
     start: val(fields, "start"), end: val(fields, "end"), address: val(fields, "address"),
-    url: urlKey(publicExhibitionDetailUrl(val(fields, "eventUrl")) || ""),
+    url,
     image: urlKey(val(fields, "image")), organizer: normalize(val(fields, "venueOperatorName")),
     cancelled: val(fields, "exhibitionStatus") === "cancelled",
     supported: isSupportedExhibition(val(fields, "region"),val(fields, "genre"),val(fields, "title")),
@@ -32,19 +77,31 @@ function identity(fields, facility, venue = {}) {
 }
 
 function compare(a, b) {
-  if (!a.title || a.title !== b.title) return "";
+  if (a.verifiedPortal && a.verifiedPortal === b.verifiedPortal && a.region === "서울" && b.region === "서울")
+    return "confirmed";
+  const exactTitle = a.title && a.title === b.title;
+  const variant = !exactTitle && a.start === b.start && a.end === b.end &&
+    [a.start,a.end].every(validDay) && a.variants.some(key => b.variants.includes(key));
+  if (!exactTitle && !variant) return "";
+  const sameFacility = a.facility && a.facility === b.facility;
+  const sameVenue = a.venue && a.venue === b.venue;
+  const sameDetail = a.url && a.url === b.url;
+  const sameImage = a.image && a.image === b.image;
+  const relatedVenue = a.venue && b.venue && Math.min(a.venue.length,b.venue.length) >= 4 &&
+    (a.venue.startsWith(b.venue) || b.venue.startsWith(a.venue));
+  if (variant && !(sameFacility || sameVenue || sameDetail || relatedVenue)) return "";
   if (a.region && b.region && a.region !== b.region ||
-      a.facility && b.facility && a.facility !== b.facility ||
+      a.facility && b.facility && a.facility !== b.facility && !relatedVenue ||
       a.room && b.room && a.room !== b.room ||
       a.address && b.address && !addressAgrees(a.address, b.address)) return "";
   if ([a.start, a.end, b.start, b.end].every(validDay) &&
       (a.start !== b.start || a.end !== b.end)) return "";
   if (![a.start, a.end, b.start, b.end].every(validDay) || a.start > a.end || !a.region ||
       !b.region || a.unresolved || b.unresolved) return "review";
-  const roomAgrees = a.room === b.room || a.url && a.url === b.url;
-  const sameFacility = a.facility && a.facility === b.facility;
-  const sameVenue = a.venue && a.venue === b.venue;
-  const corroborated = a.url && a.url === b.url || a.image && a.image === b.image ||
+  if (a.facility && b.facility && a.facility !== b.facility) return "review";
+  if (variant && !(sameDetail || sameImage && (sameFacility || sameVenue))) return "review";
+  const roomAgrees = a.room === b.room || sameDetail;
+  const corroborated = sameDetail || sameImage ||
     a.organizer && a.organizer === b.organizer || a.address && b.address;
   if ((a.needsVenueEvidence || b.needsVenueEvidence) && !(sameVenue && corroborated)) return "review";
   return roomAgrees && (sameFacility || sameVenue && (a.venue.length >= 4 || corroborated)) ? "confirmed" : "review";
@@ -80,7 +137,9 @@ function rank(a, b) {
 function plan(db) {
   const groups = new Map(), reviews = [], byTitle = new Map();
   for (const row of readCandidates(db).sort(rank)) {
-    const peers = byTitle.get(row.identity.title) || [];
+    const keys = new Set([row.identity.title,...row.identity.variants]);
+    if (row.identity.verifiedPortal) keys.add("verified-portal:" + row.identity.verifiedPortal);
+    const peers = [...new Set([...keys].flatMap(key => byTitle.get(key) || []))];
     const matching = peers.filter(group => group.every(member => member.identity.cancelled === row.identity.cancelled &&
       member.identity.supported === row.identity.supported &&
       compare(member.identity,row.identity) === "confirmed"));
@@ -89,10 +148,10 @@ function plan(db) {
       for (const group of peers)
         if (group.some(member => compare(member.identity,row.identity))) reviews.push([group[0].id,row.id]);
       const group = [row];
-      peers.push(group);
       groups.set(row.id,group);
-      byTitle.set(row.identity.title,peers);
     }
+    const group = matching.length === 1 ? matching[0] : groups.get(row.id);
+    for (const key of keys) byTitle.set(key,[...(byTitle.get(key) || []),group]);
   }
   return {groups,reviews};
 }

@@ -6,6 +6,21 @@ const { createEvents } = require("../events");
 const { reconcile } = require("../exhibition-duplicates");
 const { recordExternal, existingExternalId } = require("../seoul-portal");
 
+test("부제와 주최기관 표기가 다른 전시는 별도 근거와 기간을 확인한다", () => {
+  const {compare,identity} = require("../exhibition-duplicates");
+  const base = {region:"서울",genre:"전시",venue:"예술미술관",start:"2035-01-01",end:"2035-02-01"};
+  const make = (values, room) => identity(Object.fromEntries(Object.entries({...base,...values})
+    .map(([key,value]) => [key,{value}])), "fixture:venue", {subVenue:room});
+  const title = "도시를 바라보는 또 다른 방법";
+  const image = "https://museum.example/posters/city.jpg";
+  const first = make({title:"[예술미술관 기획전] 《"+title+"》",image},"1전시실");
+  const other = {title:title+" A New Way to See the City"};
+  assert.equal(compare(first,make(other,"1전시실")),"review");
+  assert.equal(compare(first,make({...other,image},"1전시실")),"confirmed");
+  assert.equal(compare(first,make({...other,image},"2전시실")),"");
+  assert.equal(compare(first,make({...other,image,start:"2035-01-03"},"1전시실")),"");
+});
+
 test("동일 전시만 대표 카드로 통합하고 기존 ID 및 저장 정보를 보존한다", t => {
   const db = openDatabase(":memory:");
   t.after(() => db.close());
