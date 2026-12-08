@@ -11,7 +11,7 @@ const { handler } = require("../server");
 const { config } = require("../config");
 const { createMedia } = require("../media");
 const { migrateMedia } = require("../media-migrate");
-const { presign, signHeaders } = require("../s3");
+const { presign, signHeaders, createS3 } = require("../s3");
 const { cachePosters } = require("../poster-cache");
 
 const ORIGIN = "http://localhost:" + config.port;
@@ -25,7 +25,7 @@ function fakeS3() {
     objects,
     endpointOrigin: "https://bucket.s3.ap-southeast-2.amazonaws.com",
     async presignPut(key) { return "https://bucket.s3.ap-southeast-2.amazonaws.com/" + key + "?X-Amz-Signature=put"; },
-    async presignGet(key) { return "https://bucket.s3.ap-southeast-2.amazonaws.com/" + key + "?X-Amz-Signature=get"; },
+    async presignGet(key, { date = new Date(), expires = 600 } = {}) { return { url: "https://bucket.s3.ap-southeast-2.amazonaws.com/" + key + "?X-Amz-Signature=get", until: date.getTime() + expires * 1000 }; },
     async put(key, body) { objects.set(key, Buffer.from(body)); },
     async head(key) { const o = objects.get(key); return o ? { size: o.length } : null; },
     async firstBytes(key, n = 16) { return objects.get(key).subarray(0, n); },
@@ -155,6 +155,8 @@ test("S3 모드: /media는 S3 주소로 넘기고, 예전 data URL은 받은 즉
     const redirect = await t.call("GET", "/media/" + start.id);
     assert.equal(redirect.status, 302);
     assert.match(redirect.headers.location, /X-Amz-Signature=get$/);
+    const maxAge = Number(/max-age=(\d+)/.exec(redirect.headers["cache-control"])[1]);
+    assert.ok(maxAge > 0 && maxAge <= 3600, "302는 그 시간 안에서만 저장된다");
     assert.equal((await t.call("POST", "/api/worker/photo-gallery/ev-a", { token, body: { images: [dataUrl(JPEG)] } })).status, 200);
     const stored = t.db.get("SELECT image_data FROM gw_worker_photo_gallery").image_data;
     assert.match(stored, /^media:/);
@@ -231,4 +233,17 @@ test("포스터 보관: 받은 포스터는 S3에 두고, 실패하면 나중에
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("한 시간 안에서는 같은 사진 주소가 나오고, 브라우저가 오래 저장하도록 알려 준다", async () => {
+  const s3 = createS3({ bucket: "bucket", region: "ap-southeast-2", credentials: async () => ({ accessKeyId: "AKID", secretAccessKey: "secret", sessionToken: "tok", expires: Date.now() + 6 * 3600e3 }) });
+  const hour = new Date(Math.floor(Date.now() / 3600e3) * 3600e3);
+  const opts = { expires: 7200, date: hour, cacheControl: "private, max-age=31536000, immutable" };
+  const a = await s3.presignGet("media/x.jpg", opts);
+  const b = await s3.presignGet("media/x.jpg", opts);
+  assert.equal(a.url, b.url);
+  assert.match(a.url, /response-cache-control=private%2C%20max-age%3D31536000%2C%20immutable/);
+  assert.equal(a.until, hour.getTime() + 7200e3);
+  const short = await createS3({ bucket: "bucket", region: "ap-southeast-2", credentials: async () => ({ accessKeyId: "A", secretAccessKey: "s", expires: hour.getTime() + 60e3 }) }).presignGet("media/x.jpg", opts);
+  assert.equal(short.until, hour.getTime() + 60e3, "임시 자격 증명이 먼저 끝나면 그때까지만 유효");
 });

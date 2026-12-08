@@ -1206,7 +1206,7 @@ body:has(.pl-sheet-backdrop.is-center) {
   --gw-home-w: min(100vw, var(--gw-design-width, 402px));
   background:
     linear-gradient(color-mix(in srgb, var(--ds-white) 10.2%, transparent), color-mix(in srgb, var(--ds-white) 10.2%, transparent)),
-    url("/icons/home-landscape.png") left 0 top calc(var(--gw-home-w) * -0.4056) / 123.61% auto no-repeat,
+    url("/icons/home-landscape.webp") left 0 top calc(var(--gw-home-w) * -0.4056) / 123.61% auto no-repeat,
     var(--ds-yellow-100);
 }
 .pl-page.goruda-landscape {

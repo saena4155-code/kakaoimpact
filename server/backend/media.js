@@ -15,7 +15,8 @@ const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const TOKEN_RE = /^media:([A-Za-z0-9_-]{22})$/;
 const URL_RE = /^\/media\/([A-Za-z0-9_-]{22})$/;
 const DATA_RE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 function sniff(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
@@ -174,8 +175,15 @@ function createMedia(db, { storage = "db", s3 = null, secret = crypto.randomByte
     const media = row(id);
     if (!media || media.status !== "ready") throw httpError(404, "NOT_FOUND");
     if (media.storage === "s3") {
-      const url = await s3.presignGet(media.object_key, { expires: 600 });
-      res.writeHead(302, { Location: url, "Cache-Control": "private, max-age=300", "Referrer-Policy": "no-referrer" });
+      // 서명 시각을 정각으로 맞춰 한 시간 동안 같은 주소를 준다. 그래야 새로고침해도 브라우저가
+      // 저장해 둔 사진을 그대로 쓰고 S3에서 다시 받지 않는다. 주소는 정각부터 2시간 유효하고,
+      // 이 안내(302)는 그 시간 안에서만 브라우저에 저장되게 한다(만료 10분 전까지).
+      const now = Date.now();
+      const start = Math.floor(now / HOUR) * HOUR;
+      const { url, until } = await s3.presignGet(media.object_key, {
+        expires: 2 * HOUR / 1000, date: new Date(start), cacheControl: "private, max-age=31536000, immutable" });
+      const maxAge = Math.max(0, Math.floor((Math.min(start + HOUR, until - 10 * 60 * 1000) - now) / 1000));
+      res.writeHead(302, { Location: url, "Cache-Control": `private, max-age=${maxAge}`, "Referrer-Policy": "no-referrer" });
       return res.end();
     }
     const blob = db.get("SELECT data FROM gw_media_blobs WHERE id=?", [id])?.data;

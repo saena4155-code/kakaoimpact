@@ -217,10 +217,11 @@ function headerView() {
   </header>`;
 }
 
+// 캐릭터는 가벼운 멈춘 그림을 먼저 보여 주고, 움직이는 WebP를 다 받으면 바꿔 끼운다(아래 "load" 처리).
+// '동작 줄이기'를 켠 기기는 멈춘 그림 그대로 둔다. 움직이는 그림을 바꾸면 ?v= 숫자를 올린다(서비스워커가 아이콘을 오래 저장).
+const MOVING_VERSION = "?v=3";
 const waveCharacter = (label) => `<picture class="pl-wave-character">
-  <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-character.png">
-  <source type="image/webp" srcset="/icons/goruda-wave.webp">
-  <img src="/icons/goruda-character.png" width="320" height="320" alt="${h(label)}">
+  <img src="/icons/goruda-character.png" data-moving="/icons/goruda-wave.webp${MOVING_VERSION}" width="320" height="320" alt="${h(label)}">
 </picture>`;
 // Figma 565-2425 홈 캐릭터: 움직이는 WebP, '동작 줄이기'를 켠 기기에는 멈춘 그림
 const HOME_ART = {
@@ -230,9 +231,7 @@ const HOME_ART = {
 const homeCharacter = (key, label) => {
   const [moving, still, size] = HOME_ART[key];
   return `<picture class="pl-home-character is-${key}">
-  <source media="(prefers-reduced-motion: reduce)" srcset="/icons/${still}">
-  <source type="image/webp" srcset="/icons/${moving}">
-  <img src="/icons/${still}" width="${size}" height="${size}" alt="${h(label)}">
+  <img src="/icons/${still}" data-moving="/icons/${moving}${MOVING_VERSION}" width="${size}" height="${size}" alt="${h(label)}">
 </picture>`;
 };
 const homeBubble = (text) => `<div class="goruda-bubble pl-home-bubble" aria-live="polite"><h1>${h(text)}</h1></div>`;
@@ -252,9 +251,7 @@ function homeTab() {
     return `<section class="pl-empty-state pl-character-home">${homeBubble(d.groups?.length ? COPY.greeting : COPY.joinFirst)}${waveCharacter("인사하는 고루다 캐릭터")}${joinPrompt}</section>`;
   // Figma '당사자 - 홈'(전시 선택): 말풍선 → 손짓하는 캐릭터(좌우 반전, 카드 뒤) → 반투명 알약 카드. 그룹 추가 버튼은 없다
   return `<section class="pl-section goruda-ready pl-ready-home">${messageHero || `<div class="goruda-bubble pl-home-bubble" aria-live="polite"><h1>${h(COPY.todoTitle)}</h1></div><picture class="pl-ready-character">
-    <source media="(prefers-reduced-motion: reduce)" srcset="/icons/goruda-lets-go.png">
-    <source type="image/webp" srcset="/icons/goruda-lets-go.webp">
-    <img src="/icons/goruda-lets-go.png" width="375" height="375" alt="가자고 손짓하는 고루다 캐릭터">
+    <img src="/icons/goruda-lets-go.png" data-moving="/icons/goruda-lets-go.webp${MOVING_VERSION}" width="375" height="375" alt="가자고 손짓하는 고루다 캐릭터">
   </picture>`}<div class="pl-ready-cards">${activities
     .map(
       (t) => `<button class="pl-ready-card" data-act="open-round" data-id="${h(t.roundId)}">
@@ -697,6 +694,19 @@ function messageView() {
   const m = P.message;
   return `<div class="pl-page"><section class="pl-empty-state"><div class="pl-art" aria-hidden="true">${ART.empty}</div><h1>${h(m.title)}</h1>${m.body ? `<p>${h(m.body)}</p>` : ""}${m.account ? '<a class="pl-primary" href="/main">로그인</a>' : ""}</section></div>`;
 }
+
+// 멈춘 캐릭터 그림이 뜨면 움직이는 그림을 미리 받아 두었다가 다 받은 뒤에 바꾼다.
+// 어떤 화면 갱신 경로로 그려져도 동작하도록 문서 전체의 load를 캡처 단계에서 듣는다.
+document.addEventListener("load", (event) => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.moving) return;
+  const moving = img.dataset.moving;
+  delete img.dataset.moving;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const next = new Image();
+  next.onload = () => { if (img.isConnected) img.src = moving; };
+  next.src = moving;
+}, true);
 
 function render() {
   playLive.start();

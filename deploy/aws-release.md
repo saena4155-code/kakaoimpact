@@ -48,6 +48,32 @@ pm2 restart "$PM2_APP"
 변경 승인 후 `nginx -t`로 확인하고, 승인된 테스트 계정의 브라우저 네트워크 도구에서 스트림이 열린 상태로 heartbeat가 도착하는지 확인한다.
 이벤트는 Node 프로세스 내부에서 전달되므로 앱 인스턴스를 여러 개로 운영할 경우 인스턴스 간 공유 전송 계층이 필요하다.
 
+## 과도한 요청 제한(Nginx)
+
+한 IP가 새로고침을 연달아 보내도 Node가 밀리지 않도록 Nginx에서 IP별 요청 속도와 동시 연결 수를 제한한다. 앱 코드의 로그인·가입 횟수 제한과는 별개다.
+
+1. `/etc/nginx/conf.d/goruda-ratelimit.conf`를 만든다(`http` 블록 안에서 읽히는 위치).
+
+```nginx
+limit_req_zone  $binary_remote_addr zone=goruda_req:10m rate=30r/s;
+limit_conn_zone $binary_remote_addr zone=goruda_conn:10m;
+limit_req_status  429;
+limit_conn_status 429;
+```
+
+2. goruda.kr의 `server` 블록 안, 앱으로 넘기는 `location /`(및 `/api/` 등 `proxy_pass`가 있는 location)에 아래 두 줄을 넣는다.
+
+```nginx
+limit_req  zone=goruda_req burst=120 nodelay;
+limit_conn goruda_conn 40;
+```
+
+3. `sudo nginx -t`가 성공하면 `sudo systemctl reload nginx`로 적용한다. 앱에서 화면 몇 개를 넘겨 보고 `sudo tail -n 50 /var/log/nginx/error.log`에 `limiting requests`가 평소 사용으로 찍히지 않는지 확인한다.
+
+- 한 화면을 처음 열 때 JS·CSS·아이콘을 합쳐 수십 건을 한꺼번에 받으므로 `burst`를 넉넉히 둔다. 같은 와이파이(시설·학교)의 여러 사람은 한 IP로 보이므로, 단체 이용 중 429가 보이면 `rate`와 `burst`를 올린다.
+- Nginx 앞에 로드밸런서나 CDN이 있으면 `$binary_remote_addr`가 그 장비 주소가 되므로 먼저 `real_ip` 설정으로 실제 접속 IP를 받게 한다.
+- 실시간 갱신(`/api/live/main`, `/api/play/live`)은 탭마다 연결 하나를 오래 유지하므로 `limit_conn`이 너무 작으면 끊긴다.
+
 ## 사진 저장소(S3)
 
 사진은 DB 대신 S3에 둔다(`server/backend/media.js`). 액세스 키는 만들지 않고 EC2 인스턴스 역할 권한을 쓴다. 운영 버킷은 `goruda-photos-2026`(시드니)이다. 아래 `BUCKET`은 이 이름으로 바꾼다.

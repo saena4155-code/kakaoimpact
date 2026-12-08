@@ -197,7 +197,7 @@ const STATIC = {
   "/icons/goruda-letter.webp": "icons/goruda-letter.webp",
   "/icons/home-sea.webp": "icons/home-sea.webp",
   // 당사자 홈(Figma '당사자 - 홈') 배경·머리 버튼·아래 탭 아이콘
-  "/icons/home-landscape.png": "icons/home-landscape.png",
+  "/icons/home-landscape.webp": "icons/home-landscape.webp",
   "/icons/goruda-hero-sea.jpg": "icons/goruda-hero-sea.jpg",
   "/icons/goruda-character-stand.png": "icons/goruda-character-stand.png",
   "/icons/goruda-hero-sea.webp": "icons/goruda-hero-sea.webp",

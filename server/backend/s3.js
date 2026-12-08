@@ -113,8 +113,13 @@ function createS3({ bucket, region, credentials = credentialProvider(), fetchImp
       return presign({ method: "PUT", bucket, region, key, credentials: await credentials(), expires, host,
         headers: { "content-type": contentType, "content-length": contentLength } });
     },
-    async presignGet(key, { expires = 600 } = {}) {
-      return presign({ method: "GET", bucket, region, key, credentials: await credentials(), expires, host });
+    // date를 같은 값(예: 정각)으로 주면 그동안 같은 주소가 나와 브라우저 캐시가 그대로 쓰인다.
+    // until: 이 주소가 실제로 유효한 마지막 시각(서명 만료와 임시 자격 증명 만료 중 이른 쪽).
+    async presignGet(key, { expires = 600, date = new Date(), cacheControl } = {}) {
+      const creds = await credentials();
+      const query = cacheControl ? { "response-cache-control": cacheControl } : {};
+      const url = presign({ method: "GET", bucket, region, key, credentials: creds, expires, host, date, query });
+      return { url, until: Math.min(date.getTime() + expires * 1000, creds.expires || Infinity) };
     },
     async put(key, body, contentType, cacheControl = "private, max-age=31536000, immutable") {
       const r = await send("PUT", key, { body, headers: { "content-type": contentType, "content-length": body.length, "cache-control": cacheControl } });
