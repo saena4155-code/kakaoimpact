@@ -29,6 +29,7 @@ function coverage(rows) {
     verified: rows.filter(row => row.verifiedOriginal).length,
     easy: rows.filter(row => row.cached || row.manual).length,
     permissionReview: rows.filter(row => row.status === "source_review").length,
+    aiReview: rows.filter(row => row.status === "ai_review").length,
     cachedPermissionReview: rows.filter(row => row.cached && !row.allowed).length,
   };
 }
@@ -71,7 +72,7 @@ function exhibitionQuality(db,policies,today) {
   const ocr = {complete:0,extracted:0,failed:0,downloadFailed:0,invalidImage:0,executionFailed:0,
     pending,approved:approved.size,rejected:rejected.size,
     last:db.get("SELECT MAX(checked_at) AS at FROM gw_poster_reviews").at};
-  const permission = {confirmed:0,unconfirmed:0,review_required:0,restricted:0,cacheBlocked:0,
+  const permission = {confirmed:0,conditional:0,needs_review:0,unconfirmed:0,review_required:0,restricted:0,aiJudged:0,cacheBlocked:0,
     cacheReusable:0,cacheVisible:0,cacheLinked:0,cacheRestrictionLinked:0,cacheUnlinked:0};
   const korean = {total:0,ko:0,en:0,mixed:0,missing:0,unverified:0,unknown:0,attempted:0,success:0,review:0,
     channels:{website:0,blog:0,press:0,sns:0,other:0}};
@@ -117,6 +118,7 @@ function exhibitionQuality(db,policies,today) {
       if (Object.values(loads(row.poster_result,{}).fields || {}).some(Boolean)) ocr.extracted++;
     }
     permission[policy.permission.state]++;
+    if (policy.permission.judgment) permission.aiJudged++;
     if (policy.cacheReview === "restricted") permission.cacheBlocked++;
     if (policy.cacheVisible) permission.cacheVisible++;
     if (policy.cached && policy.allowed) permission.cacheReusable++;

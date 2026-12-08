@@ -1057,7 +1057,19 @@ function officialExhibitionIntro(e, collapsible = false, moreLabel = "전체보�
   const original = (e.descriptionText ?? val(e, "description"))?.trim();
   const description = exhibitionDescription(original);
   const toggle = collapsible && original?.length > 80;
-  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? `<button type="button" class="gw-text-link" data-action="intro-toggle" data-label="${h(moreLabel)}" aria-expanded="false">${h(moreLabel)}</button>` : ""}</div></section>`;
+  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? `<button type="button" class="gw-text-link" data-action="intro-toggle" data-label="${h(moreLabel)}" aria-expanded="false">${h(moreLabel)}</button>` : ""}${description ? introSource(e) : ""}</div></section>`;
+}
+
+// 전시 설명 원문 출처 한 줄. 원문을 가져온 주소가 있을 때만 보인다.
+function introSource(e) {
+  const fromVerified = e.verifiedSource?.original && e.descriptionText === e.verifiedSource.original;
+  const url = safeHttpUrl((fromVerified && e.verifiedSource.source_url) || e.officialEventUrl || e.publicInstitutionUrl);
+  if (!url) return "";
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  const instHost = safeHttpUrl(e.institution?.official_url || e.publicInstitutionUrl);
+  const sameSite = instHost && new URL(instHost).hostname.replace(/^www\./, "") === host;
+  const label = (sameSite && e.institution?.name) || host;
+  return `<p class="sub intro-source">출처: <a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)}</a></p>`;
 }
 
 function workerEditView() {

@@ -3485,3 +3485,4 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 .wire-vote-sent-character { width: min(125px, 34vw); height: auto; aspect-ratio: 375 / 600; object-fit: contain; }
 /* 지원자 홈 위 캐릭터: 바다 그림 틀(360:420 비율)과 함께 커지고 줄어든다. 높이는 시안 그대로, 가로는 원본 비율, 가운데는 시안 위치 */
 .gw-home-stand { left: 47.22%; inline-size: auto; block-size: 57.14%; aspect-ratio: 640 / 941; translate: -50% 0; object-fit: contain; }
+.goruda-intro .intro-source { margin: 4px 0 0; font-size: 0.8125rem; } .goruda-intro .intro-source a { color: inherit; text-decoration: underline; word-break: break-all; }

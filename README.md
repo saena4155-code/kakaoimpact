@@ -47,7 +47,9 @@ server/
     mobile-auth.js       지원자·참여자 계정(Bearer 토큰)
     ut-routes.js         /api/ut, /api/worker
     play.js              [B] 링크 진입·스티커 응답·방문 결정·당사자 홈·지원자 메시지 읽음/답장
-    easy-description.js  AI 쉬운 설명(기본 OpenAI, Gemini도 선택 가능)
+    easy-description.js  AI 쉬운 설명(기본 OpenAI, Gemini도 선택 가능). 생성 전에 AI가 MCP로 이용 기준을 읽고 판단
+    mcp/source-policy-server.js  저작권·공공누리 기준 문서 MCP 서버(stdio). mcp/client.js는 고루다 서버 쪽 MCP 클라이언트
+    prompts/source-usage-policy.md  전시 원문 이용 기준(법령·공공누리 공식 안내 요약 + 고루다 운영 기준)
     access-community.js  접근성 후기·질문·답변·수정 요청(/api/ut/access-community)
     exhibition-description.js  전시 원문 정리(문의·출처·예매 안내·일정표 잘라내기)
     auth.js, social-oauth.js   이메일·소셜 로그인
@@ -109,8 +111,11 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 - 서버 프로세스마다 워커 하나가 실행됩니다. 같은 SQLite 파일을 쓰는 여러 프로세스는 작업별 실행 토큰으로 소유권을 확인합니다. 작업 임대는 60초이며 정상 실행 중 10초마다 갱신합니다. 세 번째 중단이 감지된 작업은 `admin_review`에서 멈춥니다. 중단 원인을 확인한 뒤 `node server/backend/admin.js retry <작업ID>`로 다시 등록할 수 있습니다.
 - `jobs`에서 생성·등록·실행 시작·종료 시각과 종료 사유를 확인합니다. 이전 데이터에서 확인할 수 없는 시각과 종료 사유는 빈 값입니다. `job-attempts`의 복구 감지 시각은 실제 중단 시각과 별개입니다.
 - `node server/backend/admin.js generate-easy-exhibitions --dry-run`은 기존 원문을 포함해 자동 생성 후보를 집계합니다. `--dry-run`을 빼면 기존 워커 큐에만 등록합니다. 관리자는 `GET /api/super-admin/collection/easy-descriptions`에서 항목별 원문·캐시·작업 상태를 확인할 수 있습니다.
-- 자동 생성과 지원자 직접 AI 생성에는 동일한 이용허락 검사가 적용됩니다. 공식 사이트 일치나 OCR 승인만으로 이용허락을 부여하지 않습니다. `node server/backend/admin.js allow-easy-source <전시ID> <HTTPS-근거-URL>`은 변경, 공개 및 AI 처리에 필요한 조건을 실제로 확인한 담당자가 현재 원문 버전에 한해 사용합니다.
-- `node server/backend/admin.js record-easy-permission <전시ID> <조건> <HTTPS-근거-URL>`은 권리 조건을 기록합니다. 조건은 `kogl0`–`kogl4`, `restricted`, `review_required`, `unconfirmed`입니다. 1유형은 출처표시, 2유형은 출처표시와 비상업 조건 확인까지 보류합니다. 3·4유형은 변경금지로 처리합니다. 관리자 조회의 `permission`과 `cacheReview`는 원문 검증 여부와 별개입니다. 이용허락 기록이 없는 기존 캐시는 검토 대상으로 표시하고 기존 열람 동작을 유지합니다. 변경금지나 사용 제한을 기록한 자료의 AI 캐시는 표시하지 않고 DB에는 보존합니다.
+- 자동 생성과 지원자 직접 AI 생성은 같은 3단계를 거칩니다. (1) 서버가 원문·출처 URL·출처 채널·언어·공공누리 유형·관리자 기록을 AI에 전달하고, AI가 MCP 도구 `get_source_usage_policy`로 `server/backend/prompts/source-usage-policy.md`를 읽어 이용 조건을 `confirmed`(이용 조건 확인됨)·`conditional`(조건을 지키면 이용 가능)·`needs_review`(추가 확인 필요)·`restricted`(이용 제한)로 판단합니다. (2) 영어 원문이면 한국어로 번역합니다. (3) 쉬운 설명 규칙으로 생성합니다. `confirmed`·`conditional`일 때만 생성합니다.
+- 서버는 AI 판단을 그대로 믿지 않습니다. MCP 서버가 호출마다 만든 영수증(receipt)·기준 버전·문서 해시가 AI 답과 같고, 인용한 조항 번호가 기준 문서에 있어야 판단을 저장합니다(`gw_easy_source_judgments`). 공공누리 유형이 없다는 이유만으로는 막지 않습니다. 관리자 기록이 AI 판단보다 우선합니다. 관리자의 `restricted`·`kogl3`·`kogl4`·`review_required` 기록이 있는 원문은 AI에 보내지 않고 막으며, AI 판단은 관리자 기록을 바꾸지 않습니다. AI 판단은 법률 전문가의 최종 판단이 아닙니다.
+- 기준 문서를 고치면 `policy_version`을 올립니다. 판단은 원문 버전·기준 버전·관리자 기록마다 따로 저장되므로 버전을 올리면 다시 판단합니다. MCP 서버는 `node server/backend/mcp/source-policy-server.js`로 단독 실행할 수 있어 다른 MCP 클라이언트(MCP Inspector 등)로도 확인할 수 있습니다.
+- `node server/backend/admin.js allow-easy-source <전시ID> <HTTPS-근거-URL>`은 변경, 공개 및 AI 처리에 필요한 조건을 실제로 확인한 담당자가 현재 원문 버전에 한해 사용합니다.
+- `node server/backend/admin.js record-easy-permission <전시ID> <조건> <HTTPS-근거-URL>`은 권리 조건을 기록합니다. 조건은 `kogl0`–`kogl4`, `restricted`, `review_required`, `unconfirmed`입니다. 0유형은 바로 이용 가능, 1·2유형은 AI 판단에 유형 정보로 전달(출처표시·비상업 조건), 3·4유형은 변경금지로 막습니다. 관리자 조회의 `permission`과 `cacheReview`는 원문 검증 여부와 별개입니다. 이용허락 기록이 없는 기존 캐시는 검토 대상으로 표시하고 기존 열람 동작을 유지합니다. 변경금지나 사용 제한을 기록한 자료의 AI 캐시는 표시하지 않고 DB에는 보존합니다.
 - 자동 쉬운 설명은 기존 일일 AI 예산을 공유하며 `AI_BACKGROUND_EASY_CONCURRENCY`로 같은 DB의 동시 작업 수를 제한합니다. 기본값은 1이며 0이면 자동 쉬운 설명 작업을 일시 중지합니다.
 
 네이버 지도·네이버 검색 **링크**(API 아님)는 화면에서 위치 확인용으로만 씁니다.
@@ -128,7 +133,7 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 | `GET·POST /api/worker/photo-gallery/:eventId` | 지원자 사진(최대 10장) + 원래 사진 포함 여부 |
 | `GET·POST /api/worker/photos/:eventId` | 대표 사진 1장(예전 방식) |
 | `GET /api/worker/accessibility-check`, `POST accessibility-test` | 배리어프리 연결 점검 |
-| `POST /api/easy-description/:eventId` · `GET` 호환 경로 | 지원자 AI 쉬운 설명 요청. 유효한 기존 초안을 재사용하며, 새 생성에는 원문 이용허락이 필요합니다. |
+| `POST /api/easy-description/:eventId` · `GET` 호환 경로 | 지원자 AI 쉬운 설명 요청. 유효한 기존 초안을 재사용하며, 새 생성 전에 AI가 MCP 기준 문서로 원문 이용 조건을 판단합니다(응답의 `usageJudgment`). 막힌 경우 `SOURCE_USAGE_REVIEW`(AI 추가 확인 필요)·`SOURCE_USAGE_RESTRICTED`(AI 이용 제한)·`SOURCE_PERMISSION_REQUIRED`(관리자 기록) 코드를 돌려줍니다. |
 | `GET·POST /api/ut/groups` `{name}` | 그룹 목록(지원자: 내가 만든 그룹·구성원 / 참여자: 가입한 그룹), 그룹 만들기(지원자만) |
 | `POST /api/ut/groups/:id/leave` | 그룹 해제(참여자) |
 | `DELETE /api/ut/groups/:id` | 그룹 삭제(지원자). 구성원 모두 빠지고 진행 중인 그룹 투표는 끝남. 기록은 남음 |
@@ -223,7 +228,7 @@ AI 기본값은 **OpenAI**(`AI_PROVIDER=openai`, `AI_MODEL=gpt-5.6-luna`)이고 
 
 - 당사자 전시 상세는 지원자가 직접 저장한 설명을 우선 표시하고, 저장된 설명이 없으면 현재 입력에 맞는 표시 가능한 AI 캐시를 사용합니다. 쉬운 설명이 없으면 안내 문구를 표시합니다.
 - 지원자는 공식 전시 설명을 기본으로 보고 `AI로 생성하기`를 눌러 AI 초안을 요청합니다. 기존 AI 캐시, 지원자 저장 설명, 투표에 복사된 설명은 각각 별도로 관리합니다.
-- 새 AI 생성에는 원문 버전별 이용허락이 필요합니다. 이용허락 기록이 없는 유효한 예전 캐시는 관리자 검토 대상으로 표시하며, 개별 제한이 기록되면 해당 캐시 표시를 중단합니다. 기존 미확인 캐시 전체의 표시를 보류하는 정책은 적용하지 않았습니다.
+- 새 AI 생성에는 원문 버전별 관리자 이용허락이나 AI 이용 조건 판단(MCP 기준 문서, `confirmed`·`conditional`)이 필요합니다. 이용허락 기록이 없는 유효한 예전 캐시는 관리자 검토 대상으로 표시하며, 개별 제한이 기록되면 해당 캐시 표시를 중단합니다. 기존 미확인 캐시 전체의 표시를 보류하는 정책은 적용하지 않았습니다.
 
 ## 운영 배포
 

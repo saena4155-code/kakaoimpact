@@ -131,6 +131,32 @@ CREATE TABLE IF NOT EXISTS gw_easy_source_decisions(
   decided_at TEXT NOT NULL,
   PRIMARY KEY(event_id,source_hash)
 );
+-- AI 이용 조건 판단 기록. AI가 MCP로 기준 문서(backend/prompts/source-usage-policy.md)를 읽고 판단한 결과다.
+-- 관리자 기록(gw_easy_source_decisions·gw_easy_source_permissions)과 따로 저장하며 관리자 기록을 바꾸지 않는다.
+-- 판단은 원문 버전(source_hash)·기준 버전·판단 당시 관리자 기록(admin_terms)마다 따로 둔다. 관리자 기록이 바뀌면 다시 판단한다.
+-- cache_key는 이 판단으로 만든 쉬운 설명(gw_easy_ai_cache)이다.
+CREATE TABLE IF NOT EXISTS gw_easy_source_judgments(
+  event_id TEXT NOT NULL,
+  source_hash TEXT NOT NULL,
+  policy_version TEXT NOT NULL,
+  policy_sha256 TEXT NOT NULL,
+  source_url TEXT NOT NULL DEFAULT '',
+  source_channel TEXT NOT NULL DEFAULT '',
+  source_language TEXT NOT NULL,
+  kogl_type TEXT,
+  admin_terms TEXT NOT NULL DEFAULT '',
+  decision TEXT NOT NULL CHECK(decision IN ('confirmed','conditional','needs_review','restricted')),
+  reasons TEXT NOT NULL,
+  conditions TEXT NOT NULL,
+  uncertainties TEXT NOT NULL,
+  cited_sections TEXT NOT NULL,
+  mcp TEXT NOT NULL,
+  model TEXT NOT NULL,
+  translation TEXT,
+  cache_key TEXT,
+  judged_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,source_hash,policy_version,admin_terms)
+);
 -- 그룹: 지원자가 그룹명을 정하고 초대코드를 만든다. 참여자는 초대코드로 그룹에 들어가고,
 -- 그 뒤 지원자가 그 그룹으로 연 투표(ut_sessions.group_id)에는 코드 없이 자동으로 초대된다.
 -- 그룹 삭제는 deleted_at만 채운다(구성원은 지우고, 그 그룹으로 했던 투표 기록과 그룹명은 남긴다).

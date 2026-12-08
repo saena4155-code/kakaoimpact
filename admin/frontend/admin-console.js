@@ -79,7 +79,27 @@ const qualityTime = value => value ? new Date(value).toLocaleString("ko-KR",{tim
 const validationLabels = {verified:"정상 확인",unverified:"미검증",not_found:"페이지 없음",http_error:"HTTP·연결 오류",
   access_blocked:"접근 제한",authentication_required:"인증 필요",captcha:"캡차",timeout:"시간 초과",
   redirect_mismatch:"주소 불일치",content_mismatch:"전시 정보 불일치",empty_page:"빈 페이지",manual_review:"관리자 검토 필요"};
-const permissionLabels = {confirmed:"이용허락 확인",unconfirmed:"이용허락 미확인",review_required:"검토 필요",restricted:"이용 제한"};
+const permissionLabels = {confirmed:"이용 조건 확인됨",conditional:"조건부 이용 가능(AI)",needs_review:"추가 확인 필요(AI)",
+  unconfirmed:"판단 전",review_required:"관리자 보류",restricted:"이용 제한"};
+const judgmentLabels = {confirmed:"이용 조건 확인됨",conditional:"특정 조건을 지켜야 이용 가능",needs_review:"이용 조건 추가 확인 필요",restricted:"이용 제한 확인됨"};
+const permissionSources = {admin:"관리자 기록",public_dataset:"공공데이터",ai:"AI 판단(MCP 기준 문서)",none:""};
+function judgmentRows(judgment, prefix) {
+  if (!judgment) return [[prefix,"AI 판단 기록 없음"]];
+  const calls = judgment.mcp?.calls || [];
+  return [
+    [prefix,judgmentLabels[judgment.decision] || judgment.decision],
+    [prefix+" 근거",(judgment.reasons || []).join("\n")],
+    [prefix+" 조건",(judgment.conditions || []).join("\n") || "없음"],
+    [prefix+" 확인 안 된 사항",(judgment.uncertainties || []).join("\n") || "없음"],
+    [prefix+" 인용 조항",(judgment.citedSections || judgment.cited_sections || []).join(", ")],
+    [prefix+" 기준 문서 버전",judgment.policy_version],
+    [prefix+" MCP 호출",calls.length ? calls.map(call=>`${call.name} · ${call.ok ? "성공" : "실패"} · ${call.receipt || call.error || ""}`).join("\n") +
+      (judgment.mcp?.server?.name ? " (" + judgment.mcp.server.name + ")" : "") : "기록 없음"],
+    [prefix+" 원문",[judgment.source_language,judgment.source_channel,judgment.source_url].filter(Boolean).join(" · ")],
+    [prefix+" 공공누리·관리자 기록",[judgment.kogl_type,judgment.admin_terms].filter(Boolean).join(" · ") || "없음"],
+    [prefix+" 시각",qualityTime(judgment.judged_at)],
+  ];
+}
 const originalChannels={website:"공식 홈페이지",blog:"공식 블로그",press:"공공기관 안내·보도자료",sns:"공식 SNS",translation:"AI 번역",other:"기타 출처"};
 const qualityErrors = {HTTP_403:"HTTP 403 접근 차단",HTTP_404:"HTTP 404 페이지 없음",HTTP_410:"HTTP 410 삭제 응답",
   HTTP_429:"HTTP 429 호출 제한",NETWORK_ERROR:"네트워크 연결 실패",TIMEOUT:"시간 초과",IMAGE_LOAD_FAILED:"이미지 접근 실패",
@@ -135,8 +155,9 @@ function renderQualitySummary(data) {
       ["OCR 실행 실패",count(o.executionFailed)],["항목 승인 대기",count(o.pending)],["승인 완료",count(o.approved)],
       ["반려",count(o.rejected)],["마지막 OCR 실행",qualityTime(o.last)]],
     "전시 단위 집계입니다. 실행 완료에는 추출 근거 없음이 포함되며 승인·반려 집계와는 별개입니다."),
-    card("이용허락과 AI 캐시", [["이용허락 확인",count(p.confirmed)],["미확인",count(p.unconfirmed)],
-      ["검토 필요",count(p.review_required)],["이용 제한",count(p.restricted)],["AI 캐시 표시 중단",count(p.cacheBlocked)],
+    card("이용허락과 AI 캐시", [["이용 조건 확인됨",count(p.confirmed)],["조건부 이용 가능(AI)",count(p.conditional || 0)],
+      ["추가 확인 필요(AI)",count(p.needs_review || 0)],["판단 전",count(p.unconfirmed)],
+      ["관리자 보류",count(p.review_required)],["이용 제한",count(p.restricted)],["AI 판단 기록 있음",count(p.aiJudged || 0)],["AI 캐시 표시 중단",count(p.cacheBlocked)],
       ["허락 확인 후 재사용 가능",count(p.cacheReusable)],["현재 표시 가능",count(p.cacheVisible)],
       ["캐시·원문 버전 연결",count(p.cacheLinked)],["제한 판단이 연결된 캐시",count(p.cacheRestrictionLinked)],
       ["캐시 연결 근거 없음",count(p.cacheUnlinked)]],
@@ -182,7 +203,7 @@ async function loadCollectionStatus() {
         (row.detail?.code ? ` · ${row.detail.code}` : ""))),
       item("작업 큐 · "+Object.entries(jobs).map(([key,label]) => `${label} ${data.jobs[key] || 0}건`).join(" · ")),
       item(`노출 전시 · 원문 ${count(c.original,c.total)} · 검증 원문 ${count(c.verified,c.total)} · 쉬운 설명 ${count(c.easy,c.total)}`),
-      item(`이용허락 확인 필요 · 생성 전 ${c.permissionReview}건 · 기존 AI 캐시 ${c.cachedPermissionReview}건`),
+      item(`이용허락 확인 필요 · 생성 전 ${c.permissionReview}건 · AI 추가 확인 필요 ${c.aiReview || 0}건 · 기존 AI 캐시 ${c.cachedPermissionReview}건`),
       item("오늘 API 사용량 · " + (data.apiMetrics.map(row =>
         `${row.provider}/${row.traffic} 요청 ${row.requests} · 성공 ${row.successes} · 실패 ${row.failures} · 한도 초과 ${row.rate_limited}`).join(" / ") || "기록 없음")),
     );
@@ -675,7 +696,7 @@ function renderQualityDetail(data) {
     ["마지막 검증",qualityTime(v?.checked_at)],["다음 검사 예정",qualityTime(v?.next_at)],
     ["검사 횟수",v?.checks],["검증 작업",data.validationJob?.status],["최근 포스터 보완",ocrLabels[data.ocr]],
     ["원문 출처",original?.source_url],["검증된 원문",original?.original],
-    ["이용허락",[permissionLabels[data.permission.state],data.permission.terms].filter(Boolean).join(" · ")],
+    ["이용허락",[permissionLabels[data.permission.state],permissionSources[data.permission.source],data.permission.terms].filter(Boolean).join(" · ")],
     ["이용허락 근거",data.permission.evidenceUrl],
     ["AI 설명",[data.easy.manual && "지원자 저장 설명 있음",
       data.easy.cacheReview === "restricted" ? "AI 캐시 표시 중단" : data.easy.cacheVisible ? "현재 AI 캐시 표시 가능" :
@@ -685,6 +706,10 @@ function renderQualityDetail(data) {
       data.easy.cacheReview === "review_required" && "이용허락 검토 필요"].filter(Boolean).join(" · ")],
     ["AI 생성 작업",({queued:"대기",running:"진행",retry:"재시도",failed:"실패",config_wait:"설정 대기",
       admin_review:"관리자 검토 필요",done:"작업 종료"})[data.easyJob]],
+    // AI 판단은 법률 전문가의 최종 판단이 아니며 관리자 기록을 바꾸지 않는다.
+    ...judgmentRows(data.permission.judgment,"현재 원문 AI 판단"),
+    ...(data.usageJudgments || []).filter(item=>!data.permission.judgment || item.judged_at!==data.permission.judgment.judged_at)
+      .flatMap((item,index)=>judgmentRows(item,`이전 AI 판단 ${index+1}`)),
   ]));
   if (!data.snapshots.length) {
     const missing=document.createElement("p");

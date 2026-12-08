@@ -339,6 +339,13 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       koreanOriginals:require("../../server/backend/korean-originals").originalsFor(db,id),
       permission, easy:{cacheVisible,cacheLinked,cacheRestrictionLinked,cacheReview,cached,legacyCache,status:easyStatus,manual},
       easyJob:db.get("SELECT status FROM jobs WHERE dedupe=?",["easy_description:"+JSON.stringify({event:id})])?.status || null,
+      // AI 이용 조건 판단 기록(최근 5건). 관리자 기록과 따로 저장된다.
+      usageJudgments:db.all(`SELECT source_hash,policy_version,source_url,source_channel,source_language,kogl_type,admin_terms,decision,
+        reasons,conditions,uncertainties,cited_sections,mcp,model,translation IS NOT NULL AS translated,cache_key,judged_at
+        FROM gw_easy_source_judgments WHERE event_id=? ORDER BY judged_at DESC LIMIT 5`,[id])
+        .map(row=>({...row,reasons:loads(row.reasons,[]),conditions:loads(row.conditions,[]),uncertainties:loads(row.uncertainties,[]),
+          cited_sections:loads(row.cited_sections,[]),mcp:loads(row.mcp,{}),
+          easyText:row.cache_key ? db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?",[row.cache_key])?.text ?? null : null})),
     };
     return send({ id: row.id, fields, descriptionText, unavailableUrls: unavailableExhibitionUrls(id),
       accessibility: accessibility.forFields(fields, id), quality, ...(eventDiagnostics?.(id) || {}) });

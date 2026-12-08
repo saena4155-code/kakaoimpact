@@ -50,5 +50,5 @@ test("다른 지역이 빈 응답이면 워커는 전체 수집 성공으로 기
 test("쉬운 설명은 유효한 AI 캐시와 직접 작성 결과를 중복 없이 센다", () => {
   assert.deepEqual(coverage([{hasOriginal:true,verifiedOriginal:true,cached:true,manual:true,allowed:true},
     {hasOriginal:true,allowed:false,status:"source_review"},{}]),
-    {total:3,original:2,verified:1,easy:1,permissionReview:1,cachedPermissionReview:0});
+    {total:3,original:2,verified:1,easy:1,permissionReview:1,aiReview:0,cachedPermissionReview:0});
 });

@@ -68,18 +68,22 @@ test("approved poster introduction is a separate source and preserves hand-writt
   assert.equal(db.get("SELECT explanation FROM gw_worker_explanations").explanation,"기존 쉬운 글이에요.");
 });
 
-test("approved introduction needs permission before automated easy generation",async t=>{
+test("approved introduction is judged by AI with the MCP policy before automated easy generation",async t=>{
   const {db,core,event,decide}=setup(t);
   const {config}=require("../config"), prior=config.aiKey;
   config.aiKey="fixture";t.after(()=>{config.aiKey=prior;});
   let calls=0;
-  const ai={easyDescription:async facts=>{calls++;assert.equal(facts.description,"작가의 그림을 보는 전시입니다.");return "그림을 볼 수 있어요."; }};
+  const seen=[];
+  const ai={easyDescription:async facts=>{calls++;assert.equal(facts.description,"작가의 그림을 보는 전시입니다.");return "그림을 볼 수 있어요."; },
+    judgeSourceUsage:require("./source-judge-fixture").fakeJudge(()=>"needs_review",seen)};
   const events=createEvents(db,createAccessibilityStore(db)),easy=createEasyDescription(core,events,undefined,ai);
   assert.deepEqual(decide("artist","approve").changed,["artist"]);
   assert.equal(await easy.generateAutomatic(event),"source_missing");
   assert.equal(calls,0);
   assert.deepEqual(decide("introduction","approve").changed,["description"]);
-  assert.equal(await easy.generateAutomatic(event),"source_review");
+  // 공공누리 유형이 없다고 바로 보류하지 않고 AI가 판단한다. 포스터 OCR 글이라는 출처 정보가 AI에 전달된다.
+  assert.equal(await easy.generateAutomatic(event),"ai_review");
+  assert.equal(seen[0].source.channel,"poster_ocr");
   assert.equal(calls,0);
   easy.allowSource(event,"https://example.org/terms");
   assert.equal(await easy.generateAutomatic(event),"api_success");

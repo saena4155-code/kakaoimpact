@@ -40,21 +40,30 @@ test("기존 원문을 선별해 큐에 등록하고 변경된 원문·수동 �
   db.run("INSERT INTO gw_worker_explanations VALUES(?,?,?,?)",[manual,"supporter","직접 저장한 설명이에요.",today]);
   db.run("INSERT INTO gw_session_explanations VALUES(?,?,?)",["vote",existing,"투표에 보낸 설명이에요."]);
   let calls=0;
+  const { fakeJudge } = require("./source-judge-fixture");
+  // 공공데이터 원문(existing)은 관리자 확인과 같다. 사람이 확인한 원문(review)은 AI가 "추가 확인 필요"로 판단한다고 둔다.
   const easy = createEasyDescription(core,createEvents(db),undefined,{
     easyDescription:async () => { calls++; return GOOD[0]; },
+    judgeSourceUsage:fakeJudge(material => material.event.title.endsWith("review") ? "needs_review" : "conditional"),
   });
+  const drain = async () => { let n=0; while (await worker.processOne()) n++; return n; };
   const worker = createWorker(core,{}, {},{ generateEasy:easy.generateAutomatic });
   const scan = (enqueue = false) => Object.fromEntries(easy.scanAutomatic({ enqueue }).map(r=>[r.id,r]));
   const planned = scan(true);
   assert.equal(planned[existing].queued,true);
-  assert.equal(planned[review].status,"source_review");
+  // 공공누리 유형이 없다는 이유로 보류하지 않는다. 판단 전 원문은 생성 작업에서 AI가 먼저 판단한다.
+  assert.equal(planned[review].status,"eligible");
+  assert.equal(planned[review].queued,true);
   assert.equal(planned[missing].status,"source_missing");
   assert.equal(planned[manual].status,"worker_explanation");
   assert.equal(planned[ended],undefined);
   assert.equal(planned[outside],undefined);
   assert.equal(scan(true)[existing].queued,false);
-  assert.equal(await worker.processOne(),true);
+  assert.equal(await drain(),2);
   assert.equal(scan()[existing].status,"cached_result");
+  // AI의 "추가 확인 필요"는 관리자 보류(source_review)와 따로 센다.
+  assert.equal(scan()[review].status,"ai_review");
+  assert.equal(scan(true)[review].queued,false);
   assert.equal(easy.cachedText(existing),GOOD[0]);
   assert.equal(calls,1);
   const edited = "새로운 그림을 전시합니다. 이번 작품에는 바다가 담겨 있습니다.";
@@ -62,7 +71,7 @@ test("기존 원문을 선별해 큐에 등록하고 변경된 원문·수동 �
   verified(existing,edited,"official_api");
   assert.equal(easy.cachedText(existing),"");
   assert.equal(scan(true)[existing].queued,true);
-  assert.equal(await worker.processOne(),true);
+  assert.equal(await drain(),1);
   assert.equal(calls,2);
   assert.equal(db.get("SELECT count(*) AS n FROM gw_easy_ai_cache WHERE event_id=?",[existing]).n,2);
   assert.equal(db.get("SELECT explanation FROM gw_session_explanations").explanation,"투표에 보낸 설명이에요.");
@@ -70,7 +79,9 @@ test("기존 원문을 선별해 큐에 등록하고 변경된 원문·수동 �
   easy.allowSource(review,"https://example.org/terms");
   assert.equal(scan()[review].status,"eligible");
   verified(review,edited,"human_verified");
-  assert.equal(scan()[review].status,"source_review");
+  // 원문이 바뀌면 관리자 허락과 AI 판단 모두 새 원문에는 없으므로 다시 판단 대상이 된다.
+  assert.equal(scan()[review].status,"eligible");
+  assert.equal(scan()[review].permission.state,"unconfirmed");
   assert.equal((await easy.generate(missing))[0],422);
   assert.equal(calls,2);
 });
@@ -205,9 +216,23 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     backgroundAiDaily: config.backgroundAiDaily };
   const prompts = [];
   let reply = { sentences: ["당신은 바다 그림을 볼 수 있어요.", "그림은 파란색이에요!", "당신은 큰 그림도 볼 수 있어요"] };
+  // 이용 조건 판단 요청(도구 포함)은 MCP 기준 문서를 실제로 읽은 뒤 영수증을 돌려준다. prompts에는 쉬운 설명 요청만 쌓는다.
+  const judged = [];
+  const judgeDecision = "needs_review";
   network.request = async (url, opts) => {
     if (!url.includes("generativelanguage")) throw Error("unexpected " + url);
-    prompts.push(JSON.parse(opts.body).contents[0].parts[0].text);
+    const body = JSON.parse(opts.body);
+    if (body.tools?.[0]?.functionDeclarations) {
+      const answer = body.contents.at(-1).parts.find(part => part.functionResponse);
+      const read = answer?.functionResponse.response.content;
+      const parts = answer ? [{ text: JSON.stringify({ decision: judgeDecision, reasons: ["관리자 기록과 기준 문서를 확인했다(S-6.1)."],
+        conditions: [], uncertainties: [], cited_sections: ["S-6.1", "S-3.4"],
+        policy_version: /policy_version: (\S+)/.exec(read)[1], policy_receipt: /receipt: (\S+)/.exec(read)[1] }) }]
+        : [{ functionCall: { name: body.tools[0].functionDeclarations[0].name, args: {} } }];
+      if (read) judged.push(read);
+      return { raw: Buffer.from(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { role: "model", parts } }] })) };
+    }
+    prompts.push(body.contents[0].parts[0].text);
     const text = JSON.stringify(reply);
     return { raw: Buffer.from(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] })) };
   };
@@ -283,7 +308,8 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     core.saveVerifiedOriginal("ev-archive","An exhibition of paintings.","https://example.com/english","human_verified");
     const archivePath="/api/ut/catalog/events/ev-archive";
     const reader={token:participant.token};
-    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"source_missing");
+    // 영어 원문도 출처가 확인되면 같은 판단·생성 과정을 거친다(예전에는 한국어가 아니면 원문 없음으로 처리).
+    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"not_generated");
     const { fingerprint }=require("../../../admin/backend/naver-search");
     const { approveKoreanOriginal }=require("../korean-originals");
     const selected={channel:"website",sourceUrl:"https://example.com/korean",bodyHash:"1".repeat(64)};
@@ -291,7 +317,8 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
       ["ev-archive",selected.sourceUrl,selected.bodyHash,selected.channel,"ko",
         "미술관이 모은 그림을 소개하는 전시입니다.","verified",JSON.stringify({eventKey:fingerprint(fields)}),"t"]);
     assert.equal(approveKoreanOriginal(db,"ev-archive",fields,selected),true);
-    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"permission_review");
+    // 공공누리 유형이 없다는 이유로 보류하지 않는다. AI 판단 전에는 생성 전 상태다.
+    assert.equal((await call("GET",archivePath,reader)).json.easyExplanationStatus,"not_generated");
     const archiveService=createEasyDescription(core,createEvents(db),null,{easyDescription:async()=>"그림을 볼 수 있어요."});
     archiveService.allowSource("ev-archive","https://example.com/terms");
     assert.equal(archiveService.queueAutomatic("ev-archive"),true);
@@ -313,7 +340,9 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     assert.equal(review.cacheReview,"review_required");
     assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation,first.json.text);
     automatic.recordPermission("ev-sea","kogl2","https://example.com/terms");
-    assert.equal(automatic.scanAutomatic().find(row=>row.id==="ev-sea").permission.state,"review_required");
+    // 공공누리 제2유형은 관리자 기록을 AI 판단에 넘긴다. 관리자 기록이 바뀌었으므로 예전 판단을 쓰지 않는다.
+    const kogl2=automatic.scanAutomatic().find(row=>row.id==="ev-sea").permission;
+    assert.deepEqual([kogl2.state,kogl2.terms,kogl2.judgment],["unconfirmed","kogl2",null]);
     automatic.recordPermission("ev-sea","kogl4","https://example.com/terms");
     assert.equal(automatic.scanAutomatic().find(row=>row.id==="ev-sea").cacheReview,"restricted");
     assert.equal((await call("POST","/api/easy-description/ev-sea",{token})).json.code,"SOURCE_PERMISSION_REQUIRED");
@@ -351,7 +380,11 @@ test("새 가이드 프롬프트로 만들고, 같은 원문은 캐시를 다시
     db.run("DELETE FROM gw_worker_explanations WHERE event_id='ev-sea'");
     assert.equal((await call("GET", participantPath, { token: participant.token })).json.easyExplanation, "");
     assert.equal(prompts.length, 1);
-    assert.equal((await call("POST", "/api/easy-description/ev-sea", {token})).json.code,"SOURCE_PERMISSION_REQUIRED");
+    // 바뀐 원문은 관리자 기록이 없으므로 AI가 MCP 기준 문서로 판단한다. "추가 확인 필요"면 만들지 않는다.
+    const held = (await call("POST", "/api/easy-description/ev-sea", {token})).json;
+    assert.equal(held.code,"SOURCE_USAGE_REVIEW");
+    assert.equal(held.usageJudgment.decision,"needs_review");
+    assert.match(judged.at(-1), /## \[S-4\] 판단 결과 4가지/);
     assert.equal(prompts.length, 1);
     automatic.allowSource("ev-sea","https://example.com/terms");
     reply = { sentences: ["산, 나무가 있어요", "그림이에요", "크고 넓어요"] };

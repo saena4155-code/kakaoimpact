@@ -126,6 +126,8 @@ test("in-flight result cannot be saved for a different source URL even after tha
   const id=seed("race");
   easy.allowSource(id,agreement);
   const pending=easy.generate(id);
+  // 이용 조건 판단(비동기)이 끝나고 쉬운 설명 생성이 시작될 때까지 기다린다.
+  while (!finish) await new Promise(resolve=>setImmediate(resolve));
   setSource(id,newUrl);
   easy.allowSource(id,agreement);
   finish(easyText);
