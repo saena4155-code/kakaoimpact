@@ -1880,7 +1880,8 @@ async function run(action, el) {
         if (!feedback) break;
         const toggles = section.querySelectorAll('[role="switch"]');
         for (const toggle of toggles) toggle.disabled = true;
-        feedback.textContent = "설정을 저장하고 있어요.";
+        // 저장 중에도 문구 없이 스위치만 잠깐 잠근다(실패할 때만 안내).
+        feedback.textContent = "";
         try {
           const { enabled } = await post("/api/ut/groups/" + encodeURIComponent(el.dataset.group) + "/catalog-access",
             { enabled: el.getAttribute("aria-checked") !== "true", ...(id ? { participantId: id } : {}) });
