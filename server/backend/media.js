@@ -118,6 +118,12 @@ function createMedia(db, { storage = "db", s3 = null, secret = crypto.randomByte
     return { token: "media:" + id, url: "/media/" + id };
   }
 
+  // 저장소에 실제 파일이 남아 있는지(콘솔에서 직접 지운 경우 등) 확인한다.
+  async function exists(media) {
+    if (media.storage === "s3") return !!(await s3.head(media.object_key));
+    return !!db.get("SELECT 1 FROM gw_media_blobs WHERE id=?", [media.id]);
+  }
+
   async function discard(media) {
     if (media.storage === "s3") await s3.remove(media.object_key).catch(() => {});
     db.run("DELETE FROM gw_media_blobs WHERE id=?", [media.id]);
@@ -210,7 +216,7 @@ function createMedia(db, { storage = "db", s3 = null, secret = crypto.randomByte
   }
 
   return {
-    enabled: useS3, begin, localPut, complete, accept, serve, sweep, storeBuffer, publicUrl,
+    enabled: useS3, begin, localPut, complete, accept, serve, sweep, storeBuffer, publicUrl, exists,
     connectOrigin: useS3 ? s3.endpointOrigin : null,
   };
 }

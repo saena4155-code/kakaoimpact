@@ -10,7 +10,7 @@ const { createCore } = require("../core");
 const { handler } = require("../server");
 const { config } = require("../config");
 const { createMedia } = require("../media");
-const { migrateMedia } = require("../media-migrate");
+const { migrateMedia, pruneMissingMedia } = require("../media-migrate");
 const { presign, signHeaders, createS3 } = require("../s3");
 const { cachePosters } = require("../poster-cache");
 
@@ -246,4 +246,41 @@ test("한 시간 안에서는 같은 사진 주소가 나오고, 브라우저가
   assert.equal(a.until, hour.getTime() + 7200e3);
   const short = await createS3({ bucket: "bucket", region: "ap-southeast-2", credentials: async () => ({ accessKeyId: "A", secretAccessKey: "s", expires: hour.getTime() + 60e3 }) }).presignGet("media/x.jpg", opts);
   assert.equal(short.until, hour.getTime() + 60e3, "임시 자격 증명이 먼저 끝나면 그때까지만 유효");
+});
+
+test("S3에서 직접 지운 사진은 media-check로 찾고, --fix면 지원자 사진·투표 카드·후기에서 뺀다", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gwittum-media-check-"));
+  const db = openDatabase(path.join(dir, "t.sqlite3"));
+  try {
+    const s3 = fakeS3();
+    const media = createMedia(db, { storage: "s3", s3 });
+    const gone = "media:" + await media.storeBuffer(JPEG, { owner: "user:w1", kind: "gallery" });
+    const kept = "media:" + await media.storeBuffer(Buffer.concat([JPEG, Buffer.from([1])]), { owner: "user:w1", kind: "gallery" });
+    const only = "media:" + await media.storeBuffer(Buffer.concat([JPEG, Buffer.from([2])]), { owner: "user:w1", kind: "gallery" });
+    const now = new Date().toISOString();
+    db.run("INSERT INTO gw_worker_photos(worker_id,event_id,image_data,updated_at) VALUES('w1','ev-a',?,?)", [gone, now]);
+    db.run("INSERT INTO gw_worker_photo_gallery(worker_id,event_id,position,image_data) VALUES('w1','ev-a',0,?),('w1','ev-a',1,?)", [gone, kept]);
+    db.run("INSERT INTO gw_session_photos(session_id,event_id,image_data) VALUES('s1','ev-b',?)", [only]);
+    db.run("INSERT INTO gw_session_photo_gallery(session_id,event_id,position,image_data) VALUES('s1','ev-b',0,?)", [only]);
+    db.run("INSERT INTO gw_session_photo_settings(session_id,event_id,include_original) VALUES('s1','ev-b',0)");
+    db.run("INSERT INTO play_visit_reviews(session_id,client_id,event_id,mood,photos,created_at) VALUES('s1','c1','ev-a','good',?,?)", [JSON.stringify([gone, kept]), now]);
+    for (const token of [gone, only]) s3.objects.delete(db.get("SELECT object_key FROM gw_media WHERE id=?", [token.slice(6)]).object_key);
+
+    const check = await pruneMissingMedia(db, media);
+    assert.equal(check.checked, 3);
+    assert.deepEqual(check.missing.map((m) => "media:" + m.id).sort(), [gone, only].sort());
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_worker_photo_gallery").n, 2, "확인만 할 때는 바꾸지 않는다");
+
+    await pruneMissingMedia(db, media, { fix: true });
+    assert.deepEqual(db.all("SELECT image_data FROM gw_worker_photo_gallery").map((r) => r.image_data), [kept]);
+    assert.equal(db.get("SELECT image_data FROM gw_worker_photos").image_data, kept, "대표 사진은 남은 첫 사진으로");
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_session_photos").n, 0);
+    assert.equal(db.get("SELECT include_original FROM gw_session_photo_settings").include_original, 1, "추가 사진이 없으면 원래 전시 사진을 보인다");
+    assert.deepEqual(JSON.parse(db.get("SELECT photos FROM play_visit_reviews").photos), [kept]);
+    assert.equal(db.get("SELECT count(*) AS n FROM gw_media").n, 1);
+    assert.equal((await pruneMissingMedia(db, media)).missing.length, 0);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

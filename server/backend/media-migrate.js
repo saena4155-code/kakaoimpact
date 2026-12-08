@@ -77,4 +77,65 @@ async function migrateMedia(db, media, { dryRun = true, limit = Infinity, log = 
   return report;
 }
 
-module.exports = { migrateMedia };
+// 저장소에서 파일이 사라진 사진(S3 콘솔에서 직접 지운 경우 등)을 찾아 DB에서 빼 준다.
+//   node backend/admin.js media-check          사라진 사진과 쓰이는 곳만 보여 준다(쓰기 없음)
+//   node backend/admin.js media-check --fix    사진 목록·후기·투표 카드에서 그 사진을 뺀다
+// 대표 사진이 빠지면 남은 첫 사진으로 바꾸고, 추가 사진이 하나도 안 남으면 원래 전시 사진을 다시 보이게 한다.
+const PLACES = [
+  ["gw_worker_photo_gallery", "image_data"], ["gw_worker_photos", "image_data"],
+  ["gw_session_photo_gallery", "image_data"], ["gw_session_photos", "image_data"],
+  ["gw_access_review_photos", "data"],
+];
+
+async function pruneMissingMedia(db, media, { fix = false } = {}) {
+  const rows = db.all("SELECT * FROM gw_media WHERE status='ready' AND kind<>'poster' ORDER BY created_at");
+  const missing = [];
+  for (const row of rows) if (!(await media.exists(row))) missing.push(row);
+  // 권한 문제로 S3가 모두 403을 주면 전부 "없음"으로 보인다. 그때는 지우지 않는다.
+  if (fix && rows.length > 1 && missing.length === rows.length)
+    throw Error("모든 사진이 저장소에 없다고 나옵니다. S3 권한·버킷 설정을 먼저 확인하세요(아무것도 바꾸지 않았습니다).");
+  const report = [];
+  for (const row of missing) {
+    const token = "media:" + row.id;
+    const used = {};
+    for (const [table, column] of PLACES) {
+      const n = db.get(`SELECT count(*) AS n FROM ${table} WHERE ${column}=?`, [token]).n;
+      if (n) used[table] = n;
+    }
+    const visits = db.all("SELECT rowid AS rid, photos FROM play_visit_reviews WHERE instr(photos,?)>0", ['"' + token + '"']);
+    if (visits.length) used.play_visit_reviews = visits.length;
+    report.push({ id: row.id, kind: row.kind, key: row.object_key, created_at: row.created_at, used });
+    if (!fix) continue;
+    db.tx(() => {
+      const workers = db.all("SELECT DISTINCT worker_id, event_id FROM gw_worker_photo_gallery WHERE image_data=? UNION SELECT worker_id, event_id FROM gw_worker_photos WHERE image_data=?", [token, token]);
+      const sessions = db.all("SELECT DISTINCT session_id, event_id FROM gw_session_photo_gallery WHERE image_data=? UNION SELECT session_id, event_id FROM gw_session_photos WHERE image_data=?", [token, token]);
+      db.run("DELETE FROM gw_worker_photo_gallery WHERE image_data=?", [token]);
+      db.run("DELETE FROM gw_session_photo_gallery WHERE image_data=?", [token]);
+      db.run("DELETE FROM gw_access_review_photos WHERE data=?", [token]);
+      for (const { worker_id: w, event_id: e } of workers) {
+        const first = db.get("SELECT image_data FROM gw_worker_photo_gallery WHERE worker_id=? AND event_id=? ORDER BY position LIMIT 1", [w, e])?.image_data;
+        if (first) db.run("UPDATE gw_worker_photos SET image_data=? WHERE worker_id=? AND event_id=? AND image_data=?", [first, w, e, token]);
+        else {
+          db.run("DELETE FROM gw_worker_photos WHERE worker_id=? AND event_id=? AND image_data=?", [w, e, token]);
+          db.run("UPDATE gw_worker_photo_settings SET include_original=1 WHERE worker_id=? AND event_id=?", [w, e]);
+        }
+      }
+      for (const { session_id: s, event_id: e } of sessions) {
+        const first = db.get("SELECT image_data FROM gw_session_photo_gallery WHERE session_id=? AND event_id=? ORDER BY position LIMIT 1", [s, e])?.image_data;
+        if (first) db.run("UPDATE gw_session_photos SET image_data=? WHERE session_id=? AND event_id=? AND image_data=?", [first, s, e, token]);
+        else {
+          db.run("DELETE FROM gw_session_photos WHERE session_id=? AND event_id=? AND image_data=?", [s, e, token]);
+          db.run("UPDATE gw_session_photo_settings SET include_original=1 WHERE session_id=? AND event_id=?", [s, e]);
+        }
+      }
+      for (const visit of visits) {
+        const photos = JSON.parse(visit.photos).filter((photo) => photo !== token);
+        db.run("UPDATE play_visit_reviews SET photos=? WHERE rowid=?", [JSON.stringify(photos), visit.rid]);
+      }
+      db.run("DELETE FROM gw_media WHERE id=?", [row.id]);
+    });
+  }
+  return { checked: rows.length, missing: report, fixed: fix };
+}
+
+module.exports = { migrateMedia, pruneMissingMedia };

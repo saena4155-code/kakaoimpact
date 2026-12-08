@@ -33,6 +33,7 @@ async function main() {
     "record-easy-permission",
     "audit-exhibition-browser",
     "media-migrate",
+    "media-check",
   ];
   if (!commands.includes(command)) {
     console.log("사용법: node admin.js " + commands.join(" | "));
@@ -61,6 +62,14 @@ async function main() {
   };
   try {
     // 기존 base64 사진을 S3로 옮긴다. 먼저 --dry-run으로 수와 용량을 확인하고, DB를 백업한 뒤 실행한다.
+    if (command === "media-check") {
+      const { mediaFromConfig } = require("./media");
+      const { pruneMissingMedia } = require("./media-migrate");
+      const result = await pruneMissingMedia(db, mediaFromConfig(db), { fix: args.includes("--fix") });
+      print(result);
+      if (!result.fixed && result.missing.length) console.log("DB를 백업한 뒤 --fix를 붙여 실행하면 위 사진을 화면에서 뺍니다.");
+      return;
+    }
     if (command === "media-migrate") {
       const { mediaFromConfig } = require("./media");
       const { migrateMedia } = require("./media-migrate");
