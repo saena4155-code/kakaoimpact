@@ -2,6 +2,7 @@
 // /ut 화면(지원자·참여자) API.
 //   /api/worker/photos/:eventId          지원자 대표 사진 1장 (예전 방식)
 //   /api/worker/photo-gallery/:eventId   지원자 사진 여러 장 + 원래 전시 사진 포함 여부
+//   /api/ut/uploads[/:id/complete]       사진 한 장 올리기 시작·완료(media.js)
 //   /api/worker/explanations/:eventId    지원자별 쉬운 설명
 //   /api/worker/accessibility-*          배리어프리 연결 점검
 //   /api/ut/*                            투표 열기·참여·결과
@@ -13,6 +14,7 @@ const { createAccessCommunity } = require("./access-community");
 const { catalogGroups, canReadGroupActivity } = require("./catalog-access");
 const { participantEasyText } = require("./easy-description");
 const { exhibitionSchedule, publicExhibitionFields } = require("./events");
+const { publicUrl } = require("./media");
 const isDiscoverable = ({ fields }) => {
   if (fields.exhibitionStatus?.value === "cancelled") return false;
   const schedule = exhibitionSchedule(fields.start?.value, fields.end?.value, todayKST());
@@ -24,10 +26,11 @@ const PHOTO_MAX = 1250000; // data URL 길이(약 900KB 파일)
 const GALLERY_MAX = 10;
 const validPhoto = (p) => typeof p === "string" && PHOTO_RE.test(p) && p.length <= PHOTO_MAX;
 
-function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, requestBasicRefresh, live }) {
+function createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, requestBasicRefresh, live, media }) {
   const basicRefreshLimit=rateLimiter(12,60*1000);
+  const uploadLimit = rateLimiter(60, 10 * 60 * 1000);
   const joinLimit = rateLimiter(20, 10 * 60 * 1000);
-  const community = createAccessCommunity(db, mobile);
+  const community = createAccessCommunity(db, mobile, media);
   const requireWorker = (req, msg) => mobile.requireUser(req, "worker", msg);
   const requireEvent = (id) => {
     if (!events.exists(id)) throw httpError(404, "전시를 찾을 수 없어요.");
@@ -74,14 +77,15 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         user.id,
         eventId,
       ]);
-      return { images, includeOriginal: !images.length || setting?.include_original !== 0 };
+      return { images: images.map(publicUrl), includeOriginal: !images.length || setting?.include_original !== 0 };
     }
     if (req.method !== "POST") throw httpError(405, "허용되지 않는 요청이에요.");
     const input = await readJson(req, 16000000, "사진 용량이 너무 커요.");
     if (!Array.isArray(input.images) || input.images.length > GALLERY_MAX)
       throw httpError(400, "한 번에 최대 10장의 사진을 선택해 주세요.");
-    if (!input.images.every(validPhoto)) throw httpError(400, "JPG, PNG, WEBP 사진만 등록할 수 있어요.");
-    const images = [...workerGallery(user.id, eventId), ...input.images];
+    // 새 앱은 먼저 올린 사진의 "media:<id>"를, 예전 앱은 data URL을 보낸다.
+    const added = await media.accept(input.images, { owners: ["user:" + user.id], kind: "gallery", legacy: validPhoto });
+    const images = [...workerGallery(user.id, eventId), ...added];
     if (images.length > GALLERY_MAX) throw httpError(400, "전시당 사진은 최대 10장까지 저장할 수 있어요.");
     const includeOriginal = images.length === 0 || input.includeOriginal !== false;
     db.tx(() => {
@@ -117,12 +121,12 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
         ?.image_data || "";
     if (req.method === "GET") {
       const image = read();
-      return { image, saved: !!image };
+      return { image: publicUrl(image), saved: !!image };
     }
     if (req.method !== "POST") throw httpError(405, "허용되지 않는 요청이에요.");
     const input = await readJson(req, 1500000, "사진 크기가 너무 커요.");
-    const photo = String(input.image || "");
-    if (!validPhoto(photo)) throw httpError(400, "JPG, PNG 또는 WEBP 사진(약 900KB 이하)을 선택해 주세요.");
+    const [photo] = await media.accept([String(input.image || "")], { owners: ["user:" + user.id], kind: "gallery", legacy: validPhoto })
+      .catch(() => { throw httpError(400, "JPG, PNG 또는 WEBP 사진(약 900KB 이하)을 선택해 주세요."); });
     upsertWorkerPhoto(user.id, eventId, photo);
     if (read() !== photo) throw httpError(500, "사진을 DB에 저장하지 못했습니다.");
     return { ok: true, saved: true, eventId };
@@ -713,10 +717,26 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
     throw httpError(405, "METHOD_NOT_ALLOWED");
   }
 
+  // ── 사진 올리기: 시작하면 올릴 주소를 주고, 다 올리면 완료를 확인한다(media.js)
+  async function upload(req, tail) {
+    const user = requireWorker(req, "지원자만 사진을 올릴 수 있어요.");
+    if (req.method !== "POST") throw httpError(405, "허용되지 않는 요청이에요.");
+    if (!uploadLimit(user.id)) throw httpError(429, "사진을 너무 많이 올렸어요. 잠시 후 다시 시도해 주세요.");
+    const owners = ["user:" + user.id];
+    const done = /^([A-Za-z0-9_-]{22})\/complete$/.exec(tail);
+    if (done) return media.complete({ id: done[1], owners });
+    if (tail) throw httpError(404, "NOT_FOUND");
+    const input = await readJson(req, 1024);
+    if (!["gallery", "access"].includes(input.kind)) throw httpError(400, "올릴 수 없는 사진 종류예요.");
+    return media.begin({ owner: owners[0], kind: input.kind, contentType: input.contentType, size: input.size });
+  }
+
   // 처리했으면 true. ctx.sameOrigin은 Host가 PUBLIC_ORIGINS에 있을 때만 참이다.
   async function route({ req, u, send, sameOrigin }) {
     const p = u.pathname;
     const reply = ([status, data]) => (send(data, status), true);
+    if (p === "/api/ut/uploads" || p.startsWith("/api/ut/uploads/"))
+      return (send(await upload(req, p.slice("/api/ut/uploads".length).replace(/^\//, ""))), true);
     if (p.startsWith("/api/worker/photo-gallery/"))
       return (send(await photoGallery(req, pathTail(p, "/api/worker/photo-gallery/"))), true);
     if (p.startsWith("/api/worker/photos/"))

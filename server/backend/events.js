@@ -34,7 +34,9 @@ const publicUrlFields = new Set(["eventUrl","url","placeUrl","image","imageUrl",
 function publicExhibitionFields(fields) {
   return Object.fromEntries(Object.entries(fields).flatMap(([key,field]) => {
     if (!field || !["string","number","boolean"].includes(typeof field.value)) return [];
-    return [[key,{value:publicUrlFields.has(key) ? publicExhibitionUrl(field.value) : field.value}]];
+    // /media/<id>는 우리 서버에 보관한 포스터 주소라 그대로 둔다(poster-cache.js).
+    const keep = typeof field.value === "string" && /^\/media\/[A-Za-z0-9_-]{22}$/.test(field.value);
+    return [[key,{value:publicUrlFields.has(key) && !keep ? publicExhibitionUrl(field.value) : field.value}]];
   }));
 }
 function publicExhibition(event) {
@@ -50,7 +52,7 @@ function publicExhibition(event) {
   };
 }
 
-function createEvents(db, accessibility) {
+function createEvents(db, accessibility, { posterUrl = (url) => url } = {}) {
   const attachVenueIdentity = (event) => {
     const fact = db.get("SELECT value FROM gw_source_facts WHERE event_id=? AND field='venue_identity'",[event.id]);
     if (fact) event.venueIdentity = loads(fact.value,{});
@@ -61,6 +63,9 @@ function createEvents(db, accessibility) {
     if (!full) delete fields.description;
     for (const key of ["eventUrl", "url", "placeUrl"]) {
       if (fields[key]?.value) fields[key].value = exhibitionUrl(fields[key].value);
+    }
+    for (const key of ["image", "poster", "thumbnail"]) {
+      if (typeof fields[key]?.value === "string" && fields[key].value) fields[key].value = posterUrl(fields[key].value);
     }
     return {
       id: r.id,

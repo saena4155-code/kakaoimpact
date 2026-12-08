@@ -2,6 +2,7 @@
 const { placeOf, placeKey, mapAccessibility } = require("./accessibility-api");
 const { validDate } = require("./core");
 const { httpError, readJson, nowIso, todayKST } = require("./http");
+const { publicUrl } = require("./media");
 
 const statusValues = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN"];
 const photoPattern = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -11,7 +12,7 @@ const scopeOf = (event) => {
   return venue && address ? placeKey(venue, address) : "event:" + event.id;
 };
 
-function createAccessCommunity(db, mobile) {
+function createAccessCommunity(db, mobile, media) {
   function event(id) {
     const row = db.get("SELECT id,fields FROM events WHERE id=?", [id]);
     if (!row) throw httpError(404, "전시를 찾을 수 없어요.");
@@ -74,12 +75,13 @@ function createAccessCommunity(db, mobile) {
     return { posts: posts.map((post) => ({ ...post, answers: byQuestion.get(post.id) || [] })), canAnswer: allowed, requests };
   }
 
-  function reviewPhotos(input) {
+  // 새 앱은 "media:<id>"(또는 다시 보내는 "/media/<id>")를, 예전 앱은 data URL을 보낸다.
+  async function reviewPhotos(input, user) {
     const photos = input.photos ?? [];
-    if (!Array.isArray(photos) || photos.length > 3 ||
-        photos.some((photo) => typeof photo !== "string" || photo.length > photoLimit || !photoPattern.test(photo)))
-      throw httpError(400, "후기 사진은 JPG, PNG, WebP로 최대 3장까지 등록할 수 있어요.");
-    return photos;
+    const invalid = () => httpError(400, "후기 사진은 JPG, PNG, WebP로 최대 3장까지 등록할 수 있어요.");
+    if (!Array.isArray(photos) || photos.length > 3) throw invalid();
+    return media.accept(photos, { owners: ["user:" + user.id], kind: "access",
+      legacy: (photo) => photo.length <= photoLimit && photoPattern.test(photo) }).catch(() => { throw invalid(); });
   }
 
   function replacePhotos(id, photos) {
@@ -119,7 +121,7 @@ function createAccessCommunity(db, mobile) {
       post = db.get("SELECT id,author_id FROM gw_access_posts WHERE id=? AND kind=? AND place_key=?", [id, action, scope]);
       if (!post) throw httpError(404, `${postName}을 찾을 수 없어요.`);
       if (req.method === "GET" && action === "review")
-        return { photos: db.all("SELECT data FROM gw_access_review_photos WHERE post_id=? ORDER BY position", [id]).map((row) => row.data) };
+        return { photos: db.all("SELECT data FROM gw_access_review_photos WHERE post_id=? ORDER BY position", [id]).map((row) => publicUrl(row.data)) };
     }
     if (!(post ? ["PUT", "DELETE"].includes(req.method) : req.method === "POST") ||
         !["review", "question", "answer", "request"].includes(action))
@@ -157,18 +159,19 @@ function createAccessCommunity(db, mobile) {
         [questionId, scope])?.id;
       if (!parent) throw httpError(404, "질문을 찾을 수 없어요.");
     }
+    const photos = action === "review" && (!post || Object.hasOwn(input, "photos")) ? await reviewPhotos(input, user) : null;
     db.tx(() => {
       if (post) {
         const changed = db.run("UPDATE gw_access_posts SET body=?,visited_on=? WHERE id=? AND author_id=?",
           [body, visitedOn, post.id, user.id]);
         if (!changed.changes) throw httpError(404, `${postName}을 찾을 수 없어요.`);
-        if (action === "review" && Object.hasOwn(input, "photos")) replacePhotos(post.id, reviewPhotos(input));
+        if (photos) replacePhotos(post.id, photos);
       } else {
         const { lastInsertRowid } = db.run(
           "INSERT INTO gw_access_posts(place_key,kind,parent_id,body,visited_on,created_at,author_id) VALUES(?,?,?,?,?,?,?)",
           [scope, action, parent, body, visitedOn, nowIso(), user.id],
         );
-        if (action === "review") replacePhotos(lastInsertRowid, reviewPhotos(input));
+        if (photos) replacePhotos(lastInsertRowid, photos);
       }
     });
     return data();

@@ -38,7 +38,17 @@ const config = {
   naverEmptyCacheHours: number("NAVER_EMPTY_CACHE_HOURS", 24, 1, 8760),
   naverResultCacheHours: number("NAVER_RESULT_CACHE_HOURS", 168, 1, 8760),
   naverBackgroundSpacingSeconds: number("NAVER_BACKGROUND_SPACING_SECONDS", 30, 1, 86400),
+  // 사진 저장소. s3가 아니면 PC 개발용으로 DB(gw_media_blobs)에 둔다. 자격 증명은 EC2 인스턴스 역할을 쓴다.
+  media: {
+    storage: (process.env.MEDIA_STORAGE || "db").trim().toLowerCase(),
+    bucket: (process.env.S3_BUCKET || "").trim(),
+    region: (process.env.S3_REGION || "ap-southeast-2").trim(),
+    posterCache: process.env.POSTER_CACHE === "1",
+  },
 };
+if (config.media.storage === "s3" && (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(config.media.bucket) ||
+    !/^[a-z]{2}(-[a-z]+)+-\d$/.test(config.media.region)))
+  throw Error("MEDIA_STORAGE=s3에는 S3_BUCKET(점 없는 이름)과 S3_REGION이 필요합니다.");
 function publicLinkBase() {
   const usable = (value) => {
     try {

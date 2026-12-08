@@ -22,6 +22,7 @@ const { validDate } = require("./core");
 const { canBrowseExhibitions, canReadGroupActivity } = require("./catalog-access");
 const { publicExhibitionUrl, publicExhibitionDetailUrl } = require("./exhibition-url");
 const { todayKST } = require("./http");
+const { publicUrl } = require("./media");
 
 const PLAY_COOKIE = "gw_play";
 const LINK_DAYS = 14; // 링크 유효 기간
@@ -66,8 +67,11 @@ const parseIds = (text) => {
   }
 };
 
-function createPlay(db, { events, cards, mobile, live }) {
+function createPlay(db, { events, cards, mobile, live, media }) {
   const linkLimit = rateLimiter(60, 10 * 60 * 1000);
+  const uploadLimit = rateLimiter(30, 10 * 60 * 1000);
+  // 사진을 올린 사람 표시(media.js). 참여자 계정은 계정과 연결된 당사자 모두가 같은 사람이다.
+  const mediaOwners = (v) => v.userId ? ["user:" + v.userId, ...v.clients.map((c) => "client:" + c.id)] : v.clients.map((c) => "client:" + c.id);
 
   // ── 세션·라운드 ───────────────────────────────────────────────────────────
   const getSession = (id) => db.get("SELECT * FROM ut_sessions WHERE id=?", [id]);
@@ -460,7 +464,7 @@ function createPlay(db, { events, cards, mobile, live }) {
     return { readAt: at, reply };
   }
 
-  function saveVisitReview(viewer, sessionId, input) {
+  async function saveVisitReview(viewer, sessionId, input) {
     const decision = latestDecision(sessionId);
     const client = viewer.clients.find((c) =>
       activeInvite(sessionId, c.id),
@@ -469,10 +473,12 @@ function createPlay(db, { events, cards, mobile, live }) {
     if (!client || decision?.decision !== "visit" || decision.event_id !== input.eventId ||
         (plan.visitParticipants && (!(plan.actualAttendees ?? plan.visitParticipants.map(({ id }) => id)).includes(client.id) || plan.status !== "completed")))
       throw httpError(404, "관람 기록을 찾을 수 없어요.");
-    const photos = input.photos;
-    if (!["good", "okay", "bad"].includes(input.mood) || !Array.isArray(photos) || photos.length > 3 ||
-        photos.some((photo) => typeof photo !== "string" || photo.length > 360000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)))
-      throw httpError(400, "관람 느낌이나 사진을 다시 확인해 주세요.");
+    const invalid = () => httpError(400, "관람 느낌이나 사진을 다시 확인해 주세요.");
+    if (!["good", "okay", "bad"].includes(input.mood) || !Array.isArray(input.photos) || input.photos.length > 3) throw invalid();
+    // 새 앱은 먼저 올린 사진의 "media:<id>"를, 예전 앱은 data URL을 보낸다.
+    const photos = await media.accept(input.photos, { owners: mediaOwners(viewer), kind: "visit",
+      legacy: (photo) => photo.length <= 360000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo) })
+      .catch(() => { throw invalid(); });
     const changed = db.run(`INSERT INTO play_visit_reviews(session_id,client_id,event_id,mood,photos,created_at) VALUES(?,?,?,?,?,?)
       ON CONFLICT(session_id,client_id,event_id) DO UPDATE SET mood=excluded.mood,photos=excluded.photos
       WHERE play_visit_reviews.mood IS NOT excluded.mood OR play_visit_reviews.photos IS NOT excluded.photos`,
@@ -486,7 +492,7 @@ function createPlay(db, { events, cards, mobile, live }) {
     for (const client of viewer.clients) {
       if (!guestHistoryAllowed(client, sessionId)) continue;
       const row = db.get("SELECT photos FROM play_visit_reviews WHERE session_id=? AND client_id=? AND event_id=?", [sessionId, client.id, eventId]);
-      if (row) return { photos: JSON.parse(row.photos) };
+      if (row) return { photos: JSON.parse(row.photos).map(publicUrl) };
     }
     throw httpError(404, "관람 기록을 찾을 수 없어요.");
   }
@@ -888,7 +894,19 @@ function createPlay(db, { events, cards, mobile, live }) {
       return (send(visitPhotos(requireViewer(req), parts[1], u.searchParams.get("event"))), true);
     if (parts[0] === "reviews" && parts.length === 2 && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
-      return (send(saveVisitReview(requireViewer(req), parts[1], await body(1100000))), true);
+      return (send(await saveVisitReview(requireViewer(req), parts[1], await body(1100000))), true);
+    }
+    // 관람 사진 한 장 올리기 시작·완료(media.js)
+    if (parts[0] === "uploads" && method === "POST" && (parts.length === 1 || (parts.length === 3 && parts[2] === "complete"))) {
+      if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");
+      const v = requireViewer(req);
+      if (v.shared || !v.clients.length) throw httpError(403, "사진을 올릴 수 없어요.");
+      const owners = mediaOwners(v);
+      if (!uploadLimit(owners[0])) throw httpError(429, "사진을 너무 많이 올렸어요. 잠시 후 다시 시도해 주세요.");
+      if (parts.length === 3) return (send(await media.complete({ id: parts[1], owners })), true);
+      const input = await body(1024);
+      if (input.kind !== "visit") throw httpError(400, "올릴 수 없는 사진 종류예요.");
+      return (send(await media.begin({ owner: owners[0], kind: "visit", contentType: input.contentType, size: input.size })), true);
     }
     if (parts[0] === "logout" && method === "POST") {
       if (!sameOrigin) throw httpError(403, "같은 서비스 주소에서 요청하세요.");

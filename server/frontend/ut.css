@@ -3445,3 +3445,7 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 .gw-shared-device .gw-shared-go { inline-size: 100%; min-block-size: 52px; margin: 0; padding: 14px 20px; border-radius: 20px; font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
 .gw-shared-device .gw-shared-go:disabled { opacity: .5; cursor: default; }
 .gw-shared-device > .error { margin: -12px 0 0; }
+
+/* 사진 올리기 진행률(ut.js uploadProgress) */
+.gw-upload-progress { display: grid; gap: 4px; margin-block: 8px; font-size: 14px; color: var(--ds-gray-700, #555); }
+.gw-upload-progress progress { inline-size: 100%; block-size: 8px; accent-color: var(--ds-green-500, #2f9e6b); }

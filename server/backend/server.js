@@ -27,6 +27,8 @@ const { createMobileAuth, ROLES } = require("./mobile-auth");
 const { createUtRoutes } = require("./ut-routes");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
+const { mediaFromConfig } = require("./media");
+const { posterUrl, cachePosters } = require("./poster-cache");
 const { HttpError, httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
 const { createSuperAdmin } = require("../../admin/backend/super-admin");
 const { handleAdminRoute } = require("../../admin/backend/routes");
@@ -238,6 +240,7 @@ function handler(
   accessibility = createAccessibilityStore(core.db),
   naverAuto,
   superAdmin = createSuperAdmin(),
+  media = mediaFromConfig(core.db),
 ) {
   const db = core.db;
   const oauthStartLimit = rateLimiter(30, 5 * 60 * 1000);
@@ -256,15 +259,15 @@ function handler(
     }
   }
 
-  const events = createEvents(db, accessibility);
+  const events = createEvents(db, accessibility, { posterUrl: (url) => posterUrl(db, url) });
   const cards = createCards(db, events);
   const mobile = createMobileAuth(db, { authLimit });
   const social = createSocial(db, auth, mobile);
   const mobileGrants = new Map();
   const live = require("./live").createLive();
-  const play = createPlay(db, { events, cards, mobile, live });
+  const play = createPlay(db, { events, cards, mobile, live, media });
   const easy = createEasyDescription(core, events, mobile);
-  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, live,
+  const ut = createUtRoutes({ db, events, cards, mobile, play, accessibility, accessibilityAPI, easy, live, media,
     requestBasicRefresh:worker.requestBasicRefresh });
 
   const sessionToken = (req) => {
@@ -342,6 +345,19 @@ function handler(
       const fromProxy = /^(127\.|::1$|::ffff:127\.)/.test(peer);
       const ip = (fromProxy && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || peer;
       const ctx = { req, res, u, send, redirect, origin, sameOrigin, secure, ip };
+
+      // ── 사진: /media/<id>(보기)와 DB 저장 모드의 업로드 주소. 주소 자체가 권한이다(media.js).
+      const mediaPath = /^\/media\/([A-Za-z0-9_-]{22})$/.exec(u.pathname);
+      if (mediaPath) {
+        if (req.method !== "GET" && req.method !== "HEAD") throw httpError(405, "METHOD_NOT_ALLOWED");
+        return await media.serve(mediaPath[1], ctx);
+      }
+      const uploadPath = /^\/api\/media-upload\/([A-Za-z0-9_-]{22})$/.exec(u.pathname);
+      if (uploadPath) {
+        if (req.method !== "PUT") throw httpError(405, "METHOD_NOT_ALLOWED");
+        await media.localPut(req, uploadPath[1], u.searchParams);
+        return send("", 200, "text/plain; charset=utf-8");
+      }
 
       // ── Bearer 토큰 API(/ut 화면, Expo 앱)
       if (req.method === "GET" && u.pathname === "/api/live/main") {
@@ -547,7 +563,8 @@ async function main() {
     naverCandidates:refresh.naverCandidates, detailVerification:refresh.detailVerification, koreanOriginals,
   });
   const naverAuto = require("../../admin/backend/naver-auto").createRunner(db,{queue:worker.scheduleNaver});
-  const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto));
+  const media = mediaFromConfig(db);
+  const server = http.createServer(handler(core, worker, accessibilityAPI, auth, accessibility, naverAuto, undefined, media));
   server.requestTimeout = 30000;
   server.headersTimeout = 10000;
 
@@ -575,6 +592,18 @@ async function main() {
   const unlinkTimer = setInterval(retryUnlinks, 60000).unref();
   retryUnlinks();
 
+  // 저장되지 않았거나 더 이상 쓰지 않는 사진 정리(탈퇴·삭제한 사진 포함), 포스터 보관
+  let mediaRun;
+  const tidyMedia = () => {
+    if (mediaRun) return;
+    mediaRun = (async () => {
+      await media.sweep();
+      if (config.media.posterCache && media.enabled) await cachePosters(db, media);
+    })().catch((e) => console.error("사진 정리 실패:", redact(e.message))).finally(() => { mediaRun = null; });
+  };
+  const mediaTimer = setInterval(tidyMedia, 60 * 60 * 1000).unref();
+  setTimeout(tidyMedia, 60000).unref();
+
   let stopAccessibility = null;
   let closing = false;
   async function shutdown() {
@@ -582,7 +611,9 @@ async function main() {
     closing = true;
     clearInterval(sessionTimer);
     clearInterval(unlinkTimer);
+    clearInterval(mediaTimer);
     await unlinkRun;
+    await mediaRun;
     naverAuto.stop();
     await stopAccessibility?.();
     await worker.stop();

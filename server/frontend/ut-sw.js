@@ -1,7 +1,7 @@
 // /ut 앱 서비스워커: 화면 파일만 캐시하고 API·링크 진입(/j/)·당사자 화면(/play)은 항상 네트워크로 보낸다.
 const CACHE = "gwittum-ut-1.3.2"; // package.json 버전과 같게 둔다(tests/version.test.js)
 const ASSETS = ["/design-system.css", "/PretendardVariable.woff2", "/main", "/ut.css", "/mobile-frame.css", "/text-size.js", "/goruda-runtime.js", "/ut.js", "/ut-play.js", "/ut-manifest.webmanifest", "/icons/icon-192.png", "/icons/exhibition-default.svg"];
-const BYPASS = ["/api/", "/j/", "/play"];
+const BYPASS = ["/api/", "/j/", "/play", "/media/"]; // /media/는 사진(S3로 넘겨 주는 주소)이라 브라우저에 맡긴다
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
