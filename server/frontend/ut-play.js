@@ -417,7 +417,11 @@ const GWPlay = (() => {
       load(d.id);
       return `<section class="panel gwp"><p class="sub">${COPY.loading}</p></section>`;
     }
-    if (S.resultMode === "participant") return "";
+    if (S.resultMode === "participant") {
+      // 진행 중인 투표면 참여자별 응답 아래에 '이 기기에서 함께 고르기'를 둔다(Figma 732-3249).
+      const group = !s.session.groupDeleted && d.status !== "closed" && (S.groups || []).find((item) => item.openVotes?.some((vote) => vote.id === d.id));
+      return group ? sharedDeviceView(group, d.id, new Set(s.participants.filter((person) => person.current).map((person) => person.clientId))) : "";
+    }
     const visit = s.decision?.decision === "visit";
     return `<div class="wire-result-actions">
       <button class="btn wire-add" data-action="gwp-screen" data-id="coordinate">조율하기</button>

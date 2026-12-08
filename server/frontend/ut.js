@@ -508,27 +508,27 @@ function groupQrView(group) {
         <button class="btn ghost" data-action="rotate-qr" data-id="${h(group.id)}">QR코드 재발급</button>`}
     </section>` : ""}`;
 }
-function sharedDeviceView(group) {
+// Figma 732-3249 '투표결과_참여자별' 707:3293 · 707:3356: 참여자별 응답 아래 '이 기기에서 함께 고르기'.
+// 원래 그룹 멤버 화면에 있던 것을 지금 보고 있는 투표로 옮겼다. '새 참여자 추가'를 누르면 이름 입력칸이 열린다.
+function sharedDeviceView(group, sessionId, answered = new Set()) {
   const guests = (group.members || []).filter((member) => member.guestClientId);
-  const votes = group.openVotes || [];
   const draft = S.sharedDeviceDraft?.groupId === group.id ? S.sharedDeviceDraft : null;
-  const voteId = votes.some((vote) => vote.id === draft?.sessionId) ? draft.sessionId : votes[0]?.id;
   const guest = guests.find((member) => member.clientId === draft?.clientId) || (guests.length === 1 ? guests[0] : null);
-  return `<section class="gw-group-section"><h3>이 기기에서 함께 고르기</h3>
-      <p class="sub">개인 기기 없이 지원자의 기기에서 함께 전시를 고를 수 있어요.</p>
-      <div class="gw-code-line"><h4>등록된 참여자</h4><span class="sub">${guests.length}명</span></div>
-      ${guests.length ? `<ul class="gw-group-people">${guests.map((member) => `<li>${h(member.nickname)}</li>`).join("")}</ul>` : '<p class="sub">직접 등록한 참여자가 아직 없어요.</p>'}
-      <form class="gw-register-guest" data-guest-group="${h(group.id)}"><label class="field">새 참여자 이름<input name="alias" maxlength="24" required></label><button class="btn outline">추가</button></form>
-      <form data-shared-device data-group="${h(group.id)}">
-        <label class="field">진행 중인 투표<select name="sessionId" required ${votes.length ? "" : "disabled"}>${votes.length ?
-          votes.map((vote) => `<option value="${h(vote.id)}" ${vote.id === voteId ? "selected" : ""}>${h(new Date(vote.date).toLocaleString("ko-KR"))} · ${h(vote.code)}</option>`).join("") : '<option value="">진행 중인 투표가 없어요</option>'}</select></label>
-        <fieldset class="gw-shared-recipients"><legend>함께 고를 참여자</legend>
-          ${guests.map((member) => `<label><input type="radio" name="clientId" value="${h(member.clientId)}" required ${member === guest ? "checked" : ""}> ${h(member.nickname)}</label>`).join("") || '<p class="sub">먼저 참여자를 추가해 주세요.</p>'}</fieldset>
-        <label class="field">선택 방식<select name="mode">${[["direct","참여자가 직접 선택"],["assisted","도움을 받아 직접 선택"],["recorded","표현한 의견을 지원자가 대신 입력"]]
-          .map(([value,label]) => `<option value="${value}" ${draft?.mode === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-        <button class="btn outline" ${voteId && guest ? "" : "disabled"}>${guest ? h(guest.nickname) + "님과 함께 고르기" : "함께 고르기"}</button>
-        <p class="error" role="alert" hidden></p>
+  const adding = S.sharedGuestAdding === group.id || !guests.length;
+  const formId = "gw-shared-form-" + group.id;
+  const people = guests.map((member) => `<label class="gw-shared-person"><input type="radio" name="clientId" value="${h(member.clientId)}" required ${member === guest ? "checked" : ""}><span class="gw-shared-radio" aria-hidden="true"></span><span class="gw-shared-name">${h(member.nickname)}</span><span class="gw-shared-state">${answered.has(member.clientId) ? "선택 완료" : "선택 전"}</span></label>`).join("<hr>");
+  return `<section class="gw-shared-device" data-shared-section>
+      <div class="gw-shared-head"><h3>이 기기에서 함께 고르기</h3><p>개인 기기 없이 지원자의 기기에서 함께 전시를 고를 수 있어요.</p></div>
+      <form id="${h(formId)}" class="gw-shared-form" data-shared-device data-group="${h(group.id)}">
+        <input type="hidden" name="sessionId" value="${h(sessionId)}"><input type="hidden" name="mode" value="direct">
+        <fieldset class="gw-shared-recipients"><legend><span>함께 고를 참여자</span><span class="gw-shared-count">${guests.length}명</span></legend>
+          <div class="gw-shared-list">${people || '<p class="gw-shared-empty">직접 등록한 참여자가 아직 없어요.</p>'}
+            ${adding ? "" : `${people ? "<hr>" : ""}<button type="button" class="gw-shared-add-open" data-action="shared-guest-add" data-id="${h(group.id)}"><span class="ds-icon ds-icon-mask ds-icon-plus" aria-hidden="true"></span>새 참여자 추가</button>`}</div>
+        </fieldset>
       </form>
+      ${adding ? `<form class="gw-register-guest gw-shared-add" data-guest-group="${h(group.id)}"><input name="alias" maxlength="24" required placeholder="참여자 이름을 입력해 주세요." aria-label="새 참여자 이름" autocomplete="off"><button class="gw-shared-add-btn">추가</button></form>` : ""}
+      <button form="${h(formId)}" class="ds-btn ds-btn-large gw-shared-go" ${guest ? "" : "disabled"}>고르러 가기</button>
+      <p class="error" role="alert" hidden></p>
     </section>`;
 }
 function catalogSettings(group) {
@@ -633,7 +633,7 @@ function groupManageView(members) {
   return `<section class="gw-group-screen${members ? "" : " gw-group-settings"}">${header}
     <div class="gw-group-content">
       <section class="gw-group-section-block${members ? " is-members" : ""}"><h3>${members ? "참여 중 멤버" : "그룹 정보"}</h3><div class="${members ? "ds-card-table gw-group-members" : "ds-card-table is-meta"}">${rows}</div></section>
-      ${members ? `<div data-group-member-actions>${status ? "" : `${g.members?.length ? invite("참여 코드") : ""}${sharedDeviceView(g)}`}</div>`
+      ${members ? `<div data-group-member-actions>${status ? "" : `${g.members?.length ? invite("참여 코드") : ""}`}</div>`
         : `${catalogSettings(g)}<button type="button" class="ds-btn ds-btn-list" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제${arrow}</button>`}
     </div></section>`;
 }
@@ -1548,6 +1548,11 @@ async function run(action, el) {
         render();
         break;
       }
+      case "shared-guest-add":
+        S.sharedGuestAdding = id;
+        render();
+        app.querySelector(".gw-shared-add input")?.focus();
+        break;
       case "zoom-qr": {
         const dialog = document.createElement("dialog");
         dialog.className = "goruda-qr-dialog";
@@ -2498,19 +2503,21 @@ app.addEventListener("submit", async (e) => {
       if (button.disabled) return;
       button.disabled = true;
       try {
-        const settings = new FormData(f.closest(".gw-group-section").querySelector("[data-shared-device]"));
+        const settings = new FormData(f.closest("[data-shared-section]").querySelector("[data-shared-device]"));
         const { client } = await post("/api/play/groups/" + encodeURIComponent(f.dataset.guestGroup) + "/participants",
           { alias: d.alias, sharedOnly: true });
         S.sharedDeviceDraft = { groupId: f.dataset.guestGroup, sessionId: settings.get("sessionId"), mode: settings.get("mode"), clientId: client.id };
+        S.sharedGuestAdding = null;
         await loadGroups();
         render();
       } finally {
         button.disabled = false;
       }
     } else if (f.hasAttribute("data-shared-device")) {
-      const button = f.querySelector("button");
+      const section = f.closest("[data-shared-section]");
+      const button = section.querySelector(".gw-shared-go");
       if (button.disabled) return;
-      const error = f.querySelector('[role="alert"]');
+      const error = section.querySelector('[role="alert"]');
       button.disabled = true;
       error.hidden = true;
       try {
@@ -2859,11 +2866,10 @@ app.addEventListener("change", (e) => {
     const { sessionId, clientId, mode } = Object.fromEntries(new FormData(shared));
     const group = S.groups.find((item) => item.id === shared.dataset.group);
     const member = group?.members.find((item) => item.guestClientId === clientId);
-    const button = shared.querySelector("button");
-    button.disabled = !sessionId || !member;
-    button.textContent = member ? member.nickname + "님과 함께 고르기" : "함께 고르기";
+    const section = shared.closest("[data-shared-section]");
+    section.querySelector(".gw-shared-go").disabled = !sessionId || !member;
     S.sharedDeviceDraft = { groupId: shared.dataset.group, sessionId, clientId, mode };
-    shared.querySelector('[role="alert"]').hidden = true;
+    section.querySelector('[role="alert"]').hidden = true;
   }
   if (e.target?.id === "gw-group") {
     S.groupId = e.target.value;
