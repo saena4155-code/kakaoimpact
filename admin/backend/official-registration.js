@@ -89,6 +89,7 @@ async function syncOfficialListings(db, { read = network.document, onOriginalCha
     retryError.collectionRegions = report.regions;
     throw retryError;
   }
+  require("../../server/backend/exhibition-duplicates").reconcile(db);
   return report;
 }
 

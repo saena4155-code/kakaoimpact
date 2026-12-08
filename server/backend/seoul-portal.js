@@ -4,19 +4,18 @@ const network = require("./network");
 const { exhibitionUrl } = require("./exhibition-url");
 const { createCore, validDate } = require("./core");
 const { todayKST } = require("./http");
-const { regionKey, isSupportedExhibition } = require("./regions");
+const { isSupportedExhibition } = require("./regions");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { extractExhibitionPhone } = require("./exhibition-phone");
 const { linkCatalogVenue } = require("./venue-catalog");
 const venueIdentity = require("./venue-identity");
 const { classify } = require("./api-policy");
+const duplicates = require("./exhibition-duplicates");
 const HOST = "culture.seoul.go.kr";
 const BASE = `https://${HOST}/culture/culture/cultureEvent/`;
 const category = /^(?:전시|전시\s*[/·]\s*미술)$/u;
 const notAnExhibition = /대관\s*(?:공고|모집|신청)|(?:전시\s*해설|교육\s*프로그램|아티스트\s*토크|작가와의\s*대화|워크숍|공연)(?:\s|$)/u;
 const clean = (s) => network.normalize(s);
-const key = (s) => clean(s).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-const titleKey = (s) => key(clean(s).replace(/^(?:\[[^\]]+\]\s*)+/u, ""));
 const missing = (v, field) => !v || /^(?:정보 미확인|미확인|미정|-|null)$/iu.test(clean(v)) ||
   (clean(v) === "없음" && field !== "closed");
 const placeholderTitle = /^(?:상세\s*보기|상세\s*정보|전시|전시\s*안내)$/u;
@@ -92,26 +91,11 @@ function portalDetail(html, url, card = {}) {
   };
 }
 
-function sameExhibition(fields, values) {
-  const f = JSON.parse(fields);
-  if (regionKey(f.region?.value) !== regionKey(values.region) ||
-      f.start?.value > values.end || f.end?.value < values.start) return false;
-  const currentTitle = titleKey(f.title?.value), incomingTitle = titleKey(values.title);
-  const sameDates = f.start?.value === values.start && f.end?.value === values.end;
-  if (!currentTitle || (currentTitle !== incomingTitle && !(sameDates && Math.min(currentTitle.length,incomingTitle.length)>=8 &&
-      (currentTitle.includes(incomingTitle) || incomingTitle.includes(currentTitle))))) return false;
-  const a = key(f.venue?.value), b = key(values.venue);
-  return a && b && (a === b || (Math.min(a.length,b.length)>=5 &&
-    (a.startsWith(b)||b.startsWith(a)) && sameDates));
-}
-
 function existingExternalId(db, seq, fields) {
   if (db.get("SELECT id FROM events WHERE seq=?", [String(seq)])) return undefined;
   const saved = db.get("SELECT event_id FROM gw_external_event_links WHERE provider='culture_api' AND source_key=?",[String(seq)]);
   if (saved) return saved.event_id;
-  const matches = db.all("SELECT id,fields FROM events WHERE id LIKE 'seoul:%' OR id LIKE 'official:%'")
-    .filter((row) => sameExhibition(row.fields, fields));
-  return matches.length === 1 ? matches[0].id : undefined;
+  return duplicates.matchIncoming(db, fields).id || undefined;
 }
 
 function recordExternal(db, externalId, url, values, provider, requestedUrl = url) {
@@ -130,13 +114,23 @@ function recordExternal(db, externalId, url, values, provider, requestedUrl = ur
       for (const link of db.all("SELECT event_id FROM gw_source_facts WHERE field=? AND value=?", [provider,candidate]))
         if (db.get("SELECT 1 FROM events WHERE id=?",[link.event_id])) linkedIds.add(link.event_id);
     if (db.get("SELECT 1 FROM events WHERE id=?",[externalId])) linkedIds.add(externalId);
-    if (linkedIds.size > 1) return { status:"ambiguous",changed:[] };
-    const matched = linkedIds.size || !values.start || !values.end ? [] :
-      db.all(`SELECT id, fields FROM events WHERE json_valid(fields)
-        AND json_extract(fields,'$.end.value')>=? AND json_extract(fields,'$.start.value')<=?`, [values.start,values.end])
-        .filter(({fields})=>sameExhibition(fields,values));
-    if (matched.length > 1) return { status:"ambiguous",changed:[] };
-    const row = linkedIds.size ? db.get("SELECT id,fields FROM events WHERE id=?",[[...linkedIds][0]]) : matched[0];
+    if (linkedIds.size > 1) {
+      const canonical = new Set([...linkedIds].map(id => db.get(
+        "SELECT representative_id FROM gw_exhibition_duplicate_links WHERE event_id=?", [id],
+      )?.representative_id || id));
+      if (canonical.size > 1) return { status:"ambiguous",changed:[] };
+      // Update the source's existing row when possible; its original and rights belong to that ID.
+      const saved = db.get("SELECT event_id FROM gw_external_event_links WHERE provider=? AND source_key=?",
+        [provider,"id:"+externalId]);
+      const target = saved?.event_id || (linkedIds.has(externalId) ? externalId : [...canonical][0]);
+      linkedIds.clear();
+      linkedIds.add(target);
+    }
+    const matched = linkedIds.size || !values.start || !values.end ? null :
+      duplicates.matchIncoming(db, {...values,eventUrl:url});
+    if (matched?.ambiguous) return { status:"ambiguous",changed:[] };
+    const matchedId = [...linkedIds][0] || matched?.id;
+    const row = matchedId ? db.get("SELECT id,fields FROM events WHERE id=?",[matchedId]) : null;
     if (!row && (!values.start || !values.end || !values.venue)) return { status:"skipped",changed:[] };
     const id = row?.id || externalId;
     const f = JSON.parse(row?.fields || "{}");
@@ -198,7 +192,7 @@ function recordExternal(db, externalId, url, values, provider, requestedUrl = ur
         ON CONFLICT(event_id,field) DO UPDATE SET value=excluded.value,source_url=excluded.source_url,checked_at=excluded.checked_at`,
         [id,JSON.stringify({kind:match.kind,rawVenue:f.venue?.value || "",facilityName:match.facilityName || "",
           operatorName:f.venueOperatorName?.value || "",subVenue:match.room || "",reason:match.reason || ""}),url,now]);
-    } else if (!savedIdentity) linkCatalogVenue(db, id, f);
+    } else if (!savedIdentity && !db.get("SELECT 1 FROM links WHERE event_id=?",[id])) linkCatalogVenue(db, id, f);
     return { id,status:row ? "matched" : "added",changed };
   });
 }
@@ -254,6 +248,7 @@ async function syncSeoulPortal(db, { transport = network.request, maxPages = 25,
     }
   }));
   if (!successfulDetails && retryError) throw retryError;
+  duplicates.reconcile(db);
   return report;
 }
 

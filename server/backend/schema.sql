@@ -1,5 +1,17 @@
 
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,seq TEXT UNIQUE NOT NULL,fields TEXT NOT NULL,created TEXT,last_seen TEXT,api_checked TEXT,official_checked TEXT);
+CREATE TABLE IF NOT EXISTS gw_exhibition_duplicate_links(
+  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  representative_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  display_fields TEXT
+);
+CREATE INDEX IF NOT EXISTS gw_exhibition_duplicate_representative ON gw_exhibition_duplicate_links(representative_id);
+CREATE TABLE IF NOT EXISTS gw_exhibition_duplicate_reviews(
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  other_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(event_id,other_id)
+);
 CREATE TABLE IF NOT EXISTS institutions(id TEXT PRIMARY KEY,name TEXT,api_place_url TEXT,api_address TEXT,api_phone TEXT,official_url TEXT,approved_hosts TEXT DEFAULT '[]',status TEXT DEFAULT 'pending',evidence TEXT DEFAULT '{}',updated TEXT);
 CREATE TABLE IF NOT EXISTS links(event_id TEXT PRIMARY KEY REFERENCES events(id),institution_id TEXT REFERENCES institutions(id));
 CREATE TABLE IF NOT EXISTS facility_social_channels(

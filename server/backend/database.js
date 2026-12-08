@@ -209,6 +209,7 @@ function openDatabase(filename) {
     });
   }
   normalizeStoredExhibitions(connection);
+  require("./exhibition-duplicates").reconcile(connection);
   const easySourceMigration = "link-existing-easy-cache-restrictions-v1";
   if (!connection.get("SELECT 1 FROM gw_auto_migrations WHERE name=?", [easySourceMigration])) {
     connection.tx(() => {

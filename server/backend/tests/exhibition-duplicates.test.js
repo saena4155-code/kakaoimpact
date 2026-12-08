@@ -1,0 +1,48 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { openDatabase } = require("../database");
+const { createEvents } = require("../events");
+const { reconcile } = require("../exhibition-duplicates");
+const { recordExternal, existingExternalId } = require("../seoul-portal");
+
+test("동일 전시만 대표 카드로 통합하고 기존 ID 및 저장 정보를 보존한다", t => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const base = { title:"겉은 바삭하게, 속은 과학으로", venue:"서울시립과학관", region:"서울",
+    genre:"전시", start:"2035-01-01", end:"2035-02-01" };
+  const insert = (id, values, actor = "api") => {
+    const fields = Object.fromEntries(Object.entries(values).map(([key,value]) => [key,{value,actor}]));
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)",[id,id,JSON.stringify(fields),"2034-01-01"]);
+  };
+  insert("a", {...base,price:"무료"}, "administrator");
+  insert("b", {...base,title:"『겉은 바삭하게 속은 과학으로』",price:"1000원",hours:"10:00~18:00"});
+  insert("c", {...base,venue:"미정"});
+  insert("d", {...base,venue:"국립과천과학관",region:"경기"});
+  insert("e", {...base,start:"2035-02-01",end:"2035-03-01"});
+  db.run("INSERT INTO gw_session_explanations VALUES(?,?,?)",["vote","b","예전 투표 설명"]);
+  const events = createEvents(db, {forFields:() => null});
+  const query = () => events.list(new URLSearchParams({includeAccessibility:"0"}));
+  assert.equal(query().total,5);
+  assert.equal(reconcile(db).confirmed,1);
+  assert.ok(reconcile(db).reviewPairs > 0);
+  assert.deepEqual(new Set(query().items.map(row=>row.id)),new Set(["a","c","d","e"]));
+  const representative = events.detail("a");
+  assert.equal(representative.fields.price.value,"무료");
+  assert.equal(representative.fields.hours.value,"10:00~18:00");
+  assert.equal(events.detail("b").fields.price.value,"1000원");
+  assert.equal(db.get("SELECT explanation FROM gw_session_explanations WHERE event_id='b'").explanation,"예전 투표 설명");
+  assert.equal(existingExternalId(db,"123",base),"a");
+  for (let i=0;i<2;i++)
+    assert.equal(recordExternal(db,"seoul:234","https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=234",
+      base,"seoul_culture_portal").id,"a");
+  const priorUrl = "https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=235";
+  db.run("INSERT OR REPLACE INTO gw_source_facts(event_id,field,value,source_url,checked_at) VALUES(?,?,?,?,?)",
+    ["a","seoul_culture_portal",priorUrl,priorUrl,"2034-01-01"]);
+  for (let i=0;i<2;i++)
+    assert.equal(recordExternal(db,"b",priorUrl,base,"seoul_culture_portal").id,"b");
+  assert.equal(reconcile(db).confirmed,1);
+  assert.equal(db.get("SELECT count(*) n FROM events").n,5);
+  assert.equal(db.get("PRAGMA quick_check").quick_check,"ok");
+  assert.deepEqual(db.all("PRAGMA foreign_key_check"),[]);
+});

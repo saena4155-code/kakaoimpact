@@ -7,6 +7,7 @@ const { rankEvents } = require("./recommend");
 const { httpError, todayKST } = require("./http");
 const { cleanExhibitionDescription } = require("./exhibition-description");
 const { normalizeExhibitionPhone } = require("./exhibition-phone");
+const { displayFields } = require("./exhibition-duplicates");
 const { exhibitionUrl, publicExhibitionUrl, publicExhibitionDetailUrl, unavailableExhibitionUrls,
   confirmedPublisherDetail, isPublicExhibitionPortal } = require("./exhibition-url");
 
@@ -55,7 +56,7 @@ function createEvents(db, accessibility) {
     if (fact) event.venueIdentity = loads(fact.value,{});
   };
   const publicEvent = (r, full = false) => {
-    const fields = loads(r.fields, {});
+    const fields = displayFields(loads(r.fields, {}),r.display_fields);
     if (fields.phone?.value) fields.phone.value = normalizeExhibitionPhone(fields.phone.value);
     if (!full) delete fields.description;
     for (const key of ["eventUrl", "url", "placeUrl"]) {
@@ -95,7 +96,14 @@ function createEvents(db, accessibility) {
     const tags = new Map(db.all("SELECT event_id,tags FROM features").map((f) => [f.event_id, loads(f.tags, [])]));
 
     const items = [];
-    for (const row of db.all("SELECT * FROM events ORDER BY created DESC")) {
+    const rows = ids ? db.all("SELECT * FROM events ORDER BY created DESC") : db.all(`
+      SELECT e.*, p.display_fields FROM events e
+      LEFT JOIN gw_exhibition_duplicate_links d ON d.event_id=e.id
+      LEFT JOIN gw_exhibition_duplicate_links p ON p.event_id=(
+        SELECT min(a.event_id) FROM gw_exhibition_duplicate_links a
+        WHERE a.representative_id=e.id AND a.display_fields IS NOT NULL)
+      WHERE d.event_id IS NULL ORDER BY e.created DESC`);
+    for (const row of rows) {
       const e = publicEvent(row);
       const v = (k) => e.fields[k]?.value || "";
       const eventRegion = regionKey(v("region"));
@@ -162,6 +170,8 @@ function createEvents(db, accessibility) {
 
   function detail(id) {
     const out = easySource(id);
+    displayFields(out.fields,db.get(`SELECT display_fields FROM gw_exhibition_duplicate_links
+      WHERE representative_id=? AND display_fields IS NOT NULL LIMIT 1`,[id])?.display_fields);
     if (["administrator","super-admin"].includes(out.fields.description?.actor))
       out.descriptionText=out.fields.description.value;
     const social = require("./facility-social");

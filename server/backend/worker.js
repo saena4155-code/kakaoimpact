@@ -244,14 +244,15 @@ function createWorker(core, api, ai, hooks = {}, leaseOptions) {
           const isNew = !event(existingId || "culture:" + r.seq);
           const id = db.tx(() => {
             const id = core.merge(r.seq,incoming,{...SOURCE,operation:"realm2",seq:r.seq},"api",existingId);
+            if (existingId) db.run("INSERT OR IGNORE INTO gw_external_event_links VALUES('culture_api',?,?)",[String(r.seq),id]);
             saveSnapshot(db,id,"realm2",r.seq,r);
             return id;
           });
-          if (existingId) db.run("INSERT OR IGNORE INTO gw_external_event_links VALUES('culture_api',?,?)",[String(r.seq),id]);
           institute(id,isNew);
           refresh(id, loads(event(id)?.fields));
           core.enqueue("detail", existingId ? { event: id, seq: r.seq } : { event: id }, null, true);
         }
+      require("./exhibition-duplicates").reconcile(db);
       const page = p.page || 1,
         received = (p.received || 0) + items.length,
         more = total !== null ? page * config.pageSize < total : items.length >= config.pageSize;

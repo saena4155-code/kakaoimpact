@@ -10,6 +10,7 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   const commands = [
     "reviews",
+    "duplicate-reviews",
     "show",
     "approve",
     "reject",
@@ -101,6 +102,7 @@ async function main() {
       print(report);
     }
     if (command === "reviews") print(db.all("SELECT * FROM reviews WHERE status='pending' ORDER BY id"));
+    if (command === "duplicate-reviews") print(db.all("SELECT * FROM gw_exhibition_duplicate_reviews ORDER BY created_at DESC,event_id,other_id"));
     if (command === "show") print(db.all("SELECT * FROM reviews WHERE id=?", [id()]));
     if (command === "institutions") print(db.all("SELECT id,name,status,official_url,updated FROM institutions"));
     if (command === "jobs")
