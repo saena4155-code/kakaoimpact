@@ -416,12 +416,14 @@ function card(e) {
 }
 function authView() {
   if (S.page === "login") {
-    return `<section class="goruda-welcome"><div><h1>고루다</h1><p>문화활동을 함께 고르려면<br>로그인해 주세요.</p></div>
+    // Figma 707:2947: 로고 + 안내 문구, 아래에 카카오·다른 방법·회원가입
+    return `<section class="goruda-welcome gw-auth-v2 gw-auth-start"><div class="gw-auth-hero"><span class="gw-auth-mark" aria-hidden="true"><img src="/icons/auth-logo-mark.svg" width="78" height="61" alt=""></span><h1 class="goruda-visually-hidden">고루다</h1><p>문화활동을 함께 고르려면<br>로그인해 주세요.</p></div>
     <div class="goruda-actions">${kakaoStartLink()}${btn("다른 방법으로 로그인","page-login","outline")}${btn("회원가입","signup","ghost")}</div></section>`;
   }
-  if (S.page === "login-form") return `<section class="gw-auth-screen goruda-login-form">
+  // Figma 707:2991: 머리(뒤로) · 가운데 제목 · 입력칸 · 아래 고정 로그인 버튼
+  if (S.page === "login-form") return `<section class="gw-auth-screen goruda-login-form gw-auth-v2 gw-auth-formpage">
       <button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="brand"><h1>로그인</h1></div>
-      <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요"></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요"></label><button class="btn">로그인</button></form>
+      <form id="login-form"><label class="field gw-text-left">아이디<input name="username" autocomplete="username" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="current-password" required placeholder="비밀번호를 입력해 주세요."></label><button class="btn">로그인</button></form>
       </section>`;
   if (S.page === "kakao-nickname")
     return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="kakao-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button>
@@ -430,9 +432,14 @@ function authView() {
       <label class="field">사용할 이름<input name="nickname" autocomplete="nickname" minlength="2" maxlength="24" required></label>
       <div class="goruda-register-submit"><button class="btn" type="submit">시작하기</button></div></form></section>`;
   const kakaoRole = S.page === "kakao-role";
-  if (S.page === "signup-role" || kakaoRole)
-    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="${kakaoRole ? "cancel-kakao-role" : "page"}" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div><div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span><span class="auth-role-copy">참여자<small>시설 이용자예요</small></span></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span><span class="auth-role-copy">지원자<small>사회복지사 또는<br>보호자예요</small></span></button></div>${btn("다음으로", kakaoRole ? "kakao-nickname" : "signup-form")}</section>`;
-  return `<section class="gw-auth-screen goruda-auth-register"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps is-complete" aria-label="가입 2단계 중 2단계"><span></span><span></span></div><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요" data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문·숫자·특수문자로 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입</button></div></form></section>`;
+  const roleOptions = `<div class="goruda-role-options"><button class="role ${S.role === "participant" ? "active" : ""}" data-action="role" data-value="participant" aria-pressed="${S.role === "participant"}"><span class="auth-role-icon auth-role-participant" aria-hidden="true"><img src="/icons/auth-participant${S.role === "participant" ? "" : "-off"}.svg" alt=""><img src="/icons/auth-participant-frame.svg" alt=""></span><span class="auth-role-copy">참여자<small>시설 이용자예요</small></span></button><button class="role ${S.role === "worker" ? "active" : ""}" data-action="role" data-value="worker" aria-pressed="${S.role === "worker"}"><span class="auth-role-icon" aria-hidden="true"><img src="/icons/auth-worker${S.role === "worker" ? "-on" : ""}.svg" alt=""></span><span class="auth-role-copy">지원자<small>사회복지사 또는<br>보호자예요</small></span></button></div>`;
+  // Figma 707:2966: 회원가입 역할 선택은 '다음으로' 없이, 누르면 연두색으로 표시된 뒤 회원가입 창으로 넘어간다
+  if (S.page === "signup-role")
+    return `<section class="gw-auth-screen goruda-auth-role gw-auth-v2 gw-auth-rolepage"><button class="back" aria-label="뒤로" data-action="page" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="gw-auth-hero"><span class="gw-auth-mark" aria-hidden="true"><img src="/icons/auth-logo-mark.svg" width="78" height="61" alt=""></span><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div></div>${roleOptions.replaceAll('data-action="role"', 'data-action="signup-pick-role"')}</section>`;
+  if (kakaoRole)
+    return `<section class="gw-auth-screen goruda-auth-role"><button class="back" aria-label="뒤로" data-action="${kakaoRole ? "cancel-kakao-role" : "page"}" data-value="login"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="goruda-auth-steps" aria-label="가입 2단계 중 1단계"><span></span><span></span></div><div class="brand">${title("고루다를 어떻게 이용하시나요?", "해당하는 역할을 선택해 주세요.")}</div>${roleOptions}${btn("다음으로", kakaoRole ? "kakao-nickname" : "signup-form")}</section>`;
+  // Figma 707:3010: 머리(뒤로) · 가운데 제목 · 입력칸 · 비밀번호 조건 체크 · 아래 고정 '회원가입 완료'
+  return `<section class="gw-auth-screen goruda-auth-register gw-auth-v2 gw-auth-formpage"><button class="back" aria-label="뒤로" data-action="page" data-value="signup-role"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><div class="brand"><h1>회원가입</h1></div><form id="register-form"><label class="field gw-text-left">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required placeholder="어떻게 불러드릴까요?"></label><label class="field gw-text-left">아이디<input name="username" pattern="[a-z0-9_]{3,30}" required placeholder="아이디를 입력해 주세요."></label><label class="field gw-text-left">비밀번호<input name="password" type="password" autocomplete="new-password" id="signupPassword" placeholder="비밀번호를 입력해 주세요." data-signup-password aria-describedby="signupPasswordRules" required></label><ul id="signupPasswordRules" class="sub gw-text-left" aria-live="polite"><li data-password-rule="length">영문, 숫자, 특수문자 포함 8~15자<strong></strong></li><li data-password-rule="letters">영문 3자 이상<strong></strong></li><li data-password-rule="digits">숫자 3자 이상<strong></strong></li><li data-password-rule="symbol">특수문자 1자 이상<strong></strong></li></ul><label class="signup-password-toggle"><input type="checkbox" data-show-signup-password aria-controls="signupPassword">비밀번호 표시</label><div class="goruda-register-submit"><button class="btn" type="submit">회원가입 완료</button></div></form></section>`;
 }
 // 참여자 메인 화면은 캐릭터가 있는 /play 다. 여기(/main)는 로그인·회원가입·그룹 가입만 맡는다.
 function home() {
@@ -1652,8 +1659,20 @@ async function run(action, el) {
         render();
         break;
       case "signup":
+        S.role = "";
         S.page = "signup-role";
         render();
+        break;
+      case "signup-pick-role":
+        // 고른 역할을 연두색으로 잠깐 보여 준 뒤 회원가입 창으로 넘어간다
+        S.role = v;
+        render();
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        if (S.page === "signup-role" && S.role === v) {
+          S.page = "signup-form";
+          render();
+          window.scrollTo(0, 0);
+        }
         break;
       case "cancel-kakao-role": {
         const url = new URL(location.href);
