@@ -3449,3 +3449,12 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 /* 사진 올리기 진행률(ut.js uploadProgress) */
 .gw-upload-progress { display: grid; gap: 4px; margin-block: 8px; font-size: 14px; color: var(--ds-gray-700, #555); }
 .gw-upload-progress progress { inline-size: 100%; block-size: 8px; accent-color: var(--ds-green-500, #2f9e6b); }
+
+/* 저장 전에 고른 사진 미리보기와 빼기(X) 버튼 (ut.js photoEditor) */
+.gw-photo-picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.gw-photo-picks .wire-photo-add { inline-size: 92px; margin: 0; }
+.gw-photo-pick-tile { position: relative; inline-size: 92px; block-size: 92px; flex: none; }
+.gw-photo-pick-tile img { inline-size: 100%; block-size: 100%; border-radius: 16px; object-fit: cover; background: var(--ds-gray-050); }
+.gw-photo-pick-remove { position: absolute; inset-block-start: -6px; inset-inline-end: -6px; display: grid; place-items: center; inline-size: 28px; block-size: 28px; padding: 0; border: 1px solid var(--ds-opacity-black-100); border-radius: 50%; background: var(--ds-white); box-shadow: var(--ds-shadow-card); cursor: pointer; }
+.gw-photo-pick-remove .ds-icon { inline-size: 16px; block-size: 16px; background-size: contain; }
+.gw-photo-pick-remove:disabled { opacity: .5; cursor: default; }

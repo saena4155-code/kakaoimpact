@@ -50,7 +50,7 @@ pm2 restart "$PM2_APP"
 
 ## 사진 저장소(S3)
 
-사진은 DB 대신 S3에 둔다(`server/backend/media.js`). 액세스 키는 만들지 않고 EC2 인스턴스 역할 권한을 쓴다. 아래 `BUCKET`은 실제 버킷 이름(점 없이)으로 바꾼다.
+사진은 DB 대신 S3에 둔다(`server/backend/media.js`). 액세스 키는 만들지 않고 EC2 인스턴스 역할 권한을 쓴다. 운영 버킷은 `goruda-photos-2026`(시드니)이다. 아래 `BUCKET`은 이 이름으로 바꾼다.
 
 1. AWS 콘솔에서 서버와 같은 리전(시드니 `ap-southeast-2`)에 버킷을 만든다. 퍼블릭 액세스 차단은 모두 켜고, 기본 암호화는 SSE-S3로 둔다.
 2. 버킷 > 권한 > CORS에 아래를 넣는다. 브라우저가 사진을 S3에 직접 올릴 때 필요하다.
@@ -59,13 +59,17 @@ pm2 restart "$PM2_APP"
 [{ "AllowedOrigins": ["https://goruda.kr"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3000 }]
 ```
 
-3. EC2 인스턴스에 연결된 IAM 역할(SSM에 쓰는 역할)에 아래 인라인 정책을 붙인다.
+3. 버킷 > 권한 > 버킷 정책에 아래를 넣어 EC2 인스턴스 역할(SSM에 쓰는 역할)에만 사진 폴더 권한을 준다. `ACCOUNT_ID`는 콘솔 오른쪽 위 계정 메뉴의 12자리 ID, `ROLE_NAME`은 EC2 > 인스턴스 > 보안 탭의 IAM 역할 이름이다. 같은 계정 안에서는 버킷 정책만으로 충분하다. 이 계정은 새 가입 방식(간소화 콘솔)이라 IAM 역할에 정책을 직접 붙이는 화면이 "고급 기능 활성화" 전에는 막혀 있다. 고급 기능 활성화는 되돌릴 수 없고 지출 한도가 사라지므로 이 작업을 위해 켜지 않는다.
 
 ```json
 { "Version": "2012-10-17", "Statement": [{
-  "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+  "Sid": "GorudaServer", "Effect": "Allow",
+  "Principal": { "AWS": "arn:aws:iam::ACCOUNT_ID:role/ROLE_NAME" },
+  "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
   "Resource": ["arn:aws:s3:::BUCKET/media/*", "arn:aws:s3:::BUCKET/posters/*"] }] }
 ```
+
+역할 이름을 바꾸거나 역할을 다시 만들면 이 정책의 `ROLE_NAME`도 바꿔야 한다. 저장할 때 "Invalid principal"이 나오면 계정 ID나 역할 이름이 틀린 것이다.
 
 4. 운영 환경 파일에 `MEDIA_STORAGE=s3`, `S3_BUCKET=BUCKET`, `S3_REGION=ap-southeast-2`를 넣는다. 포스터도 보관하려면 이용 조건을 확인한 뒤 `POSTER_CACHE=1`을 넣는다. 위의 릴리스 절차대로 배포하고 다시 시작한다. 새 npm 패키지는 없다.
 5. 앱에서 사진 한 장을 올려 보고, 버킷의 `media/` 아래에 파일이 생기는지 확인한다.

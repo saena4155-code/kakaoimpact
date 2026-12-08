@@ -43,6 +43,8 @@ const S = {
   photoSaving: false,
   photoMessage: "",
   photoGallery: {},
+  photoDrafts: {}, // 저장 전에 고른 사진(줄인 data URL). 화면을 다시 그려도 남는다.
+  photoOriginalDraft: {}, // 저장 전 "기존 전시 함께 보여주기" 체크 상태
   includeOriginal: {},
   durationMinutes: 1440,
   inviteOpen: false,
@@ -1082,8 +1084,9 @@ async function loadWorkerText() {
 }
 function photoEditor(e) {
   const photos = S.photoGallery[e.id] || [];
-  const checked = photos.length === 0 || S.includeOriginal[e.id] !== false;
-  return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
+  const drafts = S.photoDrafts[e.id] || [];
+  const checked = S.photoOriginalDraft[e.id] ?? (photos.length === 0 || S.includeOriginal[e.id] !== false);
+  return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><div class="gw-photo-picks">${drafts.map((url, i) => `<div class="gw-photo-pick-tile"><img src="${h(url)}" alt="새로 고른 사진 ${i + 1}"><button type="button" class="gw-photo-pick-remove" data-action="remove-photo-draft" data-index="${i}" aria-label="새로 고른 사진 ${i + 1} 빼기"${S.photoSaving ? " disabled" : ""}><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></div>`).join("")}<input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"${S.photoSaving ? " disabled" : ""}><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label></div><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
 }
 const visibleBasicRefreshes=new Set();
 async function refreshVisibleBasics(event) {
@@ -1405,9 +1408,44 @@ function render() {
     (S.easyConfirm
       ? `<div class="gw-confirm-backdrop" role="presentation"><section class="gw-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="gw-confirm-title"><h3 id="gw-confirm-title">AI로 쉬운 설명을 다시 만들까요?</h3><p>새 설명이 만들어지면 입력창에 표시돼요. 확인을 누르면 저장돼요.</p><div class="gw-confirm-actions"><button class="btn outline" data-action="easy-no">아니요</button><button class="btn" data-action="easy-yes">다시 생성</button></div></section></div>`
       : "");
+  // 사진 고르기는 입력칸에 직접 연결한다. 휴대폰 갤러리를 여는 동안 화면을 다시 그려도
+  // 예전 입력칸에서 change가 오므로 고른 사진을 놓치지 않는다.
+  const photoInput = $("#gw-photo-file");
+  if (photoInput) photoInput.onchange = pickPhotos;
   if (S.page === "sessions") {
     loadSessions();
   }
+}
+// 화면을 다시 그리기 전에 저장하지 않은 체크 상태를 기억한다.
+function keepPhotoOption() {
+  const box = $("#gw-include-original");
+  if (box && S.current) S.photoOriginalDraft[S.current.id] = box.checked;
+}
+async function pickPhotos(event) {
+  const input = event.target;
+  const files = [...(input.files || [])];
+  const eventId = S.current?.id;
+  input.value = "";
+  if (!files.length || !eventId || S.photoSaving) return;
+  const drafts = S.photoDrafts[eventId] || [];
+  const saved = (S.photoGallery[eventId] || []).length;
+  if (saved + drafts.length + files.length > 10) {
+    S.photoMessage = `⚠ 전시당 사진은 최대 10장이에요. ${Math.max(0, 10 - saved - drafts.length)}장 더 고를 수 있어요.`;
+    render();
+    return;
+  }
+  keepPhotoOption();
+  S.photoMessage = "사진을 준비하는 중이에요.";
+  render();
+  try {
+    const added = [];
+    for (const file of files) added.push(await resizePhoto(file));
+    S.photoDrafts[eventId] = [...(S.photoDrafts[eventId] || []), ...added];
+    S.photoMessage = `사진 ${S.photoDrafts[eventId].length}장을 골랐어요. 사진 저장하기를 눌러 주세요.`;
+  } catch (error) {
+    S.photoMessage = "⚠ " + (error.message || String(error));
+  }
+  render();
 }
 let sessionsRequest = 0;
 async function loadSessions({ background = false } = {}) {
@@ -1479,28 +1517,19 @@ async function run(action, el) {
       }
       case "save-photo": {
         if (S.user?.role !== "worker" || !S.current) throw Error("지원자만 사진을 등록할 수 있어요.");
-        const files = Array.from($("#gw-photo-file")?.files || []);
+        const eventId = S.current.id;
+        const drafts = [...(S.photoDrafts[eventId] || [])];
         const includeOriginal =
           !!$("#gw-include-original")?.checked ||
-          ((S.photoGallery[S.current.id] || []).length === 0 && files.length === 0);
-        if (
-          files.some(
-            (f) =>
-              !["image/jpeg", "image/png", "image/webp"].includes(f.type) && !/^.+\.(jpe?g|png|webp)$/i.test(f.name),
-          )
-        )
-          throw Error("JPG, PNG, WEBP만 가능해요.");
-        const eventId = S.current.id;
+          ((S.photoGallery[eventId] || []).length === 0 && drafts.length === 0);
         S.photoSaving = true;
         S.photoMessage = "사진 저장 중…";
         el.disabled = true;
         el.textContent = "사진 저장 중…";
         const bar = uploadProgress($("#gw-photo-feedback"));
         try {
-          const resized = [];
-          for (const f of files) resized.push(await resizePhoto(f));
           // 사진은 한 장씩 저장소에 직접 올리고, 저장 API에는 올린 사진의 번호만 보낸다.
-          const images = await GorudaRuntime.uploadPhotos(resized, {
+          const images = await GorudaRuntime.uploadPhotos(drafts, {
             path: "/api/ut/uploads", kind: "gallery", post,
             onProgress: ({ index, count, percent }) => {
               bar.show(percent, `사진 올리는 중 ${Math.min(index + 1, count)}/${count}`);
@@ -1516,6 +1545,8 @@ async function run(action, el) {
           if (!Array.isArray(verified.images) || verified.includeOriginal !== includeOriginal)
             throw Error("사진 설정을 저장했지만 다시 불러오지 못했어요.");
           S.photoGallery[eventId] = verified.images;
+          delete S.photoDrafts[eventId];
+          delete S.photoOriginalDraft[eventId];
           S.includeOriginal[eventId] = verified.includeOriginal !== false;
 
           S.photoMessage = `✓ 사진 ${verified.images.length}장 저장 완료 · 기존 전시 사진 ${verified.includeOriginal ? "포함" : "제외"}`;
@@ -1526,6 +1557,15 @@ async function run(action, el) {
           S.photoSaving = false;
           render();
         }
+        break;
+      }
+      case "remove-photo-draft": {
+        const drafts = S.photoDrafts[S.current?.id];
+        if (S.photoSaving || !drafts) break;
+        keepPhotoOption();
+        drafts.splice(Number(el.dataset.index), 1);
+        S.photoMessage = "";
+        render();
         break;
       }
       case "group-code-back": {
