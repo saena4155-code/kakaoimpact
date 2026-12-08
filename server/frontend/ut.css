@@ -3410,7 +3410,7 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 #app.goruda-auth .gw-auth-formpage #signupPasswordRules li.is-met::before { background-image: url("/icons/auth-check-on.svg"); }
 #app.goruda-auth .gw-auth-formpage #signupPasswordRules li strong { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* '충족' 안내는 화면 읽기용 */
 #app.goruda-auth .gw-auth-formpage .signup-password-toggle { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; min-height: 32px; margin: -8px 0 0; color: var(--ds-gray-600); font: var(--ds-caption-1); }
-#app.goruda-auth .gw-auth-formpage :is(#login-form > .btn, .goruda-register-submit) { margin-top: auto; padding-top: 24px; }
-#app.goruda-auth .gw-auth-formpage :is(#login-form > .btn, .goruda-register-submit .btn) { inline-size: 100%; min-height: 52px; border: 0; border-radius: var(--ds-radius-full); background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
-#app.goruda-auth .gw-auth-formpage #login-form > .btn { padding-top: 0; }
+#app.goruda-auth .gw-auth-formpage #login-form > .btn { margin-top: auto; }
+#app.goruda-auth .gw-auth-formpage .goruda-register-submit { margin-top: auto; padding-top: 24px; }
+#app.goruda-auth .gw-auth-formpage :is(#login-form > .btn, .goruda-register-submit .btn) { display: flex; align-items: center; justify-content: center; box-sizing: border-box; inline-size: 100%; block-size: 52px; min-height: 52px; padding: 0 20px; /* 위아래 여백을 같게: 글자를 버튼 가운데에 */ border: 0; border-radius: var(--ds-radius-full); background: var(--ds-green-500); color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); box-shadow: none; }
 #app.goruda-auth .gw-auth-formpage #login-form { padding-bottom: 0; }
