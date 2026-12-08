@@ -621,10 +621,9 @@ function groupCodeView() {
   const url = qr?.url || inviteUrl(g.code);
   return `<section class="gw-group-screen gw-group-code">${groupHeader("참여 코드", { close: 'data-action="group-code-back"' })}
     <div class="gw-group-content">
-      <section class="gw-group-code-section"><div class="gw-group-code-title">${S.newGroup?.id === g.id ? "<h3>참여 코드가 생성됐어요!</h3>" : ""}<p>참여 코드 또는 링크를 복사해서 전달해 주세요.</p></div>
+      <section class="gw-group-code-section"><div class="gw-group-code-title">${S.newGroup?.id === g.id ? "<h3>참여 코드가 생성됐어요!</h3>" : ""}<p>참여 코드를 복사하거나 링크를 공유해 주세요.</p></div>
         <div class="ds-card gw-group-code-card">${qr?.image ? `<div class="ds-code-qr gw-group-qr"><img class="gw-qr-image" src="${h(qr.image)}" alt="그룹 참여 QR코드"></div>` : `<p class="ds-card-info" role="status">${h(qr?.error || "QR코드를 불러오는 중이에요.")}</p><button type="button" class="gw-home-text-link" data-action="group-qr" data-id="${h(g.id)}">다시 불러오기</button>`}
-          <div class="gw-group-code-box"><button type="button" class="gw-group-code-value" data-action="copy-code" data-code="${h(g.code)}" aria-label="참여 코드 ${h(g.code)} 복사">${h(g.code)}</button>
-            <button type="button" class="gw-group-link" data-action="copy-group-link" data-url="${h(url)}" title="${h(url)}" aria-label="참여 링크 복사"><span class="ds-icon ds-icon-mask ds-icon-link ds-icon-16" aria-hidden="true"></span><span>${h(url)}</span></button></div>
+          <div class="gw-group-code-box"><button type="button" class="gw-group-code-value" data-action="copy-code" data-code="${h(g.code)}" aria-label="참여 코드 ${h(g.code)} 복사">${h(g.code)}</button></div>
           ${qr?.image ? '<button type="button" class="gw-home-text-link" data-action="zoom-qr">QR코드 확대하기</button>' : ""}</div></section>
       <p class="gw-group-note">참여 코드 링크를 통해 접속한 사람은<br>그룹에 바로 가입할 수 있어요.</p></div>
     <div class="gw-group-bottom"><button type="button" class="ds-btn ds-btn-large" data-action="share-invite" data-code="${h(g.code)}" data-url="${h(url)}">링크 공유하기</button></div></section>`;

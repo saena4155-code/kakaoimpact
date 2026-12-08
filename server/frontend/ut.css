@@ -3502,3 +3502,7 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 .goruda-intro .intro-source small { font-size: 0.8125rem; }
 /* 사진 추가의 숨긴 파일 선택칸이 예전 규칙(width:100%)에 늘어나 화면이 옆으로 넓어지던 것을 막는다 */
 .gw-photo-editor input[type="file"].goruda-visually-hidden { width: 1px; max-width: 1px; height: 1px; margin: 0; }
+
+/* 지원자 홈 위 그림(Figma 225-2855): iPhone Safari는 음수 여백으로 넓힌 폭을 빼고 360:420 비율 높이를 계산해서
+   그림 칸이 낮아지고, 폭에 맞춰 그리는 바다·바위만 아래로 밀려 캐릭터가 떠 보였다. 폭을 직접 적어 어느 브라우저든 같은 높이가 되게 한다. */
+.gw-home-hero { box-sizing: border-box; inline-size: calc(100% + 2 * var(--gw-gutter)); max-inline-size: none; block-size: auto; }
