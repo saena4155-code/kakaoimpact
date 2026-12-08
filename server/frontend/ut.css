@@ -3491,3 +3491,14 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 #app.gw-worker .wire-vote-home h1 { display: flex; align-items: center; min-block-size: 64px; box-sizing: border-box; margin: calc(-1 * var(--gw-status-dead-zone)) calc(-1 * var(--gw-gutter)) 0; padding: calc(var(--gw-status-dead-zone) + 16px) var(--gw-gutter) 16px; background: var(--ds-white); }
 #app.gw-worker .wire-vote-home .gw-session-tabs { margin-inline: calc(-1 * var(--gw-gutter)); padding-inline: var(--gw-gutter); }
 .goruda-intro .intro-source { margin: 4px 0 0; font-size: 0.8125rem; } .goruda-intro .intro-source a { color: inherit; text-decoration: underline; word-break: break-all; }
+
+/* 사진 추가: 불러오지 못한 등록 사진은 깨진 그림·안내 글 없이 숨긴다(사진이 없을 때처럼 빈 칸) */
+.gw-gallery-preview img.gw-image-failed { display: none; }
+.gw-gallery-preview:not(:has(img:not(.gw-image-failed))) { display: none; }
+/* 출처: 원문 글자색 그대로 */
+.goruda-intro .exhibition-description .intro-source { color: inherit; }
+/* 출처는 원문이 끝나고 한 줄(원문 한 줄 높이) 비운 뒤에 보인다. 줄 높이를 원문과 맞추려고 바깥 줄은 원문 글자 크기, 안쪽 글자만 작게 */
+#app.gw-worker .goruda-intro .exhibition-description p.intro-source { margin: 1.75em 0 0; margin-block-start: 1lh; font-size: inherit; }
+.goruda-intro .intro-source small { font-size: 0.8125rem; }
+/* 사진 추가의 숨긴 파일 선택칸이 예전 규칙(width:100%)에 늘어나 화면이 옆으로 넓어지던 것을 막는다 */
+.gw-photo-editor input[type="file"].goruda-visually-hidden { width: 1px; max-width: 1px; height: 1px; margin: 0; }

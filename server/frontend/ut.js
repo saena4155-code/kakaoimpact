@@ -347,7 +347,13 @@ async function addCandidate(event) {
     S.details[event.id] = S.details[event.id] || event;
     if (proposed) {
       for (const proposal of proposed.proposals) proposal.status = "candidate";
+      // 화면 아래에 잠깐 떴다 사라지는 안내. 3초 뒤 지워서 다음 화면을 그릴 때 다시 나오지 않게 한다.
       S.proposalNotice = "후보에 추가되었어요.";
+      clearTimeout(S.proposalNoticeTimer);
+      S.proposalNoticeTimer = setTimeout(() => {
+        S.proposalNotice = "";
+        app.querySelector(".gw-proposal-toast")?.remove();
+      }, 3000);
     }
     rememberCandidateOrigin();
     S.page = "choose";
@@ -1057,10 +1063,10 @@ function officialExhibitionIntro(e, collapsible = false, moreLabel = "전체보�
   const original = (e.descriptionText ?? val(e, "description"))?.trim();
   const description = exhibitionDescription(original);
   const toggle = collapsible && original?.length > 80;
-  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? `<button type="button" class="gw-text-link" data-action="intro-toggle" data-label="${h(moreLabel)}" aria-expanded="false">${h(moreLabel)}</button>` : ""}${description ? introSource(e) : ""}</div></section>`;
+  return `<section class="goruda-intro${toggle ? " is-collapsible" : ""}"><h3>전시 설명</h3><div class="panel">${description ? description.replace(/<\/div>$/, introSource(e) + "</div>") : '<p class="sub">공식 전시 소개를 아직 확인하지 못했어요.</p>'}${toggle ? `<button type="button" class="gw-text-link" data-action="intro-toggle" data-label="${h(moreLabel)}" aria-expanded="false">${h(moreLabel)}</button>` : ""}</div></section>`;
 }
 
-// 전시 설명 원문 출처 한 줄. 원문을 가져온 주소가 있을 때만 보인다.
+// 전시 설명 원문 출처 한 줄. 원문 맨 끝에 붙어서 접으면 같이 가려지고, 글자색도 원문과 같다. 원문을 가져온 주소가 있을 때만 보인다.
 function introSource(e) {
   const fromVerified = e.verifiedSource?.original && e.descriptionText === e.verifiedSource.original;
   const url = safeHttpUrl((fromVerified && e.verifiedSource.source_url) || e.officialEventUrl || e.publicInstitutionUrl);
@@ -1069,7 +1075,7 @@ function introSource(e) {
   const instHost = safeHttpUrl(e.institution?.official_url || e.publicInstitutionUrl);
   const sameSite = instHost && new URL(instHost).hostname.replace(/^www\./, "") === host;
   const label = (sameSite && e.institution?.name) || host;
-  return `<p class="sub intro-source">출처: <a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)}</a></p>`;
+  return `<p class="intro-source"><small>출처: <a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)}</a></small></p>`;
 }
 
 function workerEditView() {
@@ -1425,7 +1431,7 @@ function render() {
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     (S.groupsError && S.user?.role === "worker" && ["home","groups"].includes(S.page) ? btn("그룹 다시 불러오기", "retry-groups", "outline") : "") +
     (!S.user && S.token && S.error ? btn("로그인 상태 다시 확인", "retry-session-check", "outline") : "") +
-    `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
+    `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-wish-toast gw-proposal-toast">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
     detailActions + (showNav ? nav() : "") +
     (S.easyConfirm
