@@ -21,6 +21,23 @@ test("부제와 주최기관 표기가 다른 전시는 별도 근거와 기간�
   assert.equal(compare(first,make({...other,image,start:"2035-01-03"},"1전시실")),"");
 });
 
+test("짧은 제목과 대괄호 제목은 같은 기간·시설에 같은 상세 글이 확인될 때만 통합한다", () => {
+  const {compare,identity} = require("../exhibition-duplicates");
+  const base = {region:"서울",genre:"전시",venue:"와이아트갤러리",start:"2035-11-27",end:"2035-12-07"};
+  const make = (values, details = []) => identity(Object.fromEntries(Object.entries({...base,...values})
+    .map(([key,value]) => [key,{value}])), "fixture:gallery", {}, details);
+  const post = "https://blog.naver.com/gallery/224494643497";
+  const api = make({title:"찰나의 공명",eventUrl:post,image:"https://www.culture.go.kr/upload/a.jpg"});
+  const portal = {title:"이미리 개인전 [찰나의 공명]",eventUrl:"https://culture.seoul.go.kr/culture/culture/cultureEvent/view.do?cultcode=160362",
+    image:"https://culture.seoul.go.kr/getImage.do?id=b"};
+  assert.ok(make(portal).variants.includes("찰나의공명"));
+  assert.equal(compare(api,make(portal)),"review");
+  assert.equal(compare(api,make(portal,[post])),"confirmed");
+  assert.equal(compare(api,make({...portal,end:"2035-12-08"},[post])),"");
+  assert.equal(compare(make({title:"봄의 정원",eventUrl:post}),make(portal,[post])),"");
+  assert.ok(!make({title:"[와이아트 기획전] 찰나의 공명"}).variants.includes("와이아트기획전"));
+});
+
 test("동일 전시만 대표 카드로 통합하고 기존 ID 및 저장 정보를 보존한다", t => {
   const db = openDatabase(":memory:");
   t.after(() => db.close());

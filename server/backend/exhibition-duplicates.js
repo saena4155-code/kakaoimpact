@@ -33,15 +33,20 @@ function titleVariants(value) {
   const raw = String(value || "").normalize("NFKC");
   const withoutPrefix = raw.replace(/^(?:\s*\[[^\]]+\])+\s*(?=\S)/u,"");
   const quoted = [...raw.matchAll(/[《〈「『“]([^》〉」』”]+)[》〉」』”]/gu)].map(match => match[1]);
-  return [...new Set([withoutPrefix,...quoted].flatMap(text => [
+  // '이미리 개인전 [찰나의 공명]'처럼 앞머리가 아닌 대괄호 안이 전시 제목인 경우. 앞머리 대괄호는 '[기관 기획전]' 같은 분류라 뺀다.
+  const bracketed = [...withoutPrefix.matchAll(/\[([^\]]+)\]/gu)].map(match => match[1]);
+  // 짧은 제목('찰나의 공명')도 후보로 둔다. 제목이 다르면 compare가 같은 기간·같은 장소에 상세 주소나 사진까지 맞아야 통합한다.
+  return [...new Set([withoutPrefix,...quoted,...bracketed].flatMap(text => [
     normalize(text), normalize(text.replace(/(?<=\p{Script=Hangul})[\s:–—-]+[A-Za-z][A-Za-z\s:,.!?'-]*$/u,"")),
-  ]).filter(key => key.length >= 6))];
+  ]).filter(key => key.length >= 4))];
 }
 
-function identity(fields, facility, venue = {}) {
+// detailUrls: 자동·수동으로 이 전시와 맞춘 상세 글 주소(블로그·SNS·관리자 지정). 다른 목록의 eventUrl과 같으면 같은 전시 근거가 된다.
+function identity(fields, facility, venue = {}, detailUrls = []) {
   const title = normalize(val(fields, "title"));
   const location = normalize(val(fields, "venue"));
   const url = urlKey(publicExhibitionDetailUrl(val(fields, "eventUrl")) || "");
+  const urls = [...new Set([url,...detailUrls.map(value => urlKey(publicExhibitionDetailUrl(value) || ""))].filter(Boolean))];
   // The organizer confirms that these two listings refer to the same DDP gallery.
   // Scope the correction to these dated detail URLs, not other DDP exhibitions.
   const verifiedDdpListing = val(fields, "start") === "2026-11-20" && val(fields, "end") === "2027-01-29" &&
@@ -69,7 +74,7 @@ function identity(fields, facility, venue = {}) {
       ["unresolved", "online"].includes(venue.kind),
     needsVenueEvidence: venue.kind === "review",
     start: val(fields, "start"), end: val(fields, "end"), address: val(fields, "address"),
-    url,
+    url, urls,
     image: urlKey(val(fields, "image")), organizer: normalize(val(fields, "venueOperatorName")),
     cancelled: val(fields, "exhibitionStatus") === "cancelled",
     supported: isSupportedExhibition(val(fields, "region"),val(fields, "genre"),val(fields, "title")),
@@ -85,7 +90,7 @@ function compare(a, b) {
   if (!exactTitle && !variant) return "";
   const sameFacility = a.facility && a.facility === b.facility;
   const sameVenue = a.venue && a.venue === b.venue;
-  const sameDetail = a.url && a.url === b.url;
+  const sameDetail = a.url && a.url === b.url || (a.urls || []).some(url => (b.urls || []).includes(url));
   const sameImage = a.image && a.image === b.image;
   const relatedVenue = a.venue && b.venue && Math.min(a.venue.length,b.venue.length) >= 4 &&
     (a.venue.startsWith(b.venue) || b.venue.startsWith(a.venue));
@@ -119,11 +124,14 @@ function readCandidates(db) {
   return db.all(`SELECT e.id,e.fields,e.created,l.institution_id,v.value AS venue,
     o.verification, EXISTS(SELECT 1 FROM accessibility_event_overrides a WHERE a.event_id=e.id) AS access_override,
     EXISTS(SELECT 1 FROM gw_worker_explanations w WHERE w.event_id=e.id) AS saved_explanation,
-    EXISTS(SELECT 1 FROM gw_easy_ai_cache c WHERE c.event_id=e.id) AS easy_cache
+    EXISTS(SELECT 1 FROM gw_easy_ai_cache c WHERE c.event_id=e.id) AS easy_cache,
+    (SELECT json_group_array(d.value) FROM gw_source_facts d WHERE d.event_id=e.id
+      AND d.field IN ('blog_verified_detail','social_verified_detail','administrator_detail')) AS detail_urls
     FROM events e LEFT JOIN links l ON l.event_id=e.id LEFT JOIN gw_verified_sources o ON o.event_id=e.id
     LEFT JOIN gw_source_facts v ON v.event_id=e.id AND v.field='venue_identity'`).map(row => {
     const fields = JSON.parse(row.fields);
-    return { ...row, fields, identity: identity(fields,row.institution_id,JSON.parse(row.venue || "{}")) };
+    return { ...row, fields, identity: identity(fields,row.institution_id,JSON.parse(row.venue || "{}"),
+      JSON.parse(row.detail_urls || "[]").filter(value => typeof value === "string")) };
   });
 }
 
