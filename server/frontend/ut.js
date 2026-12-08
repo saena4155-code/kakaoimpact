@@ -205,8 +205,9 @@ function header() {
 }
 function proposalAlert() {
   const count = S.proposalUnread + (typeof GWPlay !== "undefined" ? GWPlay.unreadCount() : 0);
-  return `<button class="gw-alert-button" data-action="open-worker-alerts" aria-label="${count ? `알림 ${count}개` : "알림"}">
-    <span aria-hidden="true">🔔</span><span id="gw-proposal-count" ${count ? "" : "hidden"}>${count}</span></button>`;
+  // Figma 249-860 참여자 홈 '알림' 알약과 같은 모양: 종 아이콘 + 알림, 새 알림이 있으면 종에 빨간 점
+  return `<button type="button" class="gw-alert-button" data-action="open-worker-alerts" aria-label="${count ? `알림 ${count}개` : "알림"}">
+    <span id="gw-proposal-count" class="ds-icon ds-icon-bell${count ? "-badge" : ""}" aria-hidden="true"></span>알림</button>`;
 }
 let refreshingAlerts = false;
 async function refreshProposalBadge() {
@@ -250,8 +251,7 @@ function updateWorkerAlerts() {
   const count = S.proposalUnread + GWPlay.unreadCount();
   const badge = $("#gw-proposal-count");
   if (badge) {
-    badge.textContent = count;
-    badge.hidden = !count;
+    badge.className = `ds-icon ds-icon-bell${count ? "-badge" : ""}`;
     badge.parentElement.setAttribute("aria-label", count ? `알림 ${count}개` : "알림");
   }
   const homeCard = $("#gw-home-reply");
