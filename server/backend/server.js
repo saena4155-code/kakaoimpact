@@ -204,6 +204,7 @@ const STATIC = {
   "/icons/goruda-character-stand.webp": "icons/goruda-character-stand.webp",
   "/icons/vote-ground.svg": "icons/vote-ground.svg",
   "/icons/goruda-character-letter.png": "icons/goruda-character-letter.png",
+  "/icons/goruda-character-letter.webp": "icons/goruda-character-letter.webp",
   "/icons/bubble-tail.svg": "icons/bubble-tail.svg",
   "/icons/nav-search.svg": "icons/nav-search.svg",
   "/icons/nav-bell.svg": "icons/nav-bell.svg",

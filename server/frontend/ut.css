@@ -3477,11 +3477,11 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 #app.gw-worker .goruda-search-entry .goruda-keywords .ds-btn-round { min-block-size: 38px; padding: 8px 16px; font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
 
 /* ── 캐릭터는 언제나 원본 비율 그대로 ──
-   시안 틀(136×200 등)에 억지로 늘리지 않고, 시안의 높이 200px에 맞춘 원본 비율 크기로 보인다.
-   화면이 좁으면 가로·세로가 같은 비율로 함께 줄어든다(가로는 화면 폭의 50%를 넘지 않음). */
-.wire-vote-home .wire-vote-stand { flex: none; inline-size: min(179px, 50vw); block-size: auto; }
-.wire-vote-home .wire-vote-stand img { inline-size: 100%; block-size: auto; max-inline-size: none; aspect-ratio: 538 / 600; object-fit: contain; }
-.gw-home-letter { inline-size: min(192px, 50vw); block-size: auto; aspect-ratio: 600 / 626; object-fit: contain; }
-.wire-vote-sent-character { width: min(192px, 50vw); height: auto; aspect-ratio: 375 / 391; object-fit: contain; }
+   이미지 파일을 시안 틀 비율(136×200, 124×200, 125×200)로 다시 저장했다. 예전 파일은 가로로 1.4배 넓게 찌그러져 있었다.
+   화면이 좁으면 가로·세로가 같은 비율로 함께 줄어든다. */
+.wire-vote-home .wire-vote-stand { flex: none; inline-size: min(136px, 38vw); block-size: auto; }
+.wire-vote-home .wire-vote-stand img { inline-size: 100%; block-size: auto; max-inline-size: none; aspect-ratio: 640 / 941; object-fit: contain; }
+.gw-home-letter { inline-size: min(124px, 34vw); block-size: auto; aspect-ratio: 600 / 968; object-fit: contain; }
+.wire-vote-sent-character { width: min(125px, 34vw); height: auto; aspect-ratio: 375 / 600; object-fit: contain; }
 /* 지원자 홈 위 캐릭터: 바다 그림 틀(360:420 비율)과 함께 커지고 줄어든다. 높이는 시안 그대로, 가로는 원본 비율, 가운데는 시안 위치 */
-.gw-home-stand { left: 47.22%; inline-size: auto; block-size: 57.14%; aspect-ratio: 538 / 600; translate: -50% 0; object-fit: contain; }
+.gw-home-stand { left: 47.22%; inline-size: auto; block-size: 57.14%; aspect-ratio: 640 / 941; translate: -50% 0; object-fit: contain; }

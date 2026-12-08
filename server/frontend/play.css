@@ -1517,6 +1517,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   background: url("/icons/bubble-tail.svg") center / 100% 100% no-repeat;
 }
 #play .pl-home-character img { display: block; max-width: none; height: auto; }
+/* '동작 줄이기' 기기의 멈춘 그림은 세로로 긴 원본 비율이라, 움직이는 그림과 같은 정사각 칸 안에 비율 그대로 담는다 */
+#play .pl-home-character img { aspect-ratio: 1 / 1; object-fit: contain; }
 #play .pl-home-character.is-letter img { width: 287px; margin: 19px 0 0 calc(50% - 143px); }
 .pl-character-home:has(> .pl-message-hero) .pl-join-prompt { margin-top: 12px; }
 
