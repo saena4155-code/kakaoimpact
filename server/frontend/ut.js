@@ -477,7 +477,7 @@ function home() {
   const browse = `<button type="button" class="ds-btn ds-btn-list gw-home-browse" data-action="page" data-value="search">${group ? "전시 구경하기" : "전시 먼저 구경하기"}${arrow}</button>`;
   const replyCard = `<div id="gw-home-reply">${typeof GWPlay !== "undefined" ? GWPlay.homeReplyCard() : ""}</div>`;
   if (!group) return `<section class="gw-home gw-home-empty"><header class="goruda-home-heading"><h1>고루다</h1>${proposalAlert()}</header>
-    <div class="gw-home-greet"><img class="gw-home-letter" src="/icons/goruda-character-letter.webp?v=2" width="124" height="200" alt="">
+    <div class="gw-home-greet"><img class="gw-home-letter" src="/icons/goruda-character-letter.webp?v=3" width="124" height="200" alt="">
       <div class="ds-card gw-home-bubble"><div class="gw-home-bubble-text"><h2 class="ds-card-title">그룹을 만들어 주세요!</h2><p class="ds-card-info">그룹을 만들고 방문할 곳을 함께 골라봐요!</p></div>
         <button type="button" class="ds-btn ds-btn-mid" data-action="group-create">그룹 만들기${arrow}</button></div></div>
     ${replyCard}${browse}</section>`;
@@ -485,7 +485,7 @@ function home() {
   const hasMembers = group.memberCount > 0;
   const inviteLink = qr?.url || inviteUrl(group.code);
   const hero = `<div class="ds-card-hero gw-home-hero${cover ? " is-exhibition" : ""}">
-      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="" data-fallback="${DEFAULT_POSTER}">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.webp" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.webp?v=2" alt="">'}
+      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="" data-fallback="${DEFAULT_POSTER}">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.webp" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.webp?v=3" alt="">'}
       <div class="gw-home-hero-alert">${proposalAlert()}</div>
       <div class="ds-card-hero-text">${vote?.visit ? `<small>${h(group.name)}</small><h2>${h(vote.title || group.name)}</h2><p>${h(visitMessage)}</p>` : `<h2>${h(group.name)}</h2><p>${vote ? "함께 고를 전시가 있어요." : "아직 그룹에 예정된 활동이 없어요."}</p>`}</div></div>`;
   const voteSection = vote ? `<section class="gw-home-section" aria-labelledby="gw-home-vote"><h3 id="gw-home-vote">투표 안내</h3>
@@ -1244,7 +1244,7 @@ async function openExplanationEditor(id) {
 }
 // Figma ResCharacterNoti — 투명 배경 캐릭터(예전 webm은 iOS에서 배경이 검게 보였어요)
 function workerVoteCharacter() {
-  return `<img class="wire-vote-character wire-vote-sent-character" src="/icons/goruda-vote-sent.webp?v=2" width="125" height="200" alt="">`;
+  return `<img class="wire-vote-character wire-vote-sent-character" src="/icons/goruda-vote-sent.webp?v=3" width="125" height="200" alt="">`;
 }
 function chooseView() {
   const recipientIds = S.recipientIds || [];
@@ -1298,7 +1298,7 @@ function chooseView() {
 }
 function inviteReadyView() {
   if (!S.session?.code) return chooseView();
-  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success wire-vote-sent"><img class="wire-vote-sent-character" src="/icons/goruda-vote-sent.webp?v=2" width="125" height="200" alt="">${sessionSentPanel(S.session)}</div><div class="wire-bottom wire-vote-sent-actions"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
+  return `<div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 개설 완료</strong></div><div class="wire-vote-success wire-vote-sent"><img class="wire-vote-sent-character" src="/icons/goruda-vote-sent.webp?v=3" width="125" height="200" alt="">${sessionSentPanel(S.session)}</div><div class="wire-bottom wire-vote-sent-actions"><button class="btn wire-add" data-action="result" data-id="${h(S.session.id)}">투표 결과 확인하기</button><button class="btn wire-primary" data-action="page" data-value="choose">후보 목록으로 돌아가기</button></div>`;
 }
 function sessionsView() {
   return `<section class="wire-vote-home"><h1>고루다</h1><div class="gw-session-tabs"><button data-action="session-filter" data-value="open" aria-pressed="${S.sessionFilter === "open"}" class="${S.sessionFilter === "open" ? "active" : ""}">진행 중</button><button data-action="session-filter" data-value="closed" aria-pressed="${S.sessionFilter === "closed"}" class="${S.sessionFilter === "closed" ? "active" : ""}">종료</button></div><div id="sessions-list" aria-live="polite"><p class="sub">투표를 불러오는 중이에요.</p></div><div class="wire-vote-add"><button class="btn wire-primary" data-action="page" data-value="choose">투표 추가하기</button></div></section>`;
@@ -1503,7 +1503,7 @@ async function loadSessions({ background = false } = {}) {
         )
         .join("") ||
       (S.sessionFilter === "open"
-        ? `<div class="wire-vote-empty"><span class="wire-vote-stand"><img src="/icons/goruda-character-stand.webp?v=2" alt=""></span><h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
+        ? `<div class="wire-vote-empty"><span class="wire-vote-stand"><img src="/icons/goruda-character-stand.webp?v=3" alt=""></span><h2>아직 진행 중인 투표가 없어요.</h2><p class="sub">새 투표를 만들어 참여자의 의견을 모아보세요.</p></div>`
         : '<div class="panel">종료된 투표가 없어요. 종료된 투표의 결과는 여기에 보관돼요.</div>');
     GorudaRuntime.reconcile(target, template.content.children, (node) => node.querySelector(".wire-result-btn")?.dataset.id || node.className);
   } catch (e) {

@@ -225,8 +225,8 @@ const waveCharacter = (label) => `<picture class="pl-wave-character">
 </picture>`;
 // Figma 565-2425 홈 캐릭터: 움직이는 WebP, '동작 줄이기'를 켠 기기에는 멈춘 그림
 const HOME_ART = {
-  backpack: ["goruda-backpack.webp", "goruda-character-stand.webp?v=2", 352],
-  letter: ["goruda-letter.webp", "goruda-character-letter.webp?v=2", 287],
+  backpack: ["goruda-backpack.webp", "goruda-character-stand.webp?v=3", 352],
+  letter: ["goruda-letter.webp", "goruda-character-letter.webp?v=3", 287],
 };
 const homeCharacter = (key, label) => {
   const [moving, still, size] = HOME_ART[key];
