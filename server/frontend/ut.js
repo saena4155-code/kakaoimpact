@@ -79,13 +79,15 @@ const img = (e) =>
   ["image", "poster", "thumbnail", "imageUrl", "img", "photo"]
     .map((k) => val(e, k))
     .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(v)) || "";
-// 전시 탭 카드: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다.
+// 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자·참여자 화면 공통).
 const DEFAULT_POSTER = "/icons/exhibition-default.svg";
-const defaultPoster = (cls) => `<img class="${cls} gw-poster-default" src="${DEFAULT_POSTER}" alt="기본 전시 이미지">`;
-const poster = (e, cls = "poster", fallback = false) =>
-  img(e)
-    ? `<img class="${cls}" src="${h(img(e))}" alt="전시 사진" loading="lazy"${fallback ? ` data-fallback="${DEFAULT_POSTER}"` : ""}>`
-    : fallback ? defaultPoster(cls) : `<div class="${cls} gw-poster-empty">🖼️</div>`;
+const exhibitImg = (src, cls = "", alt = "", lazy = false) => {
+  const c = cls ? `class="${cls}${src ? "" : " gw-poster-default"}" ` : src ? "" : 'class="gw-poster-default" ';
+  return src
+    ? `<img ${c}src="${h(src)}" alt="${h(alt)}"${lazy ? ' loading="lazy"' : ""} data-fallback="${DEFAULT_POSTER}">`
+    : `<img ${c}src="${DEFAULT_POSTER}" alt="기본 전시 이미지">`;
+};
+const poster = (e, cls = "poster") => exhibitImg(img(e), cls, "전시 사진", true);
 const safeHttpUrl = (value) => {
   try {
     const u = new URL(String(value || ""));
@@ -378,7 +380,7 @@ function joinForm(label = "그룹 들어가기") {
 }
 function card(e) {
   if (S.user?.role === "participant") return `<article class="gw-participant-exhibit">
-    <div class="gw-pcard-image"><button type="button" class="gw-pcard-open" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e, "title"))} 전시 보기">${poster(e, "poster", true)}</button>${proposalButton(e)}</div>
+    <div class="gw-pcard-image"><button type="button" class="gw-pcard-open" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e, "title"))} 전시 보기">${poster(e)}</button>${proposalButton(e)}</div>
     <div class="gw-pcard-text"><h3><button type="button" data-action="detail" data-id="${h(e.id)}">${h(val(e, "title"))}</button></h3>
     ${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : `<p class="gw-pcard-place">${h(facilityName(e))}</p>`}</div></article>`;
   const schedule = e.schedule;
@@ -390,7 +392,7 @@ function card(e) {
     badge = `<span class="goruda-visually-hidden gw-dday gw-dday-${h(schedule.status)}">${h(label)}</span>`;
   }
   const suggested = proposalCount(e.id);
-  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e, "poster", true)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}"><span class="gw-event-name">${h(val(e, "title") || "제목 미확인")}</span></button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
+  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}"><span class="gw-event-name">${h(val(e, "title") || "제목 미확인")}</span></button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
 }
 function authView() {
   if (S.page === "login") {
@@ -433,7 +435,7 @@ function home() {
   const hasMembers = group.memberCount > 0;
   const inviteLink = qr?.url || inviteUrl(group.code);
   const hero = `<div class="ds-card-hero gw-home-hero${cover ? " is-exhibition" : ""}">
-      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.jpg" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.png" alt="">'}
+      ${cover ? `<img class="gw-home-cover" src="${h(cover)}" alt="" data-fallback="${DEFAULT_POSTER}">` : '<img class="gw-home-sea" src="/icons/goruda-hero-sea.jpg" alt=""><img class="gw-home-stand" src="/icons/goruda-character-stand.png" alt="">'}
       <div class="gw-home-hero-alert">${proposalAlert()}</div>
       <div class="ds-card-hero-text">${vote?.visit ? `<small>${h(group.name)}</small><h2>${h(vote.title || group.name)}</h2><p>${h(visitMessage)}</p>` : `<h2>${h(group.name)}</h2><p>${vote ? "함께 고를 전시가 있어요." : "아직 그룹에 예정된 활동이 없어요."}</p>`}</div></div>`;
   const voteSection = vote ? `<section class="gw-home-section" aria-labelledby="gw-home-vote"><h3 id="gw-home-vote">투표 안내</h3>
@@ -634,7 +636,7 @@ function workerHistoryView() {
     if (!months.has(month)) months.set(month, []);
     months.get(month).push(visit);
   }
-  const card = (visit) => `<button type="button" class="worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}"><span class="worker-history-thumb">${visit.image ? `<img src="${h(visit.image)}" alt="">` : ""}</span>
+  const card = (visit) => `<button type="button" class="worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}"><span class="worker-history-thumb">${exhibitImg(visit.image)}</span>
     <span class="worker-history-text"><span class="worker-history-name"><strong>${h(visit.title)}</strong><span>${h(visit.venue)}</span></span><small>${h(workerHistoryDay(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span></button>`;
   return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
     ${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p class="sub" role="status">방문 기록을 불러오는 중이에요.</p>'}
@@ -991,7 +993,7 @@ function workerEditView() {
   const back = S.returnToChoose ? "back-to-choose" : "tab";
   const photos = S.photoGallery[e.id] || [];
   return `<section class="wire-editor"><div class="wire-title"><button class="back" data-action="${back}" data-value="basic" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>쉬운 소개 만들기</strong></div>
-    <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
+    <h2 class="wire-event-title">${h(val(e, "title"))}</h2><div class="wire-carousel"><div class="wire-slides"><div><span>대표</span>${poster(e, "wire-photo")}</div>${photos.map((src) => `<div><img class="wire-photo" src="${h(src)}" alt="추가 전시 이미지" data-fallback="${DEFAULT_POSTER}"></div>`).join("")}</div>${photos.length ? `<button type="button" data-action="wire-slide" data-value="-1" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><button type="button" data-action="wire-slide" data-value="1" aria-label="다음 사진">›</button>` : ""}</div>
     <form id="worker-edit-form"><label for="worker-intro">쉬운 소개</label><p class="sub" id="worker-intro-help">선택한 전시의 쉬운 소개를 작성해 주세요.</p><textarea id="worker-intro" aria-describedby="worker-intro-help" name="text" rows="6" maxlength="4000" required ${S.easyLoading || S.easySaving ? "readonly" : ""} placeholder="AI를 통해 초안을 생성할 수 있어요.">${h(S.workerText ?? "")}</textarea>
     <button class="btn wire-add wire-editor-generate" type="button" data-action="generate-easy" ${S.easyLoading ? "disabled" : ""}>${S.easyLoading ? "AI 생성 중…" : "AI로 생성하기"}</button>${S.easyError ? `<p class="error" role="alert">${h(S.easyError)}</p>` : ""}</form>
     ${photoEditor(e)}
@@ -1241,7 +1243,7 @@ function resultsDetailView() {
   const topLike = items[0]?.counts.like || 0;
   if (S.resultMode === "shared")
     return `<button class="back" data-action="result-mode" data-value="exhibition">← 투표 결과</button><section class="panel"><h2>결과 함께 보기</h2>${items.map((item) =>
-      `<article class="result-event"><div class="result-event-heading">${item.image ? `<img src="${h(item.image)}" alt="">` : ""}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
+      `<article class="result-event"><div class="result-event-heading">${exhibitImg(item.image)}<strong>${h(item.title || item.id)}</strong></div><p>좋아요 ${item.counts.like} · 싫어요 ${item.counts.dislike} · 모르겠어요 ${item.counts.unsure}</p></article>`
     ).join("")}</section>`;
   return `<div class="wire-result-page"><div class="wire-title"><button class="back" data-action="sessions" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>투표 결과</strong></div><section class="wire-results"><div class="result-mode"><button data-action="result-mode" data-value="exhibition" aria-pressed="${S.resultMode === "exhibition"}" class="${S.resultMode === "exhibition" ? "active" : ""}">전체 응답</button><button data-action="result-mode" data-value="participant" aria-pressed="${S.resultMode === "participant"}" class="${S.resultMode === "participant" ? "active" : ""}">참여자별 응답</button></div>${
     S.resultMode === "exhibition"
@@ -1249,7 +1251,7 @@ function resultsDetailView() {
           .map((e) => {
             const n = e.votes.length;
             const metadata = [e.period, e.venue].filter(Boolean).join(" · ");
-            return `<article class="result-event${topLike && e.counts.like === topLike ? " is-top" : ""}"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${e.image ? `<img src="${h(e.image)}" alt="" loading="lazy">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
+            return `<article class="result-event${topLike && e.counts.like === topLike ? " is-top" : ""}"><button class="result-event-heading wire-result-event-link" data-action="result-event-detail" data-id="${h(e.id)}">${exhibitImg(e.image, "", "", true)}<div><strong>${h(e.title || e.id)}</strong>${metadata ? `<small>${h(metadata)}</small>` : ""}</div></button><div class="result-bars">${[
               ["like", "좋아요"],
               ["dislike", "싫어요"],
               ["unsure", "모르겠어요"],

@@ -129,7 +129,7 @@ const GWPlay = (() => {
     return `<div class="gw-worker-alert-list">${[...conversations.values()].map(({ item, unread }) => {
       const event = s.events[item.event_id];
       return `<button class="gw-worker-alert-row${unread ? " is-unread" : ""}" data-action="gwp-open-thread" data-id="${h(item.id)}">
-        ${event?.image ? `<img src="${h(event.image)}" alt="">` : '<span class="gw-reply-icon" aria-hidden="true">✉</span>'}
+        ${event?.image ? exhibitImg(event.image) : '<span class="gw-reply-icon" aria-hidden="true">✉</span>'}
         <span><strong>${h(item.alias)}</strong><small>${h(event?.title || "전시를 지정하지 않은 대화")}</small><small>${h(replyLabels[item.reply] || item.message)}</small></span>
         <span><time>${h(notificationTime(item.replied_at || item.created_at))}</time>${unread ? `<span class="gw-unread-count" aria-label="읽지 않은 답장 ${unread}개">${unread}</span>` : ""}</span></button>`;
     }).join("") || '<p class="sub">아직 주고받은 메시지가 없어요.</p>'}</div>`;
@@ -223,7 +223,7 @@ const GWPlay = (() => {
       const clock = (value) => value ? new Date(value).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
       const thread = threads.slice().reverse().map((item) => {
         const event = s.events[item.event_id];
-        return `<li class="gwp-message-thread"><div class="wire-chat-row is-sent"><small>${h(clock(item.created_at))}</small><div class="gwp-message-bubble is-sent">${event ? `<button class="wire-chat-event" data-action="result-event-detail" data-id="${h(item.event_id)}">${event.image ? `<img src="${h(event.image)}" alt="">` : '<span class="wire-visit-thumb" aria-hidden="true"></span>'}<span><strong>${h(titleOf(s,item.event_id))}</strong><small>전시 자세히 보기</small></span></button>` : ""}<p>${h(item.message)}</p></div></div>
+        return `<li class="gwp-message-thread"><div class="wire-chat-row is-sent"><small>${h(clock(item.created_at))}</small><div class="gwp-message-bubble is-sent">${event ? `<button class="wire-chat-event" data-action="result-event-detail" data-id="${h(item.event_id)}">${exhibitImg(event.image)}<span><strong>${h(titleOf(s,item.event_id))}</strong><small>전시 자세히 보기</small></span></button>` : ""}<p>${h(item.message)}</p></div></div>
           ${item.reply ? `<div class="wire-chat-row"><div class="gwp-message-bubble"><p><span class="wire-vote-symbol ${item.reply === "think" ? "unsure" : h(item.reply)}" aria-hidden="true">${STICKER[item.reply === "think" ? "unsure" : item.reply] || ""}</span> ${h(replyLabels[item.reply])}</p></div><small>${h(clock(item.replied_at))}</small></div>` : '<p class="sub">답장을 기다리고 있어요.</p>'}</li>`;
       }).join("");
       const exit = name === "thread" ? "gwp-thread-exit" : "gwp-screen";
@@ -319,7 +319,7 @@ const GWPlay = (() => {
   }
   function visitChoice(s, id, name, checked = false, required = false) {
     const event = s.events[id];
-    return `<label class="wire-visit-choice">${event?.image ? `<img src="${h(event.image)}" alt="">` : `<span class="wire-visit-thumb" aria-hidden="true"></span>`}<span><strong>${h(titleOf(s,id))}</strong><small>${h([event?.period,event?.venue].filter(Boolean).join(" · "))}</small></span><input type="radio" name="${name}" value="${h(id)}" ${checked ? "checked" : ""} ${required ? "required" : ""}></label>`;
+    return `<label class="wire-visit-choice">${exhibitImg(event?.image)}<span><strong>${h(titleOf(s,id))}</strong><small>${h([event?.period,event?.venue].filter(Boolean).join(" · "))}</small></span><input type="radio" name="${name}" value="${h(id)}" ${checked ? "checked" : ""} ${required ? "required" : ""}></label>`;
   }
   // 받는 사람: 이 투표에 초대된 참여자 중에서 고른다(처음에는 모두 선택).
   function roundRecipients(s) {

@@ -3325,6 +3325,5 @@ form.gw-pfind { display: block; margin: 0; }
 /* Figma 684:3283 · 카카오 가입 역할 선택: 선택한 카드도 제목은 gray-900, 아이콘만 색이 들어간다 */
 #app.goruda-auth .goruda-auth-role .role .auth-role-copy { color: var(--ds-gray-900); }
 
-/* 전시 탭 기본 이미지 (Figma 714-3244): 카드 틀을 흰 배경으로 꽉 채우고 로고를 가운데에 둔다 */
-#app .gw-pcard-open .poster.gw-poster-default,
-#app[data-goruda-page="search"].gw-worker .event .poster.gw-poster-default { object-fit: cover; object-position: center; background: var(--ds-white); }
+/* 전시 기본 이미지 (Figma 714-3244): 사진을 못 불러오면 어느 틀이든 흰 배경으로 꽉 채우고 로고를 가운데에 둔다 */
+img.gw-poster-default { object-fit: cover !important; object-position: center !important; background: var(--ds-white) !important; }

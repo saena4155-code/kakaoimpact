@@ -1838,3 +1838,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-visit-slot:has(+ .pl-visit-character) { position: relative; z-index: 2; height: 66px; margin-top: 10px; }
 #play .pl-visit-slot:has(+ .pl-visit-character) > .pl-visit-banner { position: absolute; inset: 0 0 auto; margin: 0; }
 #play .pl-visit-slot + .pl-visit-character { padding-top: 88px; }
+
+/* 전시 기본 이미지 (Figma 714-3244): 사진을 못 불러오면 어느 틀이든 흰 배경으로 꽉 채우고 로고를 가운데에 둔다 */
+#play img.pl-poster-default, .pl-visit-card img.pl-poster-default { object-fit: cover !important; object-position: center !important; background: var(--ds-white) !important; }

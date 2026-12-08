@@ -182,8 +182,12 @@ async function api(path, opts = {}) {
   return d;
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
+// 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자 화면과 같은 이미지).
+const DEFAULT_POSTER = "/icons/exhibition-default.svg";
 const photoOrEmpty = (src, alt = "") =>
-  safeImg(src) ? `<img src="${h(src)}" alt="${h(alt)}">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`;
+  safeImg(src)
+    ? `<img src="${h(src)}" alt="${h(alt)}" data-poster-fallback="${DEFAULT_POSTER}">`
+    : `<img class="pl-poster-default" src="${DEFAULT_POSTER}" alt="기본 전시 이미지">`;
 // Figma 619-2650: 사진에 붙은 스티커는 연두 원 배지(46px)로, 사진 오른쪽 위 모서리에 살짝 걸쳐 붙어요
 const STICKER_ON = { like: "/icons/ds-sticker-on-like.svg", unsure: "/icons/ds-sticker-on-unsure.svg", dislike: "/icons/ds-sticker-on-hate.svg" };
 const stickerChip = (key, cls = "") => {
@@ -626,7 +630,7 @@ function detailView() {
     .map(([k, [icon, label]]) => `<div class="pl-info-row"><span><i class="ds-icon ds-icon-${icon}" aria-hidden="true"></i>${h(label)}</span><b>${h(c[k] || COPY.noInfo)}</b></div>`)
     .join("");
   const speaking = P.speaking === c.id;
-  const photo = `<div class="pl-detail-photo">${photos.length ? `<img src="${h(photos[idx])}" alt="">` : `<span class="pl-img-empty" aria-hidden="true">🖼️</span>`}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
+  const photo = `<div class="pl-detail-photo">${photoOrEmpty(photos[idx])}${pickable ? stickerChip(P.draft[c.id], "pl-sticker-on") : ""}</div>
     ${photos.length > 1 ? `<div class="pl-photo-nav"><button data-act="photo-prev" data-id="${h(c.id)}" aria-label="이전 사진"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><span>${idx + 1} / ${photos.length}</span><button data-act="photo-next" data-id="${h(c.id)}" aria-label="다음 사진">›</button></div>` : ""}`;
   const section = (title, body) => `<section class="pl-detail-section"><h3 class="pl-section-title">${h(title)}</h3>${body}</section>`;
   const modes = Object.entries(COPY.detailModes)
@@ -1231,11 +1235,19 @@ app.addEventListener("keydown", (e) => {
     render();
   }
 });
-app.addEventListener(
+document.addEventListener(
   "error",
   (e) => {
     const el = e.target;
-    if (el?.tagName === "IMG" && !el.dataset.fallback) {
+    if (el?.tagName === "IMG" && el.dataset.posterFallback) {
+      const fallback = el.dataset.posterFallback;
+      delete el.dataset.posterFallback;
+      el.classList.add("pl-poster-default");
+      el.alt = "기본 전시 이미지";
+      el.src = fallback;
+      return;
+    }
+    if (el?.tagName === "IMG" && el.closest("#play") && !el.dataset.fallback) {
       el.dataset.fallback = "1";
       el.removeAttribute("src");
       el.alt = COPY.photoFail;
