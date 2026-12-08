@@ -497,7 +497,11 @@ function home() {
       <button type="button" class="ds-table-row" data-action="page" data-value="groupSettings">${icon("filter", "gw-home-row-icon")}<span>그룹 설정</span>${arrow}</button><hr>
       <button type="button" class="ds-table-row" data-action="worker-group-history">${icon("folder", "gw-home-row-icon")}<span>지난 방문 기록</span>${arrow}</button></div></section>`;
   return `<section class="gw-home">${hero}${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}
+    <div data-home-activity-error${S.homeActivityError ? "" : " hidden"}>${homeActivityError(S.homeActivityError)}</div>
     ${voteSection}${inviteSection}${replyCard}${manage}${hasMembers && !vote ? browse : ""}</section>`;
+}
+function homeActivityError(message) {
+  return message ? `<p role="alert">${h(message)}</p><button type="button" class="ds-btn ds-btn-mid" data-action="retry-home-activity">다시 불러오기</button>` : "";
 }
 // 지원자 전용: 그룹 만들기(그룹명 → 참여 코드)와 그룹 목록
 function groupQrView(group) {
@@ -557,6 +561,7 @@ async function loadHomeActivity() {
   const groupId = S.groupId;
   const user = S.user;
   const current = () => request === activityRequest && S.groupId === groupId && S.user === user;
+  S.homeActivityError = "";
   if (S.homeActivity?.groupId !== groupId) S.homeActivity = null;
   if (!groupId || S.user?.role !== "worker") return;
   const group = S.groups.find((item) => item.id === groupId);
@@ -565,13 +570,17 @@ async function loadHomeActivity() {
     try { const qr = await api("/api/ut/groups/" + encodeURIComponent(id) + "/qr"); if (current()) S.groupQr = {id,...qr}; }
     catch (err) { if (current()) S.groupQr = {id,error:err.message}; }
   }
-  const data = await api("/api/ut/sessions").catch(() => null);
+  const unavailable = (error) => {
+    if (current()) S.homeActivityError = error.message;
+    return null;
+  };
+  const data = await api("/api/ut/sessions").catch(unavailable);
   if (!data || !current()) return;
   const { items } = data;
   const votes = items.filter((item) => item.groupId === groupId);
   const vote = votes.find((item) => item.status === "open") || votes[0];
   if (!vote) { S.homeActivity = null; return; }
-  const detail = await api("/api/play/sessions/" + encodeURIComponent(vote.id)).catch(() => null);
+  const detail = await api("/api/play/sessions/" + encodeURIComponent(vote.id)).catch(unavailable);
   if (!detail || !current()) return;
   const schedule = detail.visitSchedule;
   const visit = detail.decision?.decision === "visit" && (!schedule || schedule.status === "planned") ? detail.visitCard : null;
@@ -1402,6 +1411,8 @@ function render() {
   app.innerHTML =
     (S.user && !groupScreen && !participantFind && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw","workerAlerts","proposals"].includes(S.page) && !(worker && ["home", "search", "detail", "groups", "groupHistory"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
+    (S.groupsError && S.user?.role === "worker" && ["home","groups"].includes(S.page) ? btn("그룹 다시 불러오기", "retry-groups", "outline") : "") +
+    (!S.user && S.token && S.error ? btn("로그인 상태 다시 확인", "retry-session-check", "outline") : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
     detailActions + (showNav ? nav() : "") +
@@ -1495,6 +1506,20 @@ async function run(action, el) {
     switch (action) {
       case "retry-search":
         await search();
+        break;
+      case "retry-groups":
+        el.disabled = true;
+        await loadGroups();
+        if (S.page === "home") await loadHomeActivity();
+        if (el.isConnected) render();
+        break;
+      case "retry-home-activity":
+        el.disabled = true;
+        await refreshLiveWorker(new Set(["visit"]));
+        if (el.isConnected) el.disabled = false;
+        break;
+      case "retry-session-check":
+        location.reload();
         break;
       case "session-filter":
         S.sessionFilter = v;
@@ -2029,27 +2054,19 @@ async function run(action, el) {
         alert("문의할 내용과 문제가 발생한 화면을 고루다 운영 담당자에게 알려 주세요.");
         break;
       case "worker-account-edit": {
-        // 지원자 설정 > 내 정보 수정: ① 비밀번호 확인 → ② 이름 또는 별명 · 비밀번호 변경
         const social = S.user.socialLogin;
         const dialog = document.createElement("dialog");
         dialog.className = "gw-withdraw-dialog gw-account-dialog";
         dialog.setAttribute("aria-labelledby", "gw-account-title");
-        let currentPassword = "";
         const closeButton = '<button type="button" class="btn outline" data-close-account>닫기</button>';
-        const editForm = () => {
-          dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
+        dialog.innerHTML = `<form id="worker-account-form"><h2 id="gw-account-title">내 정보 수정</h2>
             <label class="field">이름 또는 별명<input name="nickname" minlength="2" maxlength="24" required autocomplete="nickname" value="${h(S.user.nickname)}"></label>
-            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend><p class="sub">바꾸지 않으려면 비워 두세요. 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
+            ${social ? '<p class="sub">카카오 계정의 비밀번호는 카카오에서 바꿔 주세요.</p>' : `<fieldset class="gw-account-password"><legend>비밀번호 변경</legend>
+              <label class="field">현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+              <p class="sub">비밀번호를 유지하려면 아래 두 칸을 비워 두세요. 새 비밀번호는 영문 3자·숫자 3자·특수문자 1자 이상, 8~15자예요.</p>
               <label class="field">새 비밀번호<input type="password" name="newPassword" autocomplete="new-password" maxlength="15"></label>
               <label class="field">새 비밀번호 확인<input type="password" name="newPasswordAgain" autocomplete="new-password" maxlength="15"></label></fieldset>`}
             <p class="error" role="alert"></p><button type="submit" class="btn">저장하기</button>${closeButton}</form>`;
-          dialog.querySelector('[name="nickname"]').focus();
-        };
-        const checkForm = () => {
-          dialog.innerHTML = `<form id="worker-account-check"><h2 id="gw-account-title">내 정보 수정</h2><p class="sub">정보를 고치려면 비밀번호를 한 번 더 적어 주세요.</p>
-            <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
-            <p class="error" role="alert"></p><button type="submit" class="btn">확인</button>${closeButton}</form>`;
-        };
         dialog.addEventListener("click", (event) => {
           if (event.target.closest("[data-close-account]")) dialog.close();
         });
@@ -2064,14 +2081,7 @@ async function run(action, el) {
           button.disabled = true;
           alertBox.textContent = "";
           try {
-            if (form.id === "worker-account-check") {
-              await post("/api/mobile/password-check", { password: data.password });
-              currentPassword = data.password;
-              editForm();
-              return;
-            }
-            if ((data.newPassword || "") !== (data.newPasswordAgain || "")) throw new Error("새 비밀번호가 서로 달라요.");
-            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify({ currentPassword, nickname: data.nickname, newPassword: data.newPassword || "" }) });
+            const saved = await api("/api/mobile/account", { method: "PUT", body: JSON.stringify(data) });
             S.user = { ...S.user, ...saved.user };
             dialog.close();
             render();
@@ -2082,11 +2092,8 @@ async function run(action, el) {
             if (button.isConnected) button.disabled = false;
           }
         });
-        if (social) editForm();
-        else checkForm();
         app.append(dialog);
         dialog.showModal();
-        if (social) dialog.querySelector('[name="nickname"]').focus();
         break;
       }
       case "visit-questions":
@@ -2670,6 +2677,32 @@ async function refreshLiveWorker(types) {
       if (!homeView?.isConnected || S.page !== "home" || S.groupId !== groupId || S.user !== worker) return;
       const template = document.createElement("template");
       template.innerHTML = home();
+      const oldHero = homeView.querySelector(".gw-home-hero");
+      const newHero = template.content.querySelector(".gw-home-hero");
+      if (oldHero && newHero) {
+        if (oldHero.classList.contains("is-exhibition") !== newHero.classList.contains("is-exhibition")) {
+          oldHero.replaceWith(newHero);
+        } else {
+          for (const selector of [".gw-home-cover", ".ds-card-hero-text"]) {
+            const before = oldHero.querySelector(selector);
+            const after = newHero.querySelector(selector);
+            if (before && after && !before.isEqualNode(after)) before.replaceWith(after);
+          }
+        }
+      }
+      const activityError = homeView.querySelector("[data-home-activity-error]");
+      if (activityError) {
+        const message = homeActivityError(S.homeActivityError);
+        if (activityError.innerHTML !== message) activityError.innerHTML = message;
+        activityError.hidden = !message;
+      }
+      const reply = homeView.querySelector("#gw-home-reply");
+      const oldInvite = homeView.querySelector('[aria-labelledby="gw-home-invite"]');
+      const newInvite = template.content.querySelector('[aria-labelledby="gw-home-invite"]');
+      if (oldInvite && !newInvite) oldInvite.remove();
+      else if (!oldInvite && newInvite) homeView.insertBefore(newInvite, reply);
+      else if (oldInvite && newInvite && !oldInvite.isEqualNode(newInvite) &&
+        !oldInvite.contains(document.activeElement)) oldInvite.replaceWith(newInvite);
       const selector = '[aria-labelledby="gw-home-vote"]';
       const before = homeView.querySelector(selector);
       const after = template.content.querySelector(selector);
@@ -2684,7 +2717,7 @@ async function refreshLiveWorker(types) {
         } else before.replaceWith(after);
       }
       else if (before && !after) before.remove();
-      else if (after && !before) homeView.insertBefore(after, homeView.querySelector('#gw-home-reply'));
+      else if (after && !before) homeView.insertBefore(after, homeView.querySelector('[aria-labelledby="gw-home-invite"]') || reply);
     } else if (S.page === "home" && S.homeActivity && !S.homeActivity.visit) {
       const activity = S.homeActivity;
       const detail = await api("/api/play/sessions/" + encodeURIComponent(activity.id));
@@ -2736,10 +2769,12 @@ function rememberScreen() {
     activeScreen = ++screenIndex;
     const method = old ? "pushState" : "replaceState";
     const url = new URL(location.href);
-    const mainViews = { home: "", groups: "#groups", search: "#exhibitions", sessions: "#votes" };
+    const mainViews = { home: "", groups: "#groups", search: "#exhibitions", sessions: "#votes", profile: "#profile" };
     if (S.user.role === "worker") {
       if (Object.hasOwn(mainViews, S.page)) url.hash = mainViews[S.page];
       else if (S.page === "detail" && S.current?.id) url.hash = "exhibition=" + encodeURIComponent(S.current.id);
+      else if (S.page === "resultDetail" && /^[0-9a-f-]{36}$/i.test(S.results?.id || ""))
+        url.hash = "result=" + encodeURIComponent(S.results.id);
       else if (isGroupManage() && S.groupId)
         url.hash = (S.page === "groupMembers" ? "group-members=" : "group-settings=") + encodeURIComponent(S.groupId);
     }
@@ -2857,7 +2892,6 @@ window.addEventListener("storage", (event) => {
       S.page = "sessions";
       S.error = error.message;
     }
-    history.replaceState(null, "", location.pathname + location.search);
   }
   const withdrawalReturn = initialQuery.get("withdraw") === "1";
   const priorWithdrawalUser = withdrawalReturn ? sessionStorage.getItem("gw_withdraw_user") : null;
