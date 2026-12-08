@@ -1861,3 +1861,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
    캐릭터 위 빈 하늘에 떠 있는다. (가방 멘 캐릭터 홈은 위 66px 고정 규칙을 그대로 쓴다) */
 #play .pl-visit-slot:not(:has(+ .pl-visit-character)) { position: relative; z-index: 2; height: 0; margin: 0; }
 #play .pl-visit-slot:not(:has(+ .pl-visit-character)) > .pl-visit-banner { position: absolute; inset: 10px 0 auto; margin: 0; }
+
+/* 관람 사진 올리기 진행률(play.js) */
+.pl-upload-progress { display: grid; gap: 4px; margin-block: 8px; font-size: 16px; }
+.pl-upload-progress progress { inline-size: 100%; block-size: 10px; }

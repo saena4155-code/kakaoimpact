@@ -124,7 +124,8 @@ const h = (s) =>
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
-const safeImg = (v) => (/^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(String(v || "")) ? v : "");
+// /media/<id>는 우리 저장소(S3)에 올린 사진·포스터 주소다.
+const safeImg = (v) => (/^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,|\/media\/[A-Za-z0-9_-]{22}$)/i.test(String(v || "")) ? v : "");
 const lines = (text) => h(text).replace(/\n/g, "<br>");
 const sharedDevice = new URLSearchParams(location.search).get("shared") === "1";
 const store = {
@@ -1229,7 +1230,23 @@ app.addEventListener("submit", async (event) => {
   try {
     if (files.length > 3 || files.some((file) => !file.type.startsWith("image/") || file.size > 15 * 1024 * 1024))
       throw Error("15MB 이하의 사진을 최대 3장 골라 주세요.");
-    const photos = await Promise.all(files.map(reviewPhoto)).catch(() => { throw Error("사진을 열 수 없어요. 다른 사진을 골라 주세요."); });
+    const resized = await Promise.all(files.map(reviewPhoto)).catch(() => { throw Error("사진을 열 수 없어요. 다른 사진을 골라 주세요."); });
+    // 사진은 한 장씩 저장소에 직접 올리고, 후기에는 올린 사진의 번호만 보낸다.
+    let bar = null;
+    const photos = await GorudaRuntime.uploadPhotos(resized, {
+      path: "/api/play/uploads", kind: "visit", post,
+      onProgress: ({ index, count, percent }) => {
+        if (!bar) {
+          bar = document.createElement("div");
+          bar.className = "pl-upload-progress";
+          bar.setAttribute("role", "status");
+          bar.innerHTML = '<span></span><progress max="100" value="0"></progress>';
+          button.before(bar);
+        }
+        bar.querySelector("span").textContent = `사진 올리는 중 ${Math.min(index + 1, count)}/${count} (${percent}%)`;
+        bar.querySelector("progress").value = percent;
+      },
+    }).finally(() => bar?.remove());
     const visit = P.reviewVisit;
     await post("/api/play/reviews/" + encodeURIComponent(visit.sessionId), { eventId: visit.event.id, mood: data.get("mood"), photos });
     await loadHome();

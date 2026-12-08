@@ -58,6 +58,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // 전시 포스터 등 외부 이미지는 브라우저 기본 동작
   if (url.pathname.startsWith("/api/")) return; // API·소셜 로그인 콜백은 관여하지 않음
+  if (url.pathname.startsWith("/media/")) return; // 사진은 S3로 넘겨 주는 주소라 브라우저 기본 동작
 
   if (req.mode === "navigate") {
     // "/"는 로그인 여부에 따라 리다이렉트가 달라지므로 저장하지 않는다.

@@ -184,5 +184,50 @@ const GorudaRuntime = (() => {
     for (const leftover of existing.values()) leftover.remove();
   }
 
-  return { token, json, live, errorMessage, reconcile };
+  // ── 사진 올리기: 한 장씩 서버에 주소를 받아 그 주소(S3 또는 이 서버)로 직접 올리고, 완료를 확인한다.
+  // items에는 data URL(새로 고른 사진), Blob, 이미 올린 "/media/<id>"·"media:<id>"가 섞여 올 수 있다.
+  // 돌려주는 값은 저장 API에 그대로 보낼 "media:<id>" 목록이다.
+  function dataUrlBlob(value) {
+    const comma = value.indexOf(",");
+    const type = /^data:([^;,]+)/.exec(value)?.[1] || "image/jpeg";
+    const binary = atob(value.slice(comma + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+  function put(upload, blob, progress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(upload.method || "PUT", upload.url);
+      for (const [name, value] of Object.entries(upload.headers || {})) xhr.setRequestHeader(name, value);
+      xhr.timeout = 120000;
+      xhr.upload.onprogress = (event) => { if (event.lengthComputable) progress(event.loaded / event.total); };
+      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(Error("사진을 올리지 못했어요. 다시 시도해 주세요.")));
+      xhr.onerror = xhr.ontimeout = () => reject(Error("인터넷 연결을 확인하고 다시 시도해 주세요."));
+      xhr.send(blob);
+    });
+  }
+  async function uploadPhotos(items, { path, kind, post, onProgress }) {
+    const tokens = [];
+    const fresh = items.filter((item) => item instanceof Blob || /^data:/.test(item)).length;
+    let done = 0;
+    for (const item of items) {
+      if (!(item instanceof Blob) && !/^data:/.test(item)) {
+        tokens.push(String(item).replace(/^\/media\//, "media:"));
+        continue;
+      }
+      const blob = item instanceof Blob ? item : dataUrlBlob(item);
+      const report = (ratio) => onProgress?.({ index: done, count: fresh, ratio, percent: Math.round(((done + ratio) / fresh) * 100) });
+      report(0);
+      const started = await post(path, { kind, contentType: blob.type, size: blob.size });
+      await put(started.upload, blob, report);
+      const saved = await post(path + "/" + encodeURIComponent(started.id) + "/complete", {});
+      tokens.push(saved.token);
+      done++;
+      report(0);
+    }
+    return tokens;
+  }
+
+  return { token, json, live, errorMessage, reconcile, uploadPhotos };
 })();

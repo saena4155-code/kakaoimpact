@@ -32,6 +32,7 @@ async function main() {
     "allow-easy-source",
     "record-easy-permission",
     "audit-exhibition-browser",
+    "media-migrate",
   ];
   if (!commands.includes(command)) {
     console.log("사용법: node admin.js " + commands.join(" | "));
@@ -59,6 +60,19 @@ async function main() {
     return Number(args[0]);
   };
   try {
+    // 기존 base64 사진을 S3로 옮긴다. 먼저 --dry-run으로 수와 용량을 확인하고, DB를 백업한 뒤 실행한다.
+    if (command === "media-migrate") {
+      const { mediaFromConfig } = require("./media");
+      const { migrateMedia } = require("./media-migrate");
+      const limit = args.includes("--limit") ? Number(args[args.indexOf("--limit") + 1]) : Infinity;
+      if (!(limit > 0)) throw Error("--limit 뒤에 1 이상의 숫자를 적어 주세요.");
+      const report = await migrateMedia(db, mediaFromConfig(db), {
+        dryRun: args.includes("--dry-run"), limit, log: (line) => console.error(line),
+      });
+      print(report);
+      if (!args.includes("--dry-run")) console.log("다 옮겼으면 서버를 멈춘 상태에서 sqlite3로 VACUUM을 실행해 DB 파일 크기를 줄이세요.");
+      return;
+    }
     if (["generate-easy-exhibitions","allow-easy-source","record-easy-permission"].includes(command)) {
       const { createEvents } = require("./events");
       const { createEasyDescription } = require("./easy-description");

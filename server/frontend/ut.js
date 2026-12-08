@@ -80,7 +80,7 @@ const subVenue = (e) => e?.venueIdentity?.subVenue || "";
 const img = (e) =>
   ["image", "poster", "thumbnail", "imageUrl", "img", "photo"]
     .map((k) => val(e, k))
-    .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(v)) || "";
+    .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,|\/media\/[A-Za-z0-9_-]{22}$)/i.test(v)) || "";
 // 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자·참여자 화면 공통).
 const DEFAULT_POSTER = "/icons/exhibition-default.svg?v=2"; // 이미지를 바꾸면 v를 올려 휴대폰 저장본을 새로 받게 한다
 const exhibitImg = (src, cls = "", alt = "", lazy = false) => {
@@ -461,7 +461,7 @@ function home() {
   if (S.user.role === "participant") return '<p class="sub center">불러오는 중이에요…</p>';
   const group = S.groups.find((item) => item.id === S.groupId) || S.groups[0];
   const vote = group && S.homeActivity?.groupId === group.id ? S.homeActivity : null;
-  const cover = vote?.visit && (/^data:image\/(?:png|jpe?g|webp);base64,/i.test(vote.image||"") ? vote.image : safeHttpUrl(vote.image));
+  const cover = vote?.visit && (/^(data:image\/(?:png|jpe?g|webp);base64,|\/media\/[A-Za-z0-9_-]{22}$)/i.test(vote.image||"") ? vote.image : safeHttpUrl(vote.image));
   const visitMessage = vote?.days > 0 ? `${vote.days}일 후 방문 예정이에요!` : vote?.days === 0 ? "오늘 방문 예정이에요!" : vote?.date ? `${vote.date} 방문 예정이에요!` : "방문할 곳이 정해졌어요!";
   // Figma 복지사-홈: 아이콘은 디자인 시스템 모양을 쓰고 색만 글자색으로 칠한다.
   const icon = (name, cls = "") => `<span class="ds-icon ds-icon-mask ds-icon-${name}${cls ? " " + cls : ""}" aria-hidden="true"></span>`;
@@ -1495,9 +1495,18 @@ async function run(action, el) {
         S.photoMessage = "사진 저장 중…";
         el.disabled = true;
         el.textContent = "사진 저장 중…";
+        const bar = uploadProgress($("#gw-photo-feedback"));
         try {
-          const images = [];
-          for (const f of files) images.push(await resizePhoto(f));
+          const resized = [];
+          for (const f of files) resized.push(await resizePhoto(f));
+          // 사진은 한 장씩 저장소에 직접 올리고, 저장 API에는 올린 사진의 번호만 보낸다.
+          const images = await GorudaRuntime.uploadPhotos(resized, {
+            path: "/api/ut/uploads", kind: "gallery", post,
+            onProgress: ({ index, count, percent }) => {
+              bar.show(percent, `사진 올리는 중 ${Math.min(index + 1, count)}/${count}`);
+              el.textContent = `사진 올리는 중 ${percent}%`;
+            },
+          });
           const saved = await post("/api/worker/photo-gallery/" + encodeURIComponent(eventId), {
             images,
             includeOriginal,
@@ -1513,6 +1522,7 @@ async function run(action, el) {
         } catch (err) {
           S.photoMessage = "⚠ 사진 저장 실패: " + (err.message || String(err));
         } finally {
+          bar.remove();
           S.photoSaving = false;
           render();
         }
@@ -2323,7 +2333,15 @@ app.addEventListener("submit", async (e) => {
       submit.disabled = true;
       try {
         if (action === "review") {
-          d.photos = reviewPhotoDrafts.get(f) || [];
+          const bar = uploadProgress(submit);
+          try {
+            d.photos = await GorudaRuntime.uploadPhotos(reviewPhotoDrafts.get(f) || [], {
+              path: "/api/ut/uploads", kind: "access", post,
+              onProgress: ({ index, count, percent }) => bar.show(percent, `사진 올리는 중 ${Math.min(index + 1, count)}/${count}`),
+            });
+          } finally {
+            bar.remove();
+          }
         }
         const path = communityPath(id) + "/" + action + (postId ? "/" + encodeURIComponent(postId) : "");
         const result = postId ? await api(path, { method: "PUT", body: JSON.stringify(d) }) : await post(path, d);
@@ -2869,6 +2887,25 @@ app.addEventListener("change", (e) => {
   }
 });
 
+
+// 사진 올리기 진행률 막대. anchor 바로 뒤에 붙였다가 끝나면 뗀다.
+function uploadProgress(anchor) {
+  let box = null;
+  return {
+    show(percent, label) {
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "gw-upload-progress";
+        box.setAttribute("role", "status");
+        box.innerHTML = '<span></span><progress max="100" value="0"></progress>';
+        anchor?.after(box);
+      }
+      box.querySelector("span").textContent = `${label} (${percent}%)`;
+      box.querySelector("progress").value = percent;
+    },
+    remove() { box?.remove(); },
+  };
+}
 
 async function resizePhoto(file, maxCharacters = 1250000) {
   if (!file || !file.size) throw Error("빈 파일이에요. 다른 사진을 선택해 주세요.");

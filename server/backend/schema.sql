@@ -277,3 +277,18 @@ CREATE TABLE IF NOT EXISTS gw_exhibition_original_approvals (
 );
 CREATE INDEX IF NOT EXISTS gw_collection_source_region ON gw_collection_observations(source,region,id);
 CREATE INDEX IF NOT EXISTS gw_collection_batch ON gw_collection_observations(source,batch,state);
+-- 사진 저장소(media.js). DB의 사진 칸에는 "media:<id>"만 남는다. storage='db'는 PC 개발·테스트용.
+CREATE TABLE IF NOT EXISTS gw_media(
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('gallery','access','visit','poster')),
+  owner TEXT NOT NULL, storage TEXT NOT NULL CHECK(storage IN ('s3','db')), object_key TEXT NOT NULL,
+  content_type TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT,
+  status TEXT NOT NULL CHECK(status IN ('pending','ready')), created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gw_media_sha ON gw_media(sha256,owner,kind);
+CREATE INDEX IF NOT EXISTS gw_media_owner ON gw_media(owner,status,created_at);
+CREATE TABLE IF NOT EXISTS gw_media_blobs(id TEXT PRIMARY KEY, data BLOB NOT NULL);
+-- 전시 포스터를 우리 S3에 보관한 기록(POSTER_CACHE=1일 때만 채운다)
+CREATE TABLE IF NOT EXISTS gw_poster_cache(
+  source_url TEXT PRIMARY KEY, media_id TEXT, status TEXT NOT NULL CHECK(status IN ('ready','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT, error TEXT, updated_at TEXT NOT NULL
+);

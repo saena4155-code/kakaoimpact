@@ -48,6 +48,37 @@ pm2 restart "$PM2_APP"
 변경 승인 후 `nginx -t`로 확인하고, 승인된 테스트 계정의 브라우저 네트워크 도구에서 스트림이 열린 상태로 heartbeat가 도착하는지 확인한다.
 이벤트는 Node 프로세스 내부에서 전달되므로 앱 인스턴스를 여러 개로 운영할 경우 인스턴스 간 공유 전송 계층이 필요하다.
 
+## 사진 저장소(S3)
+
+사진은 DB 대신 S3에 둔다(`server/backend/media.js`). 액세스 키는 만들지 않고 EC2 인스턴스 역할 권한을 쓴다. 아래 `BUCKET`은 실제 버킷 이름(점 없이)으로 바꾼다.
+
+1. AWS 콘솔에서 서버와 같은 리전(시드니 `ap-southeast-2`)에 버킷을 만든다. 퍼블릭 액세스 차단은 모두 켜고, 기본 암호화는 SSE-S3로 둔다.
+2. 버킷 > 권한 > CORS에 아래를 넣는다. 브라우저가 사진을 S3에 직접 올릴 때 필요하다.
+
+```json
+[{ "AllowedOrigins": ["https://goruda.kr"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3000 }]
+```
+
+3. EC2 인스턴스에 연결된 IAM 역할(SSM에 쓰는 역할)에 아래 인라인 정책을 붙인다.
+
+```json
+{ "Version": "2012-10-17", "Statement": [{
+  "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+  "Resource": ["arn:aws:s3:::BUCKET/media/*", "arn:aws:s3:::BUCKET/posters/*"] }] }
+```
+
+4. 운영 환경 파일에 `MEDIA_STORAGE=s3`, `S3_BUCKET=BUCKET`, `S3_REGION=ap-southeast-2`를 넣는다. 포스터도 보관하려면 이용 조건을 확인한 뒤 `POSTER_CACHE=1`을 넣는다. 위의 릴리스 절차대로 배포하고 다시 시작한다. 새 npm 패키지는 없다.
+5. 앱에서 사진 한 장을 올려 보고, 버킷의 `media/` 아래에 파일이 생기는지 확인한다.
+6. DB를 백업한 뒤 기존 base64 사진을 옮긴다. 먼저 `--dry-run`으로 수와 용량을 확인한다.
+
+```bash
+cd "$APP_ROOT/server"
+node backend/admin.js media-migrate --dry-run
+node backend/admin.js media-migrate
+```
+
+옮기기가 끝나면 서비스를 멈춘 상태에서 `sqlite3 "$DB_PATH" VACUUM`으로 DB 파일 크기를 줄이고 `PRAGMA quick_check`를 확인한다. 서버는 1시간마다 하루가 지나도 저장되지 않았거나 더 이상 쓰지 않는 사진(탈퇴·삭제 포함)을 S3에서 지운다.
+
 ## 장애 복구
 
 1. 서비스 프로세스와 별도 DB 쓰기를 중지한다. 문제가 발생한 DB와 로그는 접근이 제한된 위치에 보존한다.

@@ -1,9 +1,12 @@
 "use strict";
 // HTTP 공용 도우미: server.js와 라우트 모듈들이 함께 쓴다.
 const crypto = require("node:crypto");
+const { config } = require("./config");
 
+// 사진을 S3에 직접 올릴 때만 S3 주소로의 연결(connect-src)을 연다.
+const s3Origin = config.media.storage === "s3" ? ` https://${config.media.bucket}.s3.${config.media.region}.amazonaws.com` : "";
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+  `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data: blob:; connect-src 'self'${s3Origin}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
 
 class HttpError extends Error {
   constructor(status,message) {

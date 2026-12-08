@@ -4,10 +4,12 @@
 //   이후 지원자가 설명을 고쳐도 이미 보낸 카드는 바뀌지 않는다.
 // - card(): 세션 안의 전시 하나를 참여자 화면용 카드 JSON으로 만든다(/api/ut/join, /api/play 공용).
 const { httpError } = require("./http");
+const { publicUrl } = require("./media");
 
 const imageOf = (fields) => fields.image?.value || fields.poster?.value || fields.thumbnail?.value || "";
 
 function createCards(db, events) {
+  // 사진 칸의 "media:<id>"는 응답에서 "/media/<id>" 주소가 된다. 복사(snapshot)는 저장된 값 그대로 한다.
   const workerExplanation = (workerId, eventId) =>
     db
       .get("SELECT explanation FROM gw_worker_explanations WHERE event_id=? AND worker_id=?", [eventId, workerId])
@@ -76,7 +78,7 @@ function createCards(db, events) {
       sessionId,
       eventId,
     ])?.image_data;
-    const extra = gallery.length ? gallery : [single].filter(Boolean);
+    const extra = (gallery.length ? gallery : [single].filter(Boolean)).map(publicUrl);
     const original = imageOf(fields);
     if (!extra.length) return [original].filter(Boolean);
     const setting = db.get("SELECT include_original FROM gw_session_photo_settings WHERE session_id=? AND event_id=?", [
@@ -134,7 +136,7 @@ function createCards(db, events) {
       eventId,
     ])?.image_data;
     return {
-      id: eventId, title: e.fields.title?.value || eventId, image: single || imageOf(e.fields),
+      id: eventId, title: e.fields.title?.value || eventId, image: publicUrl(single) || imageOf(e.fields),
       venue: e.fields.venue?.value || "", period: [e.fields.start?.value, e.fields.end?.value].filter(Boolean).join(" ~ "),
     };
   }
