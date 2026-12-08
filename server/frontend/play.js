@@ -183,7 +183,7 @@ async function api(path, opts = {}) {
 }
 const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
 // 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자 화면과 같은 이미지).
-const DEFAULT_POSTER = "/icons/exhibition-default.svg";
+const DEFAULT_POSTER = "/icons/exhibition-default.svg?v=2"; // 이미지를 바꾸면 v를 올려 휴대폰 저장본을 새로 받게 한다
 const photoOrEmpty = (src, alt = "") =>
   safeImg(src)
     ? `<img src="${h(src)}" alt="${h(alt)}" data-poster-fallback="${DEFAULT_POSTER}">`

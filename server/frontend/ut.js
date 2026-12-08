@@ -80,7 +80,7 @@ const img = (e) =>
     .map((k) => val(e, k))
     .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(v)) || "";
 // 전시 사진: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다(지원자·참여자 화면 공통).
-const DEFAULT_POSTER = "/icons/exhibition-default.svg";
+const DEFAULT_POSTER = "/icons/exhibition-default.svg?v=2"; // 이미지를 바꾸면 v를 올려 휴대폰 저장본을 새로 받게 한다
 const exhibitImg = (src, cls = "", alt = "", lazy = false) => {
   const c = cls ? `class="${cls}${src ? "" : " gw-poster-default"}" ` : src ? "" : 'class="gw-poster-default" ';
   return src
