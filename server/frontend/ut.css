@@ -3327,3 +3327,31 @@ form.gw-pfind { display: block; margin: 0; }
 
 /* 전시 기본 이미지 (Figma 714-3244): 사진을 못 불러오면 어느 틀이든 흰 배경으로 꽉 채우고 로고를 가운데에 둔다 */
 img.gw-poster-default { object-fit: cover !important; object-position: center !important; background: var(--ds-white) !important; }
+
+/* 참여자가 제안한 전시 (시안 없음): 알림 화면 머리 + ds-card. 사진·전시명을 누르면 전시 상세, 'N명 제안'을 누르면 제안한 사람 작은 창 */
+.gw-proposed-list { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
+.gw-proposed-card.ds-card { gap: 16px; padding: 20px; border-radius: var(--ds-radius-24); box-shadow: var(--ds-shadow-card); }
+.gw-proposed-head { display: flex; align-items: flex-start; gap: 16px; }
+.gw-proposed-thumb { flex: none; inline-size: 88px; block-size: 88px; padding: 0; overflow: hidden; border: 0; border-radius: var(--ds-radius-16); background: var(--ds-gray-050); box-shadow: var(--ds-shadow-card); cursor: pointer; }
+.gw-proposed-thumb > .poster { display: block; inline-size: 100%; block-size: 100%; margin: 0; border-radius: 0; object-fit: cover; aspect-ratio: auto; }
+.gw-proposed-text { display: flex; flex: 1; min-inline-size: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
+.gw-proposed-text h3 { margin: 0; }
+.gw-proposed-name { padding: 0; border: 0; background: none; color: var(--ds-gray-900); text-align: start; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
+.gw-proposed-count { display: inline-flex; align-items: center; gap: 4px; min-block-size: 32px; padding: 4px 12px; border: 1px solid var(--ds-pink-100); border-radius: var(--ds-radius-full); background: var(--ds-pink-050); color: var(--ds-pink-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); white-space: nowrap; cursor: pointer; }
+.gw-proposed-count .ds-icon { inline-size: 16px; block-size: 16px; color: var(--ds-pink-500); }
+:is(.gw-proposed-thumb, .gw-proposed-name, .gw-proposed-count):focus-visible { outline: 2px solid var(--ds-green-700); outline-offset: 2px; }
+.gw-proposed-add.is-added, .gw-proposed-add.is-added:disabled { opacity: 1; background: var(--ds-green-050); color: var(--ds-green-700); box-shadow: none; }
+.gw-proposed-empty { margin: 40px 0; color: var(--ds-gray-600); font: var(--ds-body-3); text-align: center; }
+.gw-proposal-people { box-sizing: border-box; inline-size: min(calc(100vw - 48px), 340px); max-block-size: 70svh; padding: 20px; border: 0; border-radius: var(--ds-radius-24); background: var(--ds-white); color: var(--ds-gray-900); box-shadow: var(--ds-shadow-card); }
+.gw-proposal-people::backdrop { background: color-mix(in srgb, var(--ds-gray-900) 56.86%, transparent); }
+.gw-proposal-people-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.gw-proposal-people-head h2 { flex: 1; min-inline-size: 0; margin: 0; font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; overflow-wrap: anywhere; }
+.gw-proposal-people-head form { margin: 0; }
+.gw-proposal-people-close { display: grid; flex: none; place-items: center; inline-size: 44px; block-size: 44px; margin: -10px -10px 0 0; padding: 0; border: 0; border-radius: var(--ds-radius-full); background: none; color: var(--ds-gray-700); cursor: pointer; }
+.gw-proposal-people-close .ds-icon { inline-size: 24px; block-size: 24px; }
+/* 제안한 사람 줄: 투표 결과 참여자 줄(wire-result-person)과 같은 모양, 알약만 'N명 제안' 분홍 */
+.gw-proposal-people-list { margin: 0; padding: 0; list-style: none; }
+.gw-proposal-people-list .wire-result-person { margin: 0; cursor: default; }
+.gw-proposal-people-list .wire-result-person + .wire-result-person { margin-top: 8px; }
+.gw-proposal-people-list .wire-result-person strong { min-inline-size: 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); }
+.gw-proposal-people-list .wire-response-state.is-proposed { border: 1px solid var(--ds-pink-100); background: var(--ds-pink-050); color: var(--ds-pink-700); }

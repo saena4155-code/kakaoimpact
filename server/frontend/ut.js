@@ -276,18 +276,38 @@ function proposalButton(event) {
     ${event.id === S.proposalNoticeEvent ? '<p class="gw-wish-toast" role="status"><span class="ds-icon ds-icon-mask ds-icon-heart" aria-hidden="true"></span>가고 싶다고 알렸어요</p>' : ""}`;
 }
 function proposalView() {
-  return `${title("참여자가 제안한 전시", "")}${S.proposals.map(({ event, proposals }) => {
+  // Figma 시안 없음: 알림 화면 머리 + ds-card 틀. 사진·전시명을 누르면 전시 상세, 'N명 제안'을 누르면 제안한 사람 작은 창
+  const cards = S.proposals.map(({ event, proposals }) => {
     const people = new Set(proposals.map((proposal) => proposal.participantId));
-    const added = proposals.every((proposal) => proposal.status === "candidate");
-    return `<article class="panel gw-proposed-card"><div class="event">${poster(event)}<div class="info">
-      <h3>${h(val(event, "title"))}</h3><p>${people.size}명이 가고 싶어 해요</p>
-      ${proposals.map((proposal) => `<p>${h(proposal.nickname)}님이 가고 싶은 전시를 제안했어요. · ${h(proposal.groupName)}
-        <br>${h(new Date(proposal.createdAt).toLocaleString("ko-KR"))} · ${proposal.status === "candidate" ? "후보 추가 완료" : "제안 완료"}</p>`).join("")}
-      </div></div><div class="gw-proposal-actions">
-      <button type="button" class="btn outline" data-action="detail" data-id="${h(event.id)}">전시 상세정보</button>
-      <button type="button" class="btn" data-action="add-proposal" data-id="${h(event.id)}" ${added && S.selected.includes(event.id) ? "disabled" : ""}>${added && S.selected.includes(event.id) ? "✓ 후보에 추가되었어요" : "후보에 추가하기"}</button>
-      </div></article>`;
-  }).join("") || '<p class="panel">아직 제안한 전시가 없어요.</p>'}`;
+    const added = proposals.every((proposal) => proposal.status === "candidate") && S.selected.includes(event.id);
+    const name = val(event, "title");
+    return `<article class="ds-card gw-proposed-card">
+      <div class="gw-proposed-head">
+        <button type="button" class="gw-proposed-thumb" data-action="detail" data-id="${h(event.id)}" aria-label="${h(name)} 전시 상세 보기">${poster(event)}</button>
+        <div class="gw-proposed-text">
+          <h3><button type="button" class="gw-proposed-name" data-action="detail" data-id="${h(event.id)}">${h(name)}</button></h3>
+          <button type="button" class="gw-proposed-count" data-action="proposal-people" data-id="${h(event.id)}" aria-haspopup="dialog" aria-label="${people.size}명 제안, 제안한 사람 보기"><span class="ds-icon ds-icon-mask ds-icon-heart" aria-hidden="true"></span>${people.size}명 제안</button>
+        </div>
+      </div>
+      <button type="button" class="ds-btn ds-btn-large gw-proposed-add${added ? " is-added" : ""}" data-action="add-proposal" data-id="${h(event.id)}" ${added ? "disabled" : ""}>${added ? "후보에 추가되었어요" : "후보에 추가하기"}</button>
+    </article>`;
+  }).join("");
+  return `<section class="wire-visit-flow gw-proposed-page"><div class="wire-title"><button class="back" data-action="proposals-back" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>참여자가 제안한 전시</strong></div>
+    <div class="gw-proposed-list">${cards || '<p class="gw-proposed-empty">아직 제안한 전시가 없어요.</p>'}</div></section>`;
+}
+function openProposalPeople(id) {
+  const item = S.proposals.find(({ event }) => event.id === id);
+  if (!item) return;
+  const people = new Set(item.proposals.map((proposal) => proposal.participantId));
+  const dialog = document.createElement("dialog");
+  dialog.className = "gw-proposal-people";
+  dialog.setAttribute("aria-label", `${val(item.event, "title")} · ${people.size}명 제안`);
+  dialog.innerHTML = `<div class="gw-proposal-people-head"><h2 id="gw-proposal-people-title">${h(val(item.event, "title"))}</h2><form method="dialog"><button class="gw-proposal-people-close" aria-label="닫기"><span class="ds-icon ds-icon-mask ds-icon-close" aria-hidden="true"></span></button></form></div>
+    <ul class="gw-proposal-people-list">${item.proposals.map((proposal) => `<li class="wire-visit-choice wire-result-person"><span class="wire-result-avatar" aria-hidden="true"></span><strong>${h(proposal.nickname)}</strong><span class="wire-response-state is-proposed">제안함</span></li>`).join("")}</ul>`;
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }); // 바깥 어두운 곳을 눌러도 닫힘
+  document.body.append(dialog);
+  dialog.showModal();
 }
 async function loadProposals() {
   const { items, unread } = await api("/api/ut/proposals");
@@ -1093,7 +1113,7 @@ function detailView() {
       .join("");
     intro = officialExhibitionIntro(e, true);
   } else if (S.tab === "access") content = accessibilityView(e.accessibility) + (S.user?.role === "worker" ? `<p class="sub" role="status">${h(S.communityNotice)}</p>${accessCommunityView("review")}${accessCommunityView("question")}` : "");
-  return `<header class="gw-group-header goruda-detail-heading"><button type="button" class="gw-group-icon-btn" aria-label="뒤로" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : S.detailFromHistory ? "groupHistory" : "search"}"><span class="ds-icon ds-icon-mask ds-icon-back" aria-hidden="true"></span></button><h1>전시 상세</h1><span></span></header>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}<div class="goruda-detail-poster">${poster(e, "photo")}</div><h2 class="goruda-detail-name">${h(val(e, "title"))}</h2><div class="goruda-detail-meta"><span>${h(val(e, "venue"))}</span>${val(e, "end") ? `<time datetime="${h(val(e, "end"))}">– ${h(val(e, "end").slice(5).replace("-", "."))}</time>` : ""}</div><div class="tabs">${[
+  return `<header class="gw-group-header goruda-detail-heading"><button type="button" class="gw-group-icon-btn" aria-label="뒤로" data-action="${S.returnToChoose ? "back-to-choose" : "page"}" data-value="${S.detailFromResults ? "resultDetail" : S.detailFromHistory ? "groupHistory" : S.detailFromProposals ? "proposals" : "search"}"><span class="ds-icon ds-icon-mask ds-icon-back" aria-hidden="true"></span></button><h1>전시 상세</h1><span></span></header>${S.returnToChoose ? '<p class="gw-explain-ok">설명을 저장하면 이 화면에서 바로 확인할 수 있어요.</p>' : ""}<div class="goruda-detail-poster">${poster(e, "photo")}</div><h2 class="goruda-detail-name">${h(val(e, "title"))}</h2><div class="goruda-detail-meta"><span>${h(val(e, "venue"))}</span>${val(e, "end") ? `<time datetime="${h(val(e, "end"))}">– ${h(val(e, "end").slice(5).replace("-", "."))}</time>` : ""}</div><div class="tabs">${[
     ["basic", "기본 정보"],
     ["access", "접근성 정보"],
   ]
@@ -1321,7 +1341,7 @@ function render() {
   const worker = S.user?.role === "worker";
   const groupScreen = worker && ["groupCreate", "groupCode", "groupSettings", "groupMembers"].includes(S.page);
   const participantFind = S.user?.role === "participant" && ["search", "detail"].includes(S.page); // Figma 512:4139: 머리·하단바 없이 뒤로만
-  const showNav = S.user && !S.user.needsNickname && !groupScreen && !participantFind && !["join","searchEntry","withdraw","workerAlerts"].includes(S.page) && (worker ? !["detail","choose","resultDetail","groupHistory"].includes(S.page) : S.page !== "home");
+  const showNav = S.user && !S.user.needsNickname && !groupScreen && !participantFind && !["join","searchEntry","withdraw","workerAlerts","proposals"].includes(S.page) && (worker ? !["detail","choose","resultDetail","groupHistory"].includes(S.page) : S.page !== "home");
   const added = fixedDetailActions && S.selected.includes(S.current.id);
   const detailActions = fixedDetailActions ? `<div class="gw-detail-actions"><button type="button" class="ds-btn ds-btn-large${added ? " is-added" : ""}" data-action="add">${added ? "후보에 담겼어요 · 후보 보기" : "후보 추가하기"}</button></div>` : "";
   app.dataset.gorudaPage = S.page;
@@ -1332,7 +1352,7 @@ function render() {
   app.classList.toggle("gw-worker-detail", worker && S.page === "detail");
   app.classList.toggle("gw-has-detail-actions", fixedDetailActions);
   app.innerHTML =
-    (S.user && !groupScreen && !participantFind && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw","workerAlerts"].includes(S.page) && !(worker && ["home", "search", "detail", "groups", "groupHistory"].includes(S.page)) ? header() : "") +
+    (S.user && !groupScreen && !participantFind && !["choose","sessions","inviteReady","resultDetail","join","searchEntry","withdraw","workerAlerts","proposals"].includes(S.page) && !(worker && ["home", "search", "detail", "groups", "groupHistory"].includes(S.page)) ? header() : "") +
     (S.error ? `<div class="error" role="alert">${h(S.error)}</div>` : "") +
     `<div aria-live="polite" role="status">${S.proposalNotice ? `<p class="gw-explain-ok">${h(S.proposalNotice)}</p>` : ""}</div>` +
     view +
@@ -1728,6 +1748,14 @@ async function run(action, el) {
         window.scrollTo(0, 0);
         void refreshProposalBadge();
         break;
+      case "proposal-people":
+        openProposalPeople(id);
+        break;
+      case "proposals-back":
+        S.page = S.proposalReturn || "home";
+        render();
+        window.scrollTo(0, 0);
+        break;
       case "worker-alert-back":
         S.page = S.workerAlertReturn || "home";
         render();
@@ -1737,6 +1765,7 @@ async function run(action, el) {
         const throughId = S.proposals.reduce((latest, { proposals }) =>
           proposals.reduce((max, proposal) => Math.max(max, proposal.id), latest), 0);
         if (S.proposalUnread && throughId) await post("/api/ut/proposals/read", { throughId });
+        if (S.page !== "proposals" && S.page !== "detail") S.proposalReturn = S.page;
         S.page = "proposals";
         S.proposalUnread = 0;
         render();
@@ -1770,6 +1799,7 @@ async function run(action, el) {
       }
       case "result-event-detail":
       case "detail":
+        S.detailFromProposals = S.page === "proposals";
         S.detailFromHistory = false;
         S.current = await api((action === "detail" ? catalogPath() : "/api/events") + "/" + encodeURIComponent(id) +
           (S.user?.role === "participant" && action === "detail" ? "?groupId=" + encodeURIComponent(S.catalogGroupId) : ""));
@@ -1935,6 +1965,7 @@ async function run(action, el) {
       case "visit-questions":
         S.detailFromHistory = S.page === "groupHistory";
         S.detailFromResults = false;
+        S.detailFromProposals = false;
         S.current = await api("/api/events/" + encodeURIComponent(id));
         S.details[id] = S.current;
         S.page = "detail";
