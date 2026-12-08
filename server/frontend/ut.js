@@ -79,10 +79,13 @@ const img = (e) =>
   ["image", "poster", "thumbnail", "imageUrl", "img", "photo"]
     .map((k) => val(e, k))
     .find((v) => /^(https?:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(v)) || "";
-const poster = (e, cls = "poster") =>
+// 전시 탭 카드: 사진이 없거나 못 불러오면 Figma 714-3244 기본 이미지로 바꾼다.
+const DEFAULT_POSTER = "/icons/exhibition-default.svg";
+const defaultPoster = (cls) => `<img class="${cls} gw-poster-default" src="${DEFAULT_POSTER}" alt="기본 전시 이미지">`;
+const poster = (e, cls = "poster", fallback = false) =>
   img(e)
-    ? `<img class="${cls}" src="${h(img(e))}" alt="전시 사진" loading="lazy">`
-    : `<div class="${cls} gw-poster-empty">🖼️</div>`;
+    ? `<img class="${cls}" src="${h(img(e))}" alt="전시 사진" loading="lazy"${fallback ? ` data-fallback="${DEFAULT_POSTER}"` : ""}>`
+    : fallback ? defaultPoster(cls) : `<div class="${cls} gw-poster-empty">🖼️</div>`;
 const safeHttpUrl = (value) => {
   try {
     const u = new URL(String(value || ""));
@@ -375,7 +378,7 @@ function joinForm(label = "그룹 들어가기") {
 }
 function card(e) {
   if (S.user?.role === "participant") return `<article class="gw-participant-exhibit">
-    <div class="gw-pcard-image"><button type="button" class="gw-pcard-open" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e, "title"))} 전시 보기">${poster(e)}</button>${proposalButton(e)}</div>
+    <div class="gw-pcard-image"><button type="button" class="gw-pcard-open" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e, "title"))} 전시 보기">${poster(e, "poster", true)}</button>${proposalButton(e)}</div>
     <div class="gw-pcard-text"><h3><button type="button" data-action="detail" data-id="${h(e.id)}">${h(val(e, "title"))}</button></h3>
     ${e.easyExplanation ? `<p class="gw-easy-paragraph">${h(e.easyExplanation)}</p>` : `<p class="gw-pcard-place">${h(facilityName(e))}</p>`}</div></article>`;
   const schedule = e.schedule;
@@ -387,7 +390,7 @@ function card(e) {
     badge = `<span class="goruda-visually-hidden gw-dday gw-dday-${h(schedule.status)}">${h(label)}</span>`;
   }
   const suggested = proposalCount(e.id);
-  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}"><span class="gw-event-name">${h(val(e, "title") || "제목 미확인")}</span></button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
+  return `<article class="event"><div class="goruda-event-photo"><button type="button" class="goruda-poster-button" data-action="detail" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 전시 상세">${poster(e, "poster", true)}</button><button type="button" class="ds-btn ds-btn-icon goruda-quick-add" data-action="catalog-add" data-id="${h(e.id)}" aria-label="${h(val(e,"title"))} 후보 추가"><span class="ds-icon ds-icon-16 ds-icon-mask ds-icon-${S.selected.includes(e.id) ? "check" : "plus"}" aria-hidden="true"></span></button></div><div class="info"><div class="gw-event-heading"><h3><button type="button" class="goruda-event-title" data-action="detail" data-id="${h(e.id)}"><span class="gw-event-name">${h(val(e, "title") || "제목 미확인")}</span></button></h3></div><div class="goruda-card-meta"><span>${h(val(e, "venue") || val(e, "address") || "장소 미확인")}</span>${val(e,"end") ? `<time datetime="${h(val(e,"end"))}" title="${h([val(e,"start"), val(e,"end")].filter(Boolean).join(" ~ "))}">– ${h(val(e,"end").slice(5).replace("-", "/"))}</time>` : ""}</div>${badge}${suggested ? `<p>♥ 참여자 ${suggested}명 제안</p>` : ""}</div></article>`;
 }
 function authView() {
   if (S.page === "login") {
@@ -2153,6 +2156,14 @@ app.addEventListener(
   "error",
   (e) => {
     const el = e.target;
+    if (el?.tagName === "IMG" && el.dataset.fallback) {
+      const fallback = el.dataset.fallback;
+      delete el.dataset.fallback;
+      el.classList.add("gw-poster-default");
+      el.alt = "기본 전시 이미지";
+      el.src = fallback;
+      return;
+    }
     if (el?.tagName === "IMG" && !el.dataset.gwFallback) {
       el.dataset.gwFallback = "1";
       el.removeAttribute("src");

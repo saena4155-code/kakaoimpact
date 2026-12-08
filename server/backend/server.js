@@ -97,6 +97,7 @@ const STATIC = {
   "/icons/ds-sound.svg": "icons/ds-sound.svg",
   "/icons/ds-help.svg": "icons/ds-help.svg",
   "/icons/ds-record.svg": "icons/ds-record.svg",
+  "/icons/exhibition-default.svg": "icons/exhibition-default.svg",
   "/icons/ds-home-color.svg": "icons/ds-home-color.svg",
   "/icons/ds-settings-color.svg": "icons/ds-settings-color.svg",
   "/icons/ds-search-color.svg": "icons/ds-search-color.svg",
