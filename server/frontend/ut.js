@@ -54,6 +54,8 @@ const S = {
   pendingInvite: validInviteCode(INVITE_CODE) ? INVITE_CODE : "",
   groups: [], // 지원자: 내가 만든 그룹 / 참여자: 내가 들어간 그룹
   groupsLoaded: false,
+  groupsLoading: false,
+  groupsError: false,
   groupId: "", // 투표를 보낼 그룹(지원자)
   newGroup: null, // 방금 만든 그룹(참여 코드 안내용)
   groupCreating: false,
@@ -328,22 +330,39 @@ function proposalCount(eventId) {
   return new Set(proposals.map(({ participantId }) => participantId)).size;
 }
 let groupsRequest = 0;
+const isGroupManage = (page = S.page) => page === "groupSettings" || page === "groupMembers";
 async function loadGroups() {
   const user = S.user;
   if (!user) return;
   const request = ++groupsRequest;
+  S.groupsLoading = true;
+  S.groupsError = false;
   try {
     const d = await api("/api/ut/groups");
     if (request !== groupsRequest || S.user !== user) return;
-    S.groups = d.items || [];
+    if (!Array.isArray(d.items)) throw Error("그룹 정보를 불러오지 못했어요.");
+    S.groups = d.items;
     S.canBrowseExhibitions = Boolean(d.canBrowseExhibitions);
     if (S.user.role === "participant" && !S.groups.some((g) => g.id === S.catalogGroupId && g.canBrowseExhibitions))
       S.catalogGroupId = S.groups.find((g) => g.canBrowseExhibitions)?.id || "";
     S.groupsLoaded = true;
-    if (S.user.role === "worker" && !S.groups.some((g) => g.id === S.groupId)) S.groupId = S.groups[0]?.id || "";
+    if (S.user.role === "worker" && !isGroupManage() && !S.groups.some((g) => g.id === S.groupId))
+      S.groupId = S.groups[0]?.id || "";
   } catch (e) {
-    if (request === groupsRequest && S.user === user) S.error = e.message;
+    if (request === groupsRequest && S.user === user) {
+      S.groupsError = true;
+      if (!isGroupManage()) S.error = e.message;
+    }
+  } finally {
+    if (request === groupsRequest) S.groupsLoading = false;
   }
+}
+async function reloadGroupManage() {
+  const { page, groupId, user } = S;
+  const pending = loadGroups();
+  render();
+  await pending;
+  if (S.user === user && S.page === page && S.groupId === groupId) render();
 }
 // 그룹 참여 코드든 예전 투표 참여코드든 같은 칸에 입력한다.
 async function joinWithCode(code, qr = "") {
@@ -486,7 +505,7 @@ function catalogSettings(group) {
         <span class="gw-catalog-track" aria-hidden="true"></span>
       </button>`;
   };
-  return `<section class="gw-group-catalog-card" aria-label="참여자 전시 보기">
+  return `<section class="gw-group-catalog-card" data-catalog-settings aria-label="참여자 전시 보기">
     <div class="gw-catalog-setting"><span>참여자 전시 보기</span>${switchFor(null)}</div>
     ${personal.length ? `<hr>${personal.map((member) => `<div class="gw-catalog-setting"><span>${h(member.nickname)}</span>${switchFor(member)}</div>`).join("")}` : ""}
     <p class="gw-catalog-feedback sub" role="status"></p>
@@ -557,15 +576,26 @@ function groupCodeView() {
 }
 function groupManageView(members) {
   const g = S.groups.find((group) => group.id === S.groupId);
-  if (!g) return groupsView();
+  const header = groupHeader(members ? "그룹 멤버" : "그룹 설정", { back: `data-action="page" data-value="${S.groupManageOrigin || "home"}"` });
   const arrow = '<span class="ds-icon ds-icon-mask ds-icon-right ds-icon-16" aria-hidden="true"></span>';
+  const invite = (label) => `<button type="button" class="ds-btn ds-btn-list" data-action="open-group-code" data-id="${h(g.id)}">${label}${arrow}</button>`;
+  let status = "";
+  if (members || !g) {
+    if (S.groupsLoading || (!S.groupsLoaded && !S.groupsError))
+      status = '<p class="ds-card-info" role="status">참여 멤버를 불러오는 중이에요.</p>';
+    else if (S.groupsError)
+      status = `<div><p class="ds-card-info" role="alert">그룹 정보를 불러오지 못했어요.</p>${btn("다시 시도", "retry-group-manage", "outline")}</div>`;
+    else if (!g)
+      status = '<p class="ds-card-info" role="status">그룹을 찾을 수 없어요.</p>';
+  }
+  if (!members && !g) return `<section class="gw-group-screen gw-group-settings">${header}<div class="gw-group-content">${status}</div></section>`;
   const rows = members
-    ? (g.members?.length ? g.members.map((m) => `<div class="ds-table-row gw-group-member"><span>${h(m.nickname)}</span><button type="button" class="gw-group-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}" aria-label="${h(m.nickname)} 제외">제외</button></div>`).join("<hr>") : '<p class="ds-card-info">참여 중인 멤버가 없어요.</p>')
+    ? (status || (g.members?.length ? g.members.map((m) => `<div class="ds-table-row gw-group-member"><span>${h(m.nickname)}</span><button type="button" class="gw-group-remove" data-action="remove-group-member" data-group="${h(g.id)}" data-id="${h(m.clientId)}" data-value="${h(m.nickname)}" aria-label="${h(m.nickname)} 제외">제외</button></div>`).join("<hr>") : `<div><strong>아직 참여한 멤버가 없어요.</strong><p class="ds-card-info">그룹에 함께할 멤버를 추가해 주세요.</p>${invite("멤버 초대하기")}</div>`))
     : [["이름", g.name], ["생성", g.createdAt?.slice(0, 10).replaceAll("-", ".")], ["코드", g.code]].map(([label, value]) => `<div class="gw-group-meta-row"><span>${label}</span><span>${h(value || "")}</span></div>`).join("<hr>");
-  return `<section class="gw-group-screen${members ? "" : " gw-group-settings"}">${groupHeader(members ? "그룹 멤버" : "그룹 설정", { back: `data-action="page" data-value="${S.groupManageOrigin || "home"}"` })}
+  return `<section class="gw-group-screen${members ? "" : " gw-group-settings"}">${header}
     <div class="gw-group-content">
       <section class="gw-group-section-block${members ? " is-members" : ""}"><h3>${members ? "참여 중 멤버" : "그룹 정보"}</h3><div class="${members ? "ds-card-table gw-group-members" : "ds-card-table is-meta"}">${rows}</div></section>
-      ${members ? `<button type="button" class="ds-btn ds-btn-list" data-action="open-group-code" data-id="${h(g.id)}">참여 코드${arrow}</button>${sharedDeviceView(g)}`
+      ${members ? `<div data-group-member-actions>${status ? "" : `${g.members?.length ? invite("참여 코드") : ""}${sharedDeviceView(g)}`}</div>`
         : `${catalogSettings(g)}<button type="button" class="ds-btn ds-btn-list" data-action="delete-group" data-id="${h(g.id)}" data-value="${h(g.name)}">그룹 삭제${arrow}</button>`}
     </div></section>`;
 }
@@ -665,6 +695,7 @@ function workerCatalogView() {
   return `<div class="gw-catalog-head"><div class="goruda-catalog-heading"><h2>고루다</h2><button type="button" class="goruda-search-icon" data-action="page" data-value="searchEntry" aria-label="검색 화면 열기"><span class="ds-icon ds-icon-search" aria-hidden="true"></span></button></div></div>
     <form id="search-form" class="goruda-search gw-catalog-form">
       <input type="hidden" name="q" value="${h(S.q)}">${bar}
+      <div class="goruda-facilities gw-catalog-facilities" role="group" aria-label="필요한 시설">${ACCESS_ITEMS.map(([key, , label]) => `<label><input type="checkbox" name="facility" value="${key}" ${S.facilities?.includes(key) ? "checked" : ""}>${catalogFacilityLabels[key] || label}</label>`).join("")}</div>
       <div class="gw-catalog-tools">${S.q ? `<p class="gw-catalog-count" id="gw-catalog-count">${catalogCountText()}</p>` : ""}
         <button type="button" class="ds-btn ds-btn-small goruda-filter-open" data-action="catalog-filter"><span class="ds-icon ds-icon-16 ds-icon-filter" aria-hidden="true"></span>필터${filterCount ? `<span class="ds-count goruda-filter-badge"><span class="goruda-visually-hidden">적용한 조건 </span>${filterCount}</span>` : ""}</button>
         ${catalogSortView()}
@@ -694,7 +725,6 @@ function searchView() {
   const participating = S.user?.role === "participant";
   if (!participating) return workerCatalogView();
   const statuses = participating ? [["ongoing", "지금 하고 있어요"], ["upcoming", "나중에 열릴 거예요"]] :
-      <div class="goruda-facilities gw-catalog-facilities" role="group" aria-label="필요한 시설">${ACCESS_ITEMS.map(([key, , label]) => `<label><input type="checkbox" name="facility" value="${key}" ${S.facilities?.includes(key) ? "checked" : ""}>${catalogFacilityLabels[key] || label}</label>`).join("")}</div>
     [["ongoing", "진행 중"], ["upcoming", "진행 예정"], ["active", "전체 전시"]];
   const participantBack = participating ? `<header class="gw-pfind-head"><a class="back" href="/play" aria-label="참여자 홈으로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></a><h2>전시 찾기</h2><span aria-hidden="true"></span></header>` : "";
   const eligible = participantBack ? S.groups.filter((group) => group.canBrowseExhibitions) : [];
@@ -1596,10 +1626,14 @@ async function run(action, el) {
         break;
       }
       case "page":
-        if (["groupMembers", "groupSettings"].includes(v) && ["groups", "home"].includes(S.page)) S.groupManageOrigin = S.page;
+        if (isGroupManage(v) && ["groups", "home"].includes(S.page)) S.groupManageOrigin = S.page;
         if (v === "choose") rememberCandidateOrigin();
         if (S.page !== v && el.closest(".gw-worker-nav")) window.scrollTo(0, 0);
         S.page = v;
+        if (S.user?.role === "worker" && isGroupManage()) {
+          await reloadGroupManage();
+          break;
+        }
         if (v === "join") S.joinPreview = null;
         if (S.user?.role === "worker" && ["search", "choose"].includes(v)) await loadProposals().catch(() => {});
         if (v === "groups" || v === "home") {
@@ -1615,6 +1649,9 @@ async function run(action, el) {
             await refreshExplanationStatus();
           }
         }
+        break;
+      case "retry-group-manage":
+        if (S.user?.role === "worker" && isGroupManage()) await reloadGroupManage();
         break;
       case "join-cancel":
         S.joinDraft = S.joinPreview?.code || "";
@@ -1689,10 +1726,11 @@ async function run(action, el) {
         render();
         break;
       case "set-catalog": {
-        if (el.disabled) break;
-        const section = el.closest(".gw-group-catalog-card");
+        if (el.disabled || !el.isConnected) break;
+        const section = el.closest("[data-catalog-settings], .gw-group-catalog-card");
+        const feedback = section?.querySelector(".gw-catalog-feedback");
+        if (!feedback) break;
         const toggles = section.querySelectorAll('[role="switch"]');
-        const feedback = section.querySelector(".gw-catalog-feedback");
         for (const toggle of toggles) toggle.disabled = true;
         feedback.textContent = "설정을 저장하고 있어요.";
         try {
@@ -1700,11 +1738,11 @@ async function run(action, el) {
             { enabled: el.getAttribute("aria-checked") !== "true", ...(id ? { participantId: id } : {}) });
           const group = S.groups.find((item) => item.id === el.dataset.group);
           if (group && id) {
-            const member = group.members.find((item) => item.userId === id);
+            const member = group.members?.find((item) => item.userId === id);
             if (member) member.canBrowseExhibitions = enabled;
           } else if (group) {
             group.canBrowseExhibitions = enabled;
-            for (const member of group.members) if (member.userId) member.canBrowseExhibitions = enabled;
+            for (const member of group.members || []) if (member.userId) member.canBrowseExhibitions = enabled;
             for (const toggle of toggles) {
               toggle.setAttribute("aria-checked", String(enabled));
               toggle.querySelector(".gw-catalog-state").textContent = enabled ? "켜짐" : "꺼짐";
@@ -2472,14 +2510,21 @@ async function refreshLiveWorker(types) {
         const label = app.querySelector('.gw-home-menu [data-value="groupMembers"] small');
         if (label && count != null) label.textContent = count + "명";
       }
-      if (S.page === "groupMembers") {
+      if (isGroupManage()) {
+        const members = S.page === "groupMembers";
         const list = app.querySelector(".gw-group-members");
         const template = document.createElement("template");
-        template.innerHTML = groupManageView(true);
+        template.innerHTML = groupManageView(members);
         const next = template.content.querySelector(".gw-group-members");
         if (list && next) GorudaRuntime.reconcile(list, next.children, (node) =>
           node.querySelector("[data-id]")?.dataset.id || (node.tagName === "HR"
             ? "separator:" + node.previousElementSibling?.querySelector("[data-id]")?.dataset.id : "empty"));
+        const selector = members ? "[data-group-member-actions]" : "[data-catalog-settings]";
+        const actions = app.querySelector(selector);
+        const fresh = template.content.querySelector(selector);
+        if (!members && Boolean(actions) !== Boolean(fresh)) render();
+        else if (actions && fresh && !actions.isEqualNode(fresh) &&
+          !actions.contains(document.activeElement) && !actions.querySelector('[role="switch"]:disabled')) actions.replaceWith(fresh);
       }
     }
     if (S.page === "sessions") await loadSessions({ background: true });
@@ -2544,12 +2589,13 @@ const screenKeys = ["page", "groupId", "groupManageOrigin", "current", "tab", "r
   "sessionFilter", "returnToChoose", "detailFromResults", "detailFromHistory", "q", "region", "exhibitionStatus",
   "searchSort", "facilities", "visitStart", "visitEnd", "pageNum", "events", "total"];
 const screens = new Map();
+const screenDocument = performance.timeOrigin;
 let screenIndex = 0;
 let activeScreen;
 let restoringScreen = false;
 function rememberScreen() {
   if (!S.user) { screens.clear(); activeScreen = undefined; return; }
-  const identity = [S.page, S.page === "detail" ? S.current?.id : S.page === "resultDetail" ? S.results?.id : ""].join(":");
+  const identity = [S.page, S.page === "detail" ? S.current?.id : S.page === "resultDetail" ? S.results?.id : isGroupManage() ? S.groupId : ""].join(":");
   const old = screens.get(activeScreen);
   if (!restoringScreen && old?.identity !== identity) {
     activeScreen = ++screenIndex;
@@ -2559,8 +2605,10 @@ function rememberScreen() {
     if (S.user.role === "worker") {
       if (Object.hasOwn(mainViews, S.page)) url.hash = mainViews[S.page];
       else if (S.page === "detail" && S.current?.id) url.hash = "exhibition=" + encodeURIComponent(S.current.id);
+      else if (isGroupManage() && S.groupId)
+        url.hash = (S.page === "groupMembers" ? "group-members=" : "group-settings=") + encodeURIComponent(S.groupId);
     }
-    history[method]({ gorudaScreen: activeScreen }, "", url);
+    history[method]({ gorudaScreen: activeScreen, gorudaDocument: screenDocument }, "", url);
   }
   const state = Object.fromEntries(screenKeys.map((key) => [key, S[key]]));
   screens.set(activeScreen, { identity, state, scroll: old?.identity === identity ? old.scroll : 0 });
@@ -2572,6 +2620,10 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 window.addEventListener("popstate", (event) => {
   const index = event.state?.gorudaScreen;
+  if (S.user && index && event.state.gorudaDocument !== screenDocument) {
+    location.reload();
+    return;
+  }
   const entry = screens.get(index);
   if (!S.user || !entry) return;
   activeScreen = index;
@@ -2644,6 +2696,11 @@ window.addEventListener("storage", (event) => {
     history.replaceState(null, "", location.pathname + location.search);
   }
   if (S.user?.role === "worker" && location.hash === "#groups") S.page = "groups";
+  const groupManageLink = /^#group-(members|settings)=([0-9a-f-]{36})$/i.exec(location.hash);
+  if (S.user?.role === "worker" && groupManageLink) {
+    S.page = groupManageLink[1] === "members" ? "groupMembers" : "groupSettings";
+    S.groupId = groupManageLink[2];
+  }
   if (S.user?.role === "worker" && location.hash === "#votes") S.page = "sessions";
   const exhibitionLink = /^#exhibition=([^&]{1,600})$/.exec(location.hash);
   if (S.user?.role === "worker" && exhibitionLink) {
@@ -2686,7 +2743,8 @@ window.addEventListener("storage", (event) => {
     render();
     return;
   }
-  if (S.user) await loadGroups();
+  if (S.user?.role === "worker" && isGroupManage()) await reloadGroupManage();
+  else if (S.user) await loadGroups();
   if (S.user?.role === "worker" && S.page === "home") await loadHomeActivity();
   if (S.user?.role === "worker") void refreshProposalBadge();
   if ((S.user?.role === "worker" || S.user?.role === "participant" && S.canBrowseExhibitions) && location.hash === "#exhibitions") {
@@ -2700,6 +2758,15 @@ window.addEventListener("storage", (event) => {
 
 app.addEventListener("change", (e) => {
   if (e.target?.id === "goruda-home-group") { S.groupId = e.target.value; void loadHomeActivity().then(() => { if (S.page === "home") render(); }); return; }
+  const facilityFilters = e.target.closest(".gw-catalog-facilities");
+  if (e.target.name === "facility" && facilityFilters) {
+    const inputs = [...facilityFilters.querySelectorAll('input[name="facility"]')];
+    S.facilities = inputs.filter(input => input.checked).map(input => input.value);
+    for (const input of inputs) input.defaultChecked = input.checked;
+    S.pageNum = 1;
+    void search({ keepResults: true });
+    return;
+  }
   if (e.target?.name === "sort" && e.target.form?.id === "search-form") {
     S.searchSort = e.target.value;
     S.pageNum = 1;
@@ -2758,15 +2825,6 @@ async function resizePhoto(file, maxCharacters = 1250000) {
     if (typeof createImageBitmap === "function") {
       try {
         picture = await createImageBitmap(file);
-  const facilityFilters = e.target.closest(".gw-catalog-facilities");
-  if (e.target.name === "facility" && facilityFilters) {
-    const inputs = [...facilityFilters.querySelectorAll('input[name="facility"]')];
-    S.facilities = inputs.filter(input => input.checked).map(input => input.value);
-    for (const input of inputs) input.defaultChecked = input.checked;
-    S.pageNum = 1;
-    void search({ keepResults: true });
-    return;
-  }
         bitmap = true;
       } catch (e) {
         /* use img fallback */

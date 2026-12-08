@@ -347,6 +347,79 @@ test("실시간 변경은 인증된 그룹에만 전송되고 투표 제출 후 
   }
 });
 
+test("그룹 설정 스위치와 멤버 로딩·빈 상태·재시도·화면 복원", async (context) => {
+  if (!process.env.GORUDA_TEST_BROWSER) return context.skip("Chrome 또는 Edge 필요");
+  const t = await setup();
+  const base = `http://127.0.0.1:${t.port}`;
+  config.origins.push(base);
+  let browser;
+  try {
+    const { token } = await workerWithSession(t);
+    const { id, code } = (await t.call("POST", "/api/ut/groups", { token, body: { name: "그룹 화면 검증" } })).json;
+    const participant = (await registerParticipant(t, "memberview", "검증 멤버")).json.token;
+    const { chromium } = require("playwright-core");
+    browser = await chromium.launch({ executablePath: process.env.GORUDA_BROWSER_BINARY, channel: process.env.GORUDA_BROWSER_BINARY ? undefined : "msedge" });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+    await page.addInitScript((value) => localStorage.setItem("gw_token", value), token);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("dialog", (dialog) => dialog.accept());
+    const at = (name) => page.locator(`#app[data-goruda-page="${name}"]`).waitFor();
+    const empty = page.getByText("아직 참여한 멤버가 없어요.", { exact: true });
+    await page.goto(base + "/main");
+    await page.locator('[data-value="groupSettings"]').click();
+    const toggle = page.locator('[data-catalog-settings] [role="switch"]').first();
+    const saved = page.waitForResponse((response) => response.url().endsWith("/catalog-access") && response.ok());
+    await toggle.click();
+    await saved;
+    await page.reload();
+    await at("groupSettings");
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    await page.goBack();
+    await at("home");
+    await page.locator('[data-value="groupMembers"]').click();
+    await empty.waitFor();
+    await page.getByRole("button", { name: "멤버 초대하기" }).click();
+    await at("groupCode");
+    await page.getByRole("button", { name: "닫기" }).click();
+    await empty.waitFor();
+    await page.reload();
+    await at("groupMembers");
+    await empty.waitFor();
+
+    const joined = await t.call("POST", "/api/ut/join", { token: participant, body: { code } });
+    assert.equal(joined.status, 200);
+    const member = page.locator(".gw-group-member").getByText("검증 멤버");
+    await member.waitFor();
+    await page.getByRole("button", { name: "검증 멤버 제외" }).click();
+    await empty.waitFor();
+
+    let fail = true;
+    let release;
+    const delayed = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/ut/groups", async (route) => {
+      if (!fail) return route.continue();
+      await delayed;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.reload();
+    await page.getByText("참여 멤버를 불러오는 중이에요.", { exact: true }).waitFor();
+    assert.equal(await empty.count(), 0);
+    release();
+    await page.getByText("그룹 정보를 불러오지 못했어요.", { exact: true }).waitFor();
+    assert.equal(await empty.count(), 0);
+    fail = false;
+    await page.getByRole("button", { name: "다시 시도" }).click();
+    await empty.waitFor();
+    assert.deepEqual(errors, []);
+    assert.equal(await page.evaluate(() => document.querySelector("#app [role=alert]")?.textContent?.includes("querySelectorAll") || false), false);
+  } finally {
+    await browser?.close();
+    config.origins.splice(config.origins.indexOf(base), 1);
+    await t.done();
+  }
+});
+
 test("SSE 저장 알림은 변경된 행만 반영하고 게스트 제외는 즉시 기존 연결과 초대를 철회한다", async () => {
   const t = await setup();
   const base = `http://127.0.0.1:${t.port}`;
