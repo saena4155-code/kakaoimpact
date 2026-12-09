@@ -509,11 +509,20 @@ footer {
 }
 .quality-summary h3 { margin: 0 0 8px; }
 .quality-summary dl, #qualityDetail dl { margin: 0; }
+/* 좁은 칸에서 항목명·값이 줄바꿈돼도 겹치지 않게: 두 칸 grid, 값은 단어 단위로만 줄바꿈 */
 .quality-summary dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(6em, 1fr) fit-content(55%);
+  align-items: start;
+  column-gap: 10px;
   padding-block: 3px;
+  line-height: 1.45;
+}
+.quality-summary dt,
+.quality-summary dd {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .quality-summary dd { text-align: end; }
 .quality-status { color: #526556; }

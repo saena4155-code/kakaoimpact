@@ -368,8 +368,9 @@ $("loginBtn").onclick = async () => {
       }),
     });
 
-    // 로그인 성공 후 비밀번호 입력창 초기화
+    // 로그인 성공 후 비밀번호 입력창 초기화, 앞서 실패했을 때 띄운 문구도 지운다.
     $("password").value = "";
+    notice("");
 
     await refresh();
     await listEvents();
