@@ -164,9 +164,32 @@ function plan(db) {
   return {groups,reviews};
 }
 
+// 자동 통합 결과 위에 관리자가 직접 묶은 기록을 얹는다. 나중에 묶은 기록이 이기고,
+// 관리자가 남기기로 고른 전시가 그 묶음의 대표가 된다. 숨긴 전시에 이미 붙어 있던 전시도 함께 따라간다.
+function withManualMerges(db, {groups,reviews}) {
+  const merges = db.all("SELECT event_id,representative_id FROM gw_exhibition_manual_merges ORDER BY created_at,rowid");
+  if (!merges.length) return {groups,reviews};
+  const parent = new Map(), rows = [];
+  for (const [id,group] of groups) for (const row of group) { parent.set(row.id,id); rows.push(row); }
+  const find = id => { while (parent.get(id) !== id) id = parent.get(id); return id; };
+  for (const {event_id:hidden,representative_id:kept} of merges) {
+    if (!parent.has(hidden) || !parent.has(kept) || hidden === kept) continue;
+    const from = find(hidden), to = find(kept);
+    if (from !== to) parent.set(from,to);
+    if (to !== kept) { parent.set(kept,kept); parent.set(to,kept); }
+  }
+  const merged = new Map();
+  for (const row of rows) {
+    const root = find(row.id);
+    if (!merged.has(root)) merged.set(root,[]);
+    if (row.id === root) merged.get(root).unshift(row); else merged.get(root).push(row);
+  }
+  return {groups:merged, reviews:reviews.filter(([a,b]) => find(a) !== find(b))};
+}
+
 function reconcile(db) {
   return db.tx(() => {
-    const {groups,reviews} = plan(db);
+    const {groups,reviews} = withManualMerges(db,plan(db));
     db.run("DELETE FROM gw_exhibition_duplicate_links");
     for (const [id, group] of groups) {
       for (const row of group.slice(1))
@@ -220,4 +243,57 @@ function matchIncoming(db, values) {
   return {id:matches.sort(rank)[0].id, ambiguous:false};
 }
 
-module.exports = {compare, identity, matchIncoming, reconcile, displayFields};
+const shownAs = (db, id) =>
+  db.get("SELECT representative_id FROM gw_exhibition_duplicate_links WHERE event_id=?",[id])?.representative_id || id;
+
+function summary(db, id) {
+  const row = db.get("SELECT id,fields FROM events WHERE id=?",[id]);
+  if (!row) return null;
+  const fields = JSON.parse(row.fields);
+  return {id, title:val(fields,"title") || id, venue:val(fields,"venue"), start:val(fields,"start"), end:val(fields,"end"),
+    image:val(fields,"image") || val(fields,"poster") || val(fields,"thumbnail")};
+}
+
+// 관리자 화면용: 이 전시가 어느 묶음에 들어 있는지와 관리자가 직접 묶은 기록.
+function mergeInfo(db, id) {
+  const representative = shownAs(db,id);
+  return {
+    shown: representative === id,
+    representative: summary(db,representative),
+    hidden: db.all("SELECT event_id FROM gw_exhibition_duplicate_links WHERE representative_id=? ORDER BY event_id",[representative])
+      .map(row => summary(db,row.event_id)),
+    manual: db.all(`SELECT event_id,representative_id,actor,created_at FROM gw_exhibition_manual_merges
+      WHERE event_id=? OR representative_id=? ORDER BY created_at DESC`,[id,id])
+      .map(row => ({hidden:summary(db,row.event_id), kept:summary(db,row.representative_id), actor:row.actor, created_at:row.created_at})),
+  };
+}
+
+// hiddenId를 사용자 화면에서 숨기고 keptId 하나만 보이게 한다. 원래 전시 데이터는 지우지 않는다.
+function manualMerge(db, hiddenId, keptId, actor = "super-admin") {
+  return db.tx(() => {
+    if (!hiddenId || !keptId || hiddenId === keptId) return {error:"서로 다른 두 전시를 골라 주세요."};
+    if (!db.get("SELECT 1 FROM events WHERE id=?",[hiddenId]) || !db.get("SELECT 1 FROM events WHERE id=?",[keptId]))
+      return {error:"전시를 찾지 못했습니다.", status:404};
+    if (shownAs(db,keptId) === keptId && shownAs(db,hiddenId) === keptId)
+      return {error:"이미 이 전시로 합쳐져 있어요.", status:409};
+    db.run("DELETE FROM gw_exhibition_manual_merges WHERE event_id=? AND representative_id=?",[keptId,hiddenId]);
+    db.run(`INSERT INTO gw_exhibition_manual_merges(event_id,representative_id,actor,created_at) VALUES(?,?,?,?)
+      ON CONFLICT(event_id) DO UPDATE SET representative_id=excluded.representative_id,actor=excluded.actor,created_at=excluded.created_at`,
+      [hiddenId,keptId,actor,new Date().toISOString()]);
+    reconcile(db);
+    return {ok:true};
+  });
+}
+
+// 관리자가 직접 묶은 기록만 취소한다. 자동으로 같은 전시로 판단된 묶음은 그대로 남는다.
+function cancelManualMerge(db, firstId, secondId) {
+  return db.tx(() => {
+    const removed = db.run(`DELETE FROM gw_exhibition_manual_merges
+      WHERE event_id=? AND representative_id=? OR event_id=? AND representative_id=?`,[firstId,secondId,secondId,firstId]).changes;
+    if (!removed) return {error:"관리자가 직접 합친 기록이 없어요.", status:409};
+    reconcile(db);
+    return {ok:true};
+  });
+}
+
+module.exports = {compare, identity, matchIncoming, reconcile, displayFields, mergeInfo, manualMerge, cancelManualMerge};

@@ -522,3 +522,62 @@ footer {
 .quality-status[data-tone="review"] { color: #795519; }
 #qualityDetail { overflow-wrap: anywhere; }
 #qualityDetail dd { margin: 0 0 8px; white-space: pre-wrap; }
+
+/* 같은 전시 합치기 */
+.merge-panel h4 {
+  margin: 16px 0 8px;
+}
+.merge-note {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+.merge-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid #d9e4d5;
+  border-radius: 12px;
+  background: #fff;
+}
+.merge-thumb {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.merge-copy {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.merge-copy small {
+  color: #5d6a59;
+}
+.merge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.merge-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.merge-search .field {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.merge-badge {
+  color: #8a5a00;
+}
+.merge-search input {
+  font-size: 16px;
+}

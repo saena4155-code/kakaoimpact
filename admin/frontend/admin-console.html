@@ -183,6 +183,21 @@
             <!-- 전시정보 입력 필드 -->
             <!-- JavaScript에서 동적으로 생성 -->
             <div id="fields"></div>
+            <section class="source-panel merge-panel" aria-labelledby="mergeHeading">
+              <h3 id="mergeHeading">같은 전시 합치기</h3>
+              <p class="muted">
+                같은 전시가 두 번 보이면 하나로 합쳐요. 합친 전시는 지원자·참여자 화면에서 숨고,
+                원래 데이터는 지우지 않아서 언제든 합치기를 취소할 수 있어요.
+              </p>
+              <div id="mergeState"></div>
+              <div class="merge-search">
+                <label class="field">합칠 전시 찾기
+                  <input id="mergeSearch" type="search" placeholder="전시 제목, 장소, ID">
+                </label>
+                <button id="mergeSearchBtn" class="btn secondary" type="button">찾기</button>
+              </div>
+              <div id="mergeCandidates"></div>
+            </section>
             <section class="source-panel" aria-labelledby="qualityDetailHeading">
               <h3 id="qualityDetailHeading">수집·검증 기록</h3>
               <div id="qualityDetail"></div>

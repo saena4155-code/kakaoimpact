@@ -78,3 +78,65 @@ test("동일 전시만 대표 카드로 통합하고 기존 ID 및 저장 정보
   assert.equal(db.get("PRAGMA quick_check").quick_check,"ok");
   assert.deepEqual(db.all("PRAGMA foreign_key_check"),[]);
 });
+
+test("관리자가 직접 합친 전시는 다시 계산해도 유지되고, 고른 전시만 보이며 취소할 수 있다", t => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const {manualMerge,cancelManualMerge,mergeInfo} = require("../exhibition-duplicates");
+  const insert = (id, values) => {
+    const fields = Object.fromEntries(Object.entries({region:"서울",genre:"전시",...values}).map(([key,value]) => [key,{value,actor:"api"}]));
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)",[id,id,JSON.stringify(fields),"2034-01-01"]);
+  };
+  // 제목·기간·장소 표기가 달라 자동으로는 합쳐지지 않는 같은 전시
+  insert("culture:1", {title:"2035 예술로 탐험대 성과전시회 <안녕 다름, 안녕 닮음>",venue:"갤러리허브",start:"2035-12-06",end:"2035-12-13"});
+  insert("seoul:1", {title:"[성동문화재단] '예술로 탐험대' 성과 전시 [안녕 다름, 안녕 닮음]",venue:"갤러리 허브",start:"2035-12-02",end:"2035-12-12"});
+  insert("other", {title:"전혀 다른 전시",venue:"다른미술관",start:"2035-12-01",end:"2035-12-31"});
+  const events = createEvents(db, {forFields:() => null});
+  const shown = () => new Set(events.list(new URLSearchParams({includeAccessibility:"0"})).items.map(row => row.id));
+  assert.equal(reconcile(db).confirmed,0);
+  assert.deepEqual(shown(),new Set(["culture:1","seoul:1","other"]));
+
+  assert.deepEqual(manualMerge(db,"seoul:1","culture:1"),{ok:true});
+  assert.deepEqual(shown(),new Set(["culture:1","other"]));
+  reconcile(db);
+  assert.deepEqual(shown(),new Set(["culture:1","other"]));
+  assert.equal(mergeInfo(db,"seoul:1").shown,false);
+  assert.equal(mergeInfo(db,"seoul:1").representative.id,"culture:1");
+  assert.deepEqual(mergeInfo(db,"culture:1").hidden.map(item => item.id),["seoul:1"]);
+  assert.equal(manualMerge(db,"seoul:1","culture:1").status,409);
+  assert.equal(manualMerge(db,"seoul:1","seoul:1").error.length > 0,true);
+  assert.equal(manualMerge(db,"seoul:1","missing").status,404);
+
+  // 남길 전시를 바꾸면 반대 방향 기록으로 바뀐다.
+  assert.deepEqual(manualMerge(db,"culture:1","seoul:1"),{ok:true});
+  assert.deepEqual(shown(),new Set(["seoul:1","other"]));
+  assert.equal(db.get("SELECT count(*) n FROM gw_exhibition_manual_merges").n,1);
+
+  assert.equal(cancelManualMerge(db,"other","seoul:1").status,409);
+  assert.deepEqual(cancelManualMerge(db,"seoul:1","culture:1"),{ok:true});
+  assert.deepEqual(shown(),new Set(["culture:1","seoul:1","other"]));
+  assert.equal(db.get("SELECT count(*) n FROM events").n,3);
+});
+
+test("자동으로 묶인 전시를 다른 전시에 합치면 묶음 전체가 관리자가 고른 전시 아래로 간다", t => {
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const {manualMerge,mergeInfo} = require("../exhibition-duplicates");
+  const base = {title:"겉은 바삭하게, 속은 과학으로", venue:"서울시립과학관", region:"서울", genre:"전시", start:"2035-01-01", end:"2035-02-01"};
+  const insert = (id, values, actor = "api") => {
+    const fields = Object.fromEntries(Object.entries(values).map(([key,value]) => [key,{value,actor}]));
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)",[id,id,JSON.stringify(fields),"2034-01-01"]);
+  };
+  insert("a", base, "administrator");
+  insert("b", {...base,title:"『겉은 바삭하게 속은 과학으로』"});
+  insert("c", {...base,title:"과학관 특별전 겉바속과",start:"2035-01-02"});
+  assert.equal(reconcile(db).confirmed,1);
+  assert.equal(mergeInfo(db,"b").representative.id,"a");
+  assert.deepEqual(manualMerge(db,"a","c"),{ok:true});
+  assert.equal(mergeInfo(db,"a").representative.id,"c");
+  assert.deepEqual(mergeInfo(db,"c").hidden.map(item => item.id),["a","b"]);
+  // 자동 묶음 안에서 대표만 바꾸는 것도 된다.
+  assert.deepEqual(manualMerge(db,"c","b"),{ok:true});
+  assert.equal(mergeInfo(db,"a").representative.id,"b");
+  assert.deepEqual(db.all("PRAGMA foreign_key_check"),[]);
+});

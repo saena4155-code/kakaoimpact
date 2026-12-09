@@ -538,6 +538,12 @@ async function listEvents() {
         missing.textContent = "소개 미확보";
         copy.append(missing);
       }
+      if (item.mergedInto) {
+        const merged = document.createElement("small");
+        merged.className = "merge-badge";
+        merged.textContent = "합쳐져 숨김 → " + item.mergedInto;
+        copy.append(merged);
+      }
       button.append(copy);
 
       // ----------------------------
@@ -762,11 +768,154 @@ function renderQualityDetail(data) {
   }
 }
 
+// ========================================
+// 같은 전시 합치기
+// ========================================
+
+let mergeGroup = new Set();
+
+function mergeCard(item, ...buttons) {
+  const card = document.createElement("div");
+  card.className = "merge-card";
+  const src = safeImage(item?.image || "");
+  if (src) {
+    const image = document.createElement("img");
+    image.className = "merge-thumb";
+    image.alt = "";
+    image.loading = "lazy";
+    image.src = src;
+    image.onerror = () => image.remove();
+    card.append(image);
+  }
+  const copy = document.createElement("div");
+  copy.className = "merge-copy";
+  const title = document.createElement("strong");
+  title.textContent = item?.title || "(찾을 수 없는 전시)";
+  const meta = document.createElement("small");
+  meta.textContent = [item?.venue, [item?.start, item?.end].filter(Boolean).join(" ~ "), item?.id].filter(Boolean).join(" · ");
+  copy.append(title, meta);
+  card.append(copy);
+  if (buttons.length) {
+    const actions = document.createElement("div");
+    actions.className = "merge-actions";
+    actions.append(...buttons);
+    card.append(actions);
+  }
+  return card;
+}
+
+function mergeButton(label, kind, onclick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn " + kind;
+  button.textContent = label;
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await onclick(); } catch (error) { notice(error.message, true); } finally { button.disabled = false; }
+  };
+  return button;
+}
+
+function openButton(id) {
+  return mergeButton("열기", "secondary", () => openEvent(id));
+}
+
+function renderMerge(merge) {
+  const target = $("mergeState");
+  target.replaceChildren();
+  if (!merge) return;
+  const id = current;
+  mergeGroup = new Set([merge.representative?.id, ...merge.hidden.map(item => item?.id)].filter(Boolean));
+  const heading = text => {
+    const h = document.createElement("h4");
+    h.textContent = text;
+    return h;
+  };
+  if (!merge.shown) {
+    const note = document.createElement("p");
+    note.className = "merge-note";
+    note.textContent = "이 전시는 아래 전시에 합쳐져서 사용자 화면에 보이지 않아요.";
+    target.append(note, mergeCard(merge.representative, openButton(merge.representative.id)));
+  } else if (merge.hidden.length) {
+    target.append(heading("이 전시에 합쳐져 숨은 전시"),
+      ...merge.hidden.map(item => mergeCard(item, openButton(item.id))));
+  }
+  if (merge.manual.length) {
+    target.append(heading("관리자가 직접 합친 기록"));
+    for (const record of merge.manual) {
+      const other = record.hidden?.id === id ? record.kept : record.hidden;
+      const card = mergeCard(record.hidden, mergeButton("합치기 취소", "secondary", async () => {
+        if (!confirm("이 합치기를 취소할까요? 두 전시가 다시 따로 보여요.")) return;
+        const result = await api("event/" + encodeURIComponent(id) + "/merge/" + encodeURIComponent(other.id), { method: "DELETE" });
+        renderMerge(result.merge);
+        notice("합치기를 취소했어요.");
+        listEvents();
+      }));
+      const note = document.createElement("small");
+      note.className = "merge-record";
+      note.textContent = "숨김 → 남김: " + (record.kept?.title || record.kept?.id || "") + " (" + qualityTime(record.created_at) + ")";
+      card.querySelector(".merge-copy").append(note);
+      target.append(card);
+    }
+  } else if (merge.hidden.length || !merge.shown) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "자동으로 같은 전시로 판단해 합쳐진 거라 여기서 취소할 수 없어요.";
+    target.append(note);
+  }
+}
+
+async function searchMergeCandidates() {
+  const target = $("mergeCandidates");
+  const q = $("mergeSearch").value.trim();
+  if (!q) return notice("합칠 전시의 제목이나 장소를 입력해 주세요.", true);
+  const id = current;
+  const data = await api("events?" + new URLSearchParams({ q, page: "1", scope: "all" }));
+  if (id !== current) return;
+  const items = data.items.filter(item => item.id !== id && !mergeGroup.has(item.id));
+  target.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "합칠 수 있는 다른 전시를 찾지 못했어요.";
+    target.append(empty);
+    return;
+  }
+  const merge = keep => async item => {
+    const kept = keep === "this" ? $("selected").textContent.replace(/^수정: /u, "") : item.title;
+    if (!confirm("두 전시를 합칠까요?\n\n남길 전시: " + kept + "\n\n나머지 전시는 사용자 화면에서 숨어요.")) return;
+    const result = await api("event/" + encodeURIComponent(id) + "/merge", {
+      method: "POST", body: JSON.stringify({ otherId: item.id, keep }),
+    });
+    target.replaceChildren();
+    $("mergeSearch").value = "";
+    renderMerge(result.merge);
+    notice("두 전시를 합쳤어요.");
+    listEvents();
+  };
+  for (const item of items) {
+    target.append(mergeCard(item,
+      mergeButton("이 전시 남기고 합치기", "primary", () => merge("this")(item)),
+      mergeButton("상대 전시 남기고 합치기", "secondary", () => merge("other")(item))));
+    if (item.mergedInto) target.lastChild.querySelector("small").append(" · 이미 " + item.mergedInto + "에 합쳐짐");
+  }
+}
+
+$("mergeSearchBtn").onclick = () => searchMergeCandidates().catch(error => notice(error.message, true));
+$("mergeSearch").addEventListener("keydown", event => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  $("mergeSearchBtn").click();
+});
+
 async function openEvent(id) {
   try {
     const data = await api("event/" + encodeURIComponent(id));
 
     current = id;
+    $("mergeSearch").value = "";
+    $("mergeCandidates").replaceChildren();
+    renderMerge(data.merge);
     unavailableEventUrls = data.unavailableUrls || [];
     const query = [data.fields.title?.value, data.fields.venue?.value].filter(Boolean).join(" ");
     eventSearchUrl = query ? "https://search.naver.com/search.naver?query=" + encodeURIComponent(query) : "";

@@ -6,6 +6,14 @@ CREATE TABLE IF NOT EXISTS gw_exhibition_duplicate_links(
   display_fields TEXT
 );
 CREATE INDEX IF NOT EXISTS gw_exhibition_duplicate_representative ON gw_exhibition_duplicate_links(representative_id);
+-- 관리자가 직접 "같은 전시"로 묶은 기록. 자동 통합(gw_exhibition_duplicate_links)은 수집 때마다 새로 계산되므로
+-- 이 표에 따로 두고 reconcile이 매번 다시 반영한다. event_id가 숨겨지고 representative_id가 남는다.
+CREATE TABLE IF NOT EXISTS gw_exhibition_manual_merges(
+  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  representative_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  actor TEXT NOT NULL DEFAULT 'super-admin',
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS gw_exhibition_duplicate_reviews(
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   other_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,

@@ -275,6 +275,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       LEFT JOIN gw_detail_checks c ON c.event_id=e.id
       LEFT JOIN jobs j ON j.dedupe='verify-detail:'||e.id
       ORDER BY e.created DESC`);
+    const mergedInto = new Map(db.all("SELECT event_id,representative_id FROM gw_exhibition_duplicate_links")
+      .map(row => [row.event_id,row.representative_id]));
     const filtered = rows
       .flatMap((r) => {
         const f = loads(r.fields, {});
@@ -291,6 +293,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
           id: r.id,
           title: String(f.title?.value || r.id),
           image: String(f.image?.value || f.poster?.value || f.thumbnail?.value || ""),
+          venue: String(f.venue?.value || ""), start: String(f.start?.value || ""), end: String(f.end?.value || ""),
+          mergedInto: mergedInto.get(r.id) || null,
           fields: f,
           original: r.original,
           validation, validationError:r.error_code, validationWaiting:waiting,
@@ -313,6 +317,25 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       page,
       pageSize,
     });
+  }
+  // 같은 전시 합치기: POST는 {otherId, keep:"this"|"other"}, DELETE는 직접 합친 기록 취소.
+  const mergeRoute = /^event\/([^/]+)\/merge(?:\/([^/]+))?$/u.exec(action);
+  if (mergeRoute && ["POST","DELETE"].includes(req.method)) {
+    if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
+    const duplicates = require("../../server/backend/exhibition-duplicates");
+    const id = decodeURIComponent(mergeRoute[1]);
+    let result;
+    if (req.method === "POST" && !mergeRoute[2]) {
+      const input = await readJson(req, 2048, "요청이 너무 큽니다.");
+      const otherId = typeof input.otherId === "string" ? input.otherId.trim() : "";
+      if (!["this","other"].includes(input.keep)) throw httpError(400, "남길 전시를 골라 주세요.");
+      result = input.keep === "this" ? duplicates.manualMerge(db, otherId, id, superAdmin.actor?.() || "super-admin")
+        : duplicates.manualMerge(db, id, otherId, superAdmin.actor?.() || "super-admin");
+    } else if (req.method === "DELETE" && mergeRoute[2]) {
+      result = duplicates.cancelManualMerge(db, id, decodeURIComponent(mergeRoute[2]));
+    } else throw httpError(404, "관리자 API를 찾을 수 없습니다.");
+    if (result.error) throw httpError(result.status || 400, result.error);
+    return send({ ok: true, merge: duplicates.mergeInfo(db, id) });
   }
   if (action.startsWith("event/") && req.method === "GET") {
     const id = decodeURIComponent(action.slice(6));
@@ -348,7 +371,8 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
           easyText:row.cache_key ? db.get("SELECT text FROM gw_easy_ai_cache WHERE cache_key=?",[row.cache_key])?.text ?? null : null})),
     };
     return send({ id: row.id, fields, descriptionText, unavailableUrls: unavailableExhibitionUrls(id),
-      accessibility: accessibility.forFields(fields, id), quality, ...(eventDiagnostics?.(id) || {}) });
+      accessibility: accessibility.forFields(fields, id), quality,
+      merge: require("../../server/backend/exhibition-duplicates").mergeInfo(db, id), ...(eventDiagnostics?.(id) || {}) });
   }
   if (action.startsWith("accessibility/") && req.method === "PUT") {
     if (!sameOrigin) throw httpError(403, "잘못된 요청입니다.");
