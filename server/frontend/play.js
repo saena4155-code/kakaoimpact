@@ -29,7 +29,7 @@ const COPY = {
   toastMessage: "새 메시지가 왔어요",
   toastRound: "다시 고를 전시가 왔어요",
   toastVisit: "갈 곳이 정해졌어요",
-  toastTap: "지원자 선생님 · 눌러서 확인해요",
+  toastTap: "눌러서 확인해요",
   messagesTitle: "받은 메시지",
   messagesEmpty: "아직 받은 메시지가 없어요.\n지원자 선생님이 보내면 여기에 보여요.",
   replyTitle: "어떻게 생각해요?",
@@ -789,7 +789,7 @@ let pendingHome = false;
 async function refreshHomeNotifications() {
   const canRefresh = () => !document.hidden && P.view === "tabs" && !P.detail && P.home;
   const round = ["round", "done"].includes(P.view) && !P.sending ? P.round : null;
-  if (document.hidden || (!canRefresh() && !round)) return;
+  if (document.hidden || (!P.home && !round)) return; // 새 알림 확인은 어느 화면에서든, 화면 다시 그리기는 아래 canRefresh()일 때만
   if (refreshingHome) { pendingHome = true; return; }
   refreshingHome = true;
   const request = ++homeRequest;
@@ -878,7 +878,7 @@ async function openTab(tab) {
   window.scrollTo(0, 0);
 }
 
-// ── 조율 알림: 지원자가 메시지를 보내거나 다시 고르기를 열면 위에 5초 동안 배지처럼 떴다 사라진다 ──
+// ── 조율 알림: 지원자가 메시지를 보내거나 다시 고르기를 열면 어느 화면에 있든 위에 10초 동안 배너가 떴다 사라진다 ──
 const SEEN_KEY = "gw_play_seen";
 function seenSet() {
   try {
@@ -899,7 +899,6 @@ function noteSeen(home) {
     localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-200)));
   } catch {}
 }
-let toastTimer = 0;
 function checkToast(home) {
   const seen = seenSet();
   const fresh = freshKeys(home).filter((k) => !seen.has(k));
@@ -909,24 +908,9 @@ function checkToast(home) {
   const text = has("m:") ? COPY.toastMessage : has("v:") ? COPY.toastVisit : COPY.toastRound;
   showToast(text);
 }
+// 알림 배너는 지원자 화면과 같은 공통 배너(GorudaRuntime.alertBanner): 10초 보이고, 누르면 닫히며 알림(받은 메시지) 화면을 연다.
 function showToast(text) {
-  document.querySelector(".pl-toast")?.remove();
-  clearTimeout(toastTimer);
-  const toast = document.createElement("button");
-  toast.type = "button";
-  toast.className = "pl-toast";
-  toast.setAttribute("role", "status");
-  toast.innerHTML = `<span class="pl-toast-icon" aria-hidden="true">🔔</span><span><strong>${h(text)}</strong><small>${h(COPY.toastTap)}</small></span>`;
-  toast.addEventListener("click", () => {
-    toast.remove();
-    clearTimeout(toastTimer);
-    openTab("messages").catch(showError);
-  });
-  document.body.append(toast);
-  toastTimer = setTimeout(() => {
-    toast.classList.add("is-out");
-    setTimeout(() => toast.remove(), 300);
-  }, NOTICE_MS);
+  GorudaRuntime.alertBanner({ title: text, sub: COPY.toastTap, onOpen: () => openTab("messages").catch(showError) });
 }
 
 async function openRound(roundId, { edit = false } = {}) {
@@ -1030,7 +1014,7 @@ async function act(name, el, event) {
           const result = await api("/api/mobile/preferences", { method:"PUT", body:JSON.stringify(preferences) });
           P.home.preferences = result.preferences;
           if (!preferences.readAloud) stopSpeaking();
-          if (!preferences.alerts) document.querySelector(".pl-toast")?.remove();
+          if (!preferences.alerts) GorudaRuntime.closeAlertBanner();
           render();
         } finally { P.preferenceSaving = false; el.disabled = false; }
         break;

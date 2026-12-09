@@ -209,6 +209,28 @@ function proposalAlert() {
   return `<button type="button" class="gw-alert-button" data-action="open-worker-alerts" aria-label="${count ? `알림 ${count}개` : "알림"}">
     <span id="gw-proposal-count" class="ds-icon ds-icon-bell${count ? "-badge" : ""}" aria-hidden="true"></span>알림</button>`;
 }
+function openWorkerAlerts() {
+  if (S.user?.role !== "worker") return;
+  if (S.page !== "workerAlerts") S.workerAlertReturn = S.page;
+  S.page = "workerAlerts";
+  render();
+  window.scrollTo(0, 0);
+  void refreshProposalBadge();
+}
+// 새 알림 배너: 앞서 확인한 개수보다 늘었을 때만 띄운다. 로그인 뒤 첫 확인은 기준만 잡고 띄우지 않는다.
+let alertBaseline = null;
+function workerAlertCounts() {
+  return { userId: S.user?.id, proposals: S.proposalUnread, replies: typeof GWPlay !== "undefined" ? GWPlay.unreadCount() : 0 };
+}
+function announceWorkerAlerts() {
+  const now = workerAlertCounts();
+  const before = alertBaseline?.userId === now.userId ? alertBaseline : null;
+  alertBaseline = now;
+  if (!before || S.page === "workerAlerts") return;
+  const title = now.replies > before.replies ? "조율하기 답장이 왔어요"
+    : now.proposals > before.proposals ? "전시 제안이 도착했어요" : "";
+  if (title) GorudaRuntime.alertBanner({ title, onOpen: openWorkerAlerts });
+}
 let refreshingAlerts = false;
 async function refreshProposalBadge() {
   if (S.user?.role !== "worker" || document.hidden || refreshingAlerts || typeof GWPlay === "undefined") return;
@@ -223,6 +245,7 @@ async function refreshProposalBadge() {
     if (proposals.status === "fulfilled") {
       S.proposalUnread = proposals.value.unread;
       if (proposals.value.items) S.proposals = proposals.value.items;
+      announceWorkerAlerts();
     }
     updateWorkerAlerts();
   } finally { refreshingAlerts = false; }
@@ -249,6 +272,10 @@ function workerAlertsView() {
 function updateWorkerAlerts() {
   if (S.user?.role !== "worker" || typeof GWPlay === "undefined") return;
   const count = S.proposalUnread + GWPlay.unreadCount();
+  if (alertBaseline?.userId === S.user.id) {
+    const now = workerAlertCounts();
+    alertBaseline = { ...alertBaseline, proposals: Math.min(alertBaseline.proposals, now.proposals), replies: Math.min(alertBaseline.replies, now.replies) };
+  }
   const badge = $("#gw-proposal-count");
   if (badge) {
     badge.className = `ds-icon ds-icon-bell${count ? "-badge" : ""}`;
@@ -1912,12 +1939,7 @@ async function run(action, el) {
         break;
       }
       case "open-worker-alerts":
-        if (S.user?.role !== "worker") break;
-        S.workerAlertReturn = S.page;
-        S.page = "workerAlerts";
-        render();
-        window.scrollTo(0, 0);
-        void refreshProposalBadge();
+        openWorkerAlerts();
         break;
       case "proposal-people":
         openProposalPeople(id);

@@ -235,3 +235,15 @@ button, input, select, textarea { font-family: inherit; }
 /* CardHero: 사진 + 아래 반투명 검정 글자 영역, 아래쪽 모서리만 둥글다 */
 .ds-card-hero { position: relative; overflow: hidden; border-radius: 0 0 var(--ds-radius-40) var(--ds-radius-40); background: var(--ds-yellow-050); box-shadow: var(--ds-shadow-card); }
 .ds-card-hero-text { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 20px; background: var(--ds-opacity-black-700); color: var(--ds-white); }
+
+/* 알림 배너(지원자·참여자 공통): 메인 초록 바탕, 홈 '알림'과 같은 종 아이콘, 위에 10초 떴다 사라진다 */
+.ds-alert-banner { position: fixed; z-index: 1000; inset-block-start: calc(env(safe-area-inset-top, 0px) + 12px); inset-inline: 20px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; max-inline-size: 400px; margin-inline: auto; padding: 12px 20px 12px 12px; border: 0; border-radius: var(--ds-radius-20); background: var(--ds-green-500); color: var(--ds-white); text-align: start; box-shadow: var(--ds-shadow-card); cursor: pointer; animation: ds-alert-banner-in 0.3s ease-out; transition: opacity 0.3s, transform 0.3s; }
+.ds-alert-banner.is-out { opacity: 0; transform: translateY(-20px); }
+.ds-alert-banner-icon { display: grid; flex: none; place-items: center; inline-size: 44px; block-size: 44px; border-radius: var(--ds-radius-full); background: var(--ds-white); }
+.ds-alert-banner-icon .ds-icon { inline-size: 24px; block-size: 24px; }
+.ds-alert-banner-text { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
+.ds-alert-banner strong { color: var(--ds-white); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.ds-alert-banner small { color: var(--ds-green-050); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.ds-alert-banner:focus-visible { outline: 3px solid var(--ds-green-200); outline-offset: 2px; }
+@keyframes ds-alert-banner-in { from { opacity: 0; transform: translateY(-30px); } }
+@media (prefers-reduced-motion: reduce) { .ds-alert-banner { animation: none; transition: none; } }

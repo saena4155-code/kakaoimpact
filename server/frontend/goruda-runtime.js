@@ -281,5 +281,34 @@ const GorudaRuntime = (() => {
     }
   }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
 
-  return { token, json, live, errorMessage, reconcile, uploadPhotos };
+  // ── 알림 배너: 지원자·참여자 공통. 새 알림이 오면 어느 화면이든 위에 10초 보이고 사라진다.
+  // 누르면 바로 닫히고 onOpen(알림 화면 열기)을 부른다. 새 배너가 오면 앞의 것을 바꾼다.
+  const BANNER_MS = 10000;
+  let bannerTimer = 0;
+  function closeBanner(banner, now = false) {
+    clearTimeout(bannerTimer);
+    if (!banner?.isConnected) return;
+    if (now || matchMedia("(prefers-reduced-motion: reduce)").matches) { banner.remove(); return; }
+    banner.classList.add("is-out");
+    setTimeout(() => banner.remove(), 300);
+  }
+  function alertBanner({ title, sub = "눌러서 확인해요", onOpen } = {}) {
+    if (!title) return null;
+    closeBanner(document.querySelector(".ds-alert-banner"), true);
+    const banner = document.createElement("button");
+    banner.type = "button";
+    banner.className = "ds-alert-banner";
+    banner.setAttribute("role", "status");
+    const text = (value) => String(value).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+    banner.innerHTML = `<span class="ds-alert-banner-icon" aria-hidden="true"><span class="ds-icon ds-icon-bell"></span></span><span class="ds-alert-banner-text"><strong>${text(title)}</strong><small>${text(sub)}</small></span>`;
+    banner.addEventListener("click", () => {
+      closeBanner(banner, true);
+      onOpen?.();
+    });
+    document.body.append(banner);
+    bannerTimer = setTimeout(() => closeBanner(banner), BANNER_MS);
+    return banner;
+  }
+
+  return { token, json, live, errorMessage, reconcile, uploadPhotos, alertBanner, closeAlertBanner: () => closeBanner(document.querySelector(".ds-alert-banner"), true) };
 })();
