@@ -76,7 +76,8 @@ function createEvents(db, accessibility) {
   )?.status === "cancelled";
 
   // GET /api/events: 검색·필터 → 정렬 → 추천 순위 → 24건 페이지
-  function list(q) {
+  // first(e): 참이면 페이지를 나누기 전에 앞으로 보낸다(같은 쪽 안에서는 원래 순서 유지).
+  function list(q, { first } = {}) {
     const keyword = (q.get("q") || "").trim().toLowerCase();
     const region = q.get("region") || "";
     const visit = q.get("date") || "";
@@ -138,7 +139,12 @@ function createEvents(db, accessibility) {
     if (sort === "new") items.sort((a, b) => value(b, "start", "").localeCompare(value(a, "start", "")));
 
     const interests = (q.get("interests") || "").split(",").filter(Boolean);
-    const ranked = rankEvents(items, interests, sort);
+    let ranked = rankEvents(items, interests, sort);
+    if (first) {
+      const front = [], rest = [];
+      for (const item of ranked) (first(item) ? front : rest).push(item);
+      ranked = front.concat(rest);
+    }
     const paged = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
     for (const item of paged) attachVenueIdentity(item);
     if (q.get("includeAccessibility") !== "0") {

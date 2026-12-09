@@ -462,9 +462,12 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       const group = groupId ? groups.find((entry) => entry.id === groupId) : groups[0];
       if (!group)
         throw httpError(403, "전체 전시 보기 권한이 꺼져 있어요.");
+      const explanationFor = (eventId) => {
+        const manual=cards.workerExplanation(group.worker_id,eventId);
+        return manual ? {text:manual,status:"available"} : easy.participantExplanation(eventId);
+      };
       const participantEvent = (event) => {
-        const manual=cards.workerExplanation(group.worker_id,event.id);
-        const explanation=manual ? {text:manual,status:"available"} : easy.participantExplanation(event.id);
+        const explanation=explanationFor(event.id);
         return {
         id: event.id,
         venueIdentity: event.venueIdentity ? {kind:event.venueIdentity.kind,facilityName:event.venueIdentity.facilityName,subVenue:event.venueIdentity.subVenue} : undefined,
@@ -488,7 +491,8 @@ function createUtRoutes({ db, events, cards, mobile, play, accessibility, access
       if (!["ongoing", "upcoming"].includes(status)) throw httpError(400, "현재 또는 예정인 전시를 선택해 주세요.");
       query.set("status", status);
       query.set("includeAccessibility", "0");
-      const page = events.list(query);
+      // 참여자 전시 찾기: 쉬운 소개가 있는 전시를 먼저 보여 준다.
+      const page = events.list(query, { first: (event) => Boolean(participantEasyText(explanationFor(event.id).text)) });
       return [200, { ...page, items: page.items.map((event) => ({ ...participantEvent(event), schedule: event.schedule })) }];
     }
     const proposalGroup = /^groups\/([0-9a-f-]{36})\/proposals$/.exec(action);

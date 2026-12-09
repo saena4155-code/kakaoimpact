@@ -1273,6 +1273,11 @@ test("그룹과 개인 전시 권한, 제안 중복, 알림, 후보 처리와 �
     assert.equal(exhibition.id,"ev-d");
     assert.equal(exhibition.easyExplanation,"쉽게 읽는 작품 이야기입니다.");
     assert.equal(exhibition.accessibility,undefined);
+    // 쉬운 소개가 있는 전시가 참여자 전시 찾기 목록 맨 앞에 온다. 목록에 든 전시는 그대로다.
+    const easyFirst = (await get(catalog+query)).json.items;
+    assert.equal(easyFirst[0].id,"ev-d");
+    assert.ok(easyFirst.slice(1).every((item)=>!item.easyExplanation));
+    assert.deepEqual(easyFirst.map(({id})=>id).sort(),(await get("/api/events"+query,worker)).json.items.map(({id})=>id).sort());
     assert.equal((await propose(participant)).status,201);
     assert.equal((await propose(participant)).status,200);
     assert.equal((await propose(other)).status,201);
