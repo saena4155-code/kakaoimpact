@@ -1155,7 +1155,7 @@ function photoEditor(e) {
   const photos = S.photoGallery[e.id] || [];
   const drafts = S.photoDrafts[e.id] || [];
   const checked = S.photoOriginalDraft[e.id] ?? (photos.length === 0 || S.includeOriginal[e.id] !== false);
-  return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}">`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><div class="gw-photo-picks">${drafts.map((url, i) => `<div class="gw-photo-pick-tile"><img src="${h(url)}" alt="새로 고른 사진 ${i + 1}"><button type="button" class="gw-photo-pick-remove" data-action="remove-photo-draft" data-index="${i}" aria-label="새로 고른 사진 ${i + 1} 빼기"${S.photoSaving ? " disabled" : ""}><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></div>`).join("")}<input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"${S.photoSaving ? " disabled" : ""}><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label></div><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
+  return `<section class="gw-photo-editor"><h3>사진 추가</h3><p class="sub">전시를 이해하는 데 도움이 되는 사진을 추가해 주세요.</p><div class="gw-gallery-preview">${photos.map((url, i) => `<button type="button" class="gw-gallery-zoom" data-action="zoom-photo" data-src="${h(url)}" aria-label="등록한 전시 사진 ${i + 1} 크게 보기"><img src="${h(url)}" alt="등록한 전시 사진 ${i + 1}"></button>`).join("")}</div><label class="gw-photo-option"><input id="gw-include-original" type="checkbox" ${checked ? "checked" : ""}> 기존 전시 함께 보여주기</label><p class="sub gw-photo-option-help"><span>선택하면 원래 전시 사진과 추가 사진을 함께 보여줘요.</span><span>선택하지 않으면 추가한 사진만 보여줘요.</span></p><div class="gw-photo-picks">${drafts.map((url, i) => `<div class="gw-photo-pick-tile"><img src="${h(url)}" alt="새로 고른 사진 ${i + 1}"><button type="button" class="gw-photo-pick-remove" data-action="remove-photo-draft" data-index="${i}" aria-label="새로 고른 사진 ${i + 1} 빼기"${S.photoSaving ? " disabled" : ""}><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></div>`).join("")}<input id="gw-photo-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple class="goruda-visually-hidden" aria-label="전시 사진 여러 장 선택"${S.photoSaving ? " disabled" : ""}><label class="wire-photo-add" for="gw-photo-file"><span class="ds-icon ds-icon-plus" aria-hidden="true"></span><span class="goruda-visually-hidden">사진 선택</span></label></div><button class="btn outline" data-action="save-photo" ${S.photoSaving ? "disabled" : ""}>${S.photoSaving ? "사진 저장 중…" : "사진 저장하기"}</button><p id="gw-photo-feedback" class="sub" role="status">${h(S.photoMessage || "사진은 최대 10장까지 등록할 수 있어요.")}</p></section>`;
 }
 const visibleBasicRefreshes=new Set();
 async function refreshVisibleBasics(event) {
@@ -1694,6 +1694,18 @@ async function run(action, el) {
         dialog.className = "goruda-qr-dialog";
         dialog.innerHTML = `<form method="dialog"><button class="back" aria-label="닫기"><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></form><img src="${h(S.groupQr.image)}" alt="그룹 참여 QR코드">`;
         dialog.addEventListener("close", () => dialog.remove(), {once:true});
+        document.body.append(dialog);
+        dialog.showModal();
+        break;
+      }
+      case "zoom-photo": {
+        // 저장한 사진을 크게 보기. QR코드 확대와 같은 창이고, 닫기 버튼이나 바깥 어두운 곳을 누르면 닫힌다.
+        const dialog = document.createElement("dialog");
+        dialog.className = "goruda-qr-dialog goruda-photo-dialog";
+        dialog.setAttribute("aria-label", el.getAttribute("aria-label") || "전시 사진 크게 보기");
+        dialog.innerHTML = `<form method="dialog"><button class="back" aria-label="닫기"><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></form><img src="${h(el.dataset.src)}" alt="${h(el.querySelector("img")?.alt || "전시 사진")}">`;
+        dialog.addEventListener("close", () => dialog.remove(), {once:true});
+        dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }); // 바깥 어두운 곳을 눌러도 닫힘
         document.body.append(dialog);
         dialog.showModal();
         break;
