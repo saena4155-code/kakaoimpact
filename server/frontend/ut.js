@@ -62,6 +62,22 @@ const S = {
   newGroup: null, // 방금 만든 그룹(참여 코드 안내용)
   groupCreating: false,
 };
+// 계정이 하던 작업(고른 후보, 쉬운 설명, 저장 전 사진 등)은 그 계정 것이다.
+// 로그아웃 뒤 같은 계정으로 다시 들어오면 그대로 이어서 하고,
+// 새로고침 없이 다른 계정으로 들어오면 지운다(앞 사람 사진이 보이거나 그대로 저장되지 않게).
+let workOwner = "";
+function keepWorkForCurrentUser() {
+  if (!S.user?.id) return;
+  if (workOwner && workOwner !== S.user.id) forgetAccountWork();
+  workOwner = S.user.id;
+}
+function forgetAccountWork() {
+  Object.assign(S, {
+    selected: [], current: null, session: null, results: null, workerText: "",
+    photoSaving: false, photoMessage: "", photoGallery: {}, photoDrafts: {}, photoOriginalDraft: {},
+    includeOriginal: {}, explanationStatus: {}, easyError: "", inviteOpen: false, returnToChoose: false,
+  });
+}
 const inviteUrl = (code) => new URL("/main?join=" + encodeURIComponent(code), location.origin).href;
 const inviteActions = (code) =>
   `<div class="code">${h(code)}</div><div class="invite-link">${h(inviteUrl(code))}</div><div class="invite-actions"><button class="btn" data-action="share-invite" data-code="${h(code)}">🔗 링크 공유하기</button><button class="btn outline" data-action="copy-invite" data-code="${h(code)}">링크 복사</button><button class="btn outline" data-action="copy-code" data-code="${h(code)}">참여 코드 복사</button></div>`;
@@ -1404,6 +1420,7 @@ function openWithdrawal() {
 function render() {
   queueMicrotask(() => app.querySelectorAll("[data-load-review],[data-view-review]").forEach(loadVisibleReviewPhotos));
   window.GWTextSize?.apply(S.user?.role === "participant");
+  keepWorkForCurrentUser();
   if (S.user?.needsNickname && S.page !== "withdraw") S.page = "profile";
   if (S.user?.role === "participant" && S.page === "home") {
     location.replace("/play");
