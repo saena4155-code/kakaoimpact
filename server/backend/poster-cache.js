@@ -1,20 +1,21 @@
 "use strict";
-// 전시 포스터를 우리 S3에 보관한다(POSTER_CACHE=1, MEDIA_STORAGE=s3일 때).
-// 원본 사이트가 막히거나 주소가 바뀌어도 화면의 포스터가 깨지지 않게 한다.
-// 보관에 성공한 포스터는 응답에서 /media/<id> 주소로 바뀐다(events.js publicEvent).
+// 전시 포스터 사본을 우리 S3에 보관한다(POSTER_CACHE=1, MEDIA_STORAGE=s3일 때).
+// 화면은 평소 원래 주소로 포스터를 띄우고, 원래 주소가 실패하거나 3초 안에 안 뜨면
+// /media/poster?u=<원래 주소>로 이 사본을 받는다(goruda-runtime.js). 사본이 없으면 404 → 기본 이미지.
+// 다녀온 전시에도 포스터가 보여야 하므로 끝난 전시도 보관하고 지우지 않는다.
 const network = require("./network");
 const { config } = require("./config");
 const { todayKST, nowIso } = require("./http");
 
 const FIELDS = ["image", "poster", "thumbnail"];
 
-function posterUrl(db, url) {
-  if (!config.media.posterCache || !url) return url;
-  const id = db.get("SELECT media_id FROM gw_poster_cache WHERE source_url=? AND status='ready'", [url])?.media_id;
-  return id ? "/media/" + id : url;
+// 원래 포스터 주소로 보관한 사본의 번호를 찾는다. 없으면 null.
+function posterMediaId(db, url) {
+  if (!url || url.length > 2000) return null;
+  return db.get("SELECT media_id FROM gw_poster_cache WHERE source_url=? AND status='ready'", [url])?.media_id || null;
 }
 
-// 아직 끝나지 않은 전시의 포스터 중 보관하지 않은 것을 한 번에 limit개까지 받는다.
+// 보관하지 않은 포스터를 한 번에 limit개까지 받는다. 진행 중·예정 전시를 먼저, 끝난 전시는 그다음.
 // 실패하면 1시간·4시간·16시간… 뒤(최대 7일)에 다시 시도한다.
 async function cachePosters(db, media, { limit = 30, request = network.request } = {}) {
   const now = nowIso();
@@ -22,10 +23,12 @@ async function cachePosters(db, media, { limit = 30, request = network.request }
     `SELECT DISTINCT u.url FROM (
        ${FIELDS.map((f) => `SELECT json_extract(fields,'$.${f}.value') AS url, json_extract(fields,'$.end.value') AS ends FROM events`).join(" UNION ALL ")}
      ) u LEFT JOIN gw_poster_cache c ON c.source_url=u.url
-     WHERE u.url LIKE 'http%' AND (u.ends IS NULL OR u.ends>=?)
+     WHERE u.url LIKE 'http%'
        AND (c.source_url IS NULL OR (c.status='failed' AND c.next_at<=?))
+     GROUP BY u.url
+     ORDER BY min(CASE WHEN u.ends IS NULL OR u.ends>=? THEN 0 ELSE 1 END)
      LIMIT ?`,
-    [todayKST(), now, limit],
+    [now, todayKST(), limit],
   ).map((row) => row.url);
   let saved = 0;
   for (const url of urls) {
@@ -49,4 +52,4 @@ async function cachePosters(db, media, { limit = 30, request = network.request }
   return saved;
 }
 
-module.exports = { posterUrl, cachePosters };
+module.exports = { posterMediaId, cachePosters };

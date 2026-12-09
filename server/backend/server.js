@@ -28,7 +28,7 @@ const { createUtRoutes } = require("./ut-routes");
 const { createPlay } = require("./play");
 const { createEasyDescription } = require("./easy-description");
 const { mediaFromConfig } = require("./media");
-const { posterUrl, cachePosters } = require("./poster-cache");
+const { posterMediaId, cachePosters } = require("./poster-cache");
 const { HttpError, httpError, etagOf, secondsUntil, cookie, cookies, readJson, rateLimiter, responder, newToken } = require("./http");
 const { createSuperAdmin } = require("../../admin/backend/super-admin");
 const { handleAdminRoute } = require("../../admin/backend/routes");
@@ -260,7 +260,7 @@ function handler(
     }
   }
 
-  const events = createEvents(db, accessibility, { posterUrl: (url) => posterUrl(db, url) });
+  const events = createEvents(db, accessibility);
   const cards = createCards(db, events);
   const mobile = createMobileAuth(db, { authLimit });
   const social = createSocial(db, auth, mobile);
@@ -352,6 +352,13 @@ function handler(
       if (mediaPath) {
         if (req.method !== "GET" && req.method !== "HEAD") throw httpError(405, "METHOD_NOT_ALLOWED");
         return await media.serve(mediaPath[1], ctx);
+      }
+      // 원래 포스터 주소가 깨졌을 때 화면이 찾는 사본. 사본이 없으면 404(화면은 기본 이미지로 바꾼다).
+      if (u.pathname === "/media/poster") {
+        if (req.method !== "GET" && req.method !== "HEAD") throw httpError(405, "METHOD_NOT_ALLOWED");
+        const id = config.media.posterCache ? posterMediaId(db, u.searchParams.get("u")) : null;
+        if (!id) throw httpError(404, "NOT_FOUND");
+        return await media.serve(id, ctx);
       }
       const uploadPath = /^\/api\/media-upload\/([A-Za-z0-9_-]{22})$/.exec(u.pathname);
       if (uploadPath) {

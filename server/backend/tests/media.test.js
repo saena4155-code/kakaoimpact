@@ -216,11 +216,15 @@ test("포스터 보관: 받은 포스터는 S3에 두고, 실패하면 나중에
       JSON.stringify({ title: { value: id }, end: { value: "2099-12-31" }, image: { value: image } }), new Date().toISOString()]);
     add("ok", "https://museum.example/ok.jpg");
     add("bad", "https://museum.example/bad.jpg");
+    // 다녀온 곳에도 보여야 하므로 끝난 전시 포스터도 보관한다
+    db.run("INSERT INTO events(id,seq,fields,created) VALUES(?,?,?,?)", ["old", "seq-old",
+      JSON.stringify({ title: { value: "old" }, end: { value: "2001-01-01" }, image: { value: "https://museum.example/old.jpg" } }), new Date().toISOString()]);
     const request = async (url) => {
       if (url.endsWith("bad.jpg")) throw Error("HTTP_404");
       return { raw: JPEG, type: "image/jpeg" };
     };
-    assert.equal(await cachePosters(db, media, { request }), 1);
+    assert.equal(await cachePosters(db, media, { request }), 2);
+    assert.equal(db.get("SELECT status FROM gw_poster_cache WHERE source_url='https://museum.example/old.jpg'").status, "ready");
     const ok = db.get("SELECT * FROM gw_poster_cache WHERE source_url='https://museum.example/ok.jpg'");
     assert.equal(ok.status, "ready");
     assert.ok(s3.objects.has(db.get("SELECT object_key FROM gw_media WHERE id=?", [ok.media_id]).object_key));
@@ -282,5 +286,28 @@ test("S3에서 직접 지운 사진은 media-check로 찾고, --fix면 지원자
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("포스터는 원래 주소 그대로 보내고, 깨졌을 때 /media/poster?u=로 S3 사본을 찾는다", async () => {
+  const s3 = fakeS3();
+  const previous = config.media.posterCache;
+  config.media.posterCache = true;
+  const t = await setup((db) => createMedia(db, { storage: "s3", s3 }));
+  try {
+    const id = await t.store.storeBuffer(JPEG, { owner: "system", kind: "poster" });
+    t.db.run("INSERT INTO gw_poster_cache(source_url,media_id,status,attempts,updated_at) VALUES(?,?,'ready',0,?)",
+      ["https://example.com/poster.jpg", id, new Date().toISOString()]);
+    const event = (await t.call("GET", "/api/events/ev-a")).json;
+    assert.equal(event.fields.image.value, "https://example.com/poster.jpg", "평소에는 원래 주소");
+    const copy = await t.call("GET", "/media/poster?u=" + encodeURIComponent("https://example.com/poster.jpg"));
+    assert.equal(copy.status, 302);
+    assert.match(copy.headers.location, /^https:\/\/bucket\.s3\.ap-southeast-2\.amazonaws\.com\/posters\//);
+    assert.equal((await t.call("GET", "/media/poster?u=" + encodeURIComponent("https://example.com/none.jpg"))).status, 404);
+    config.media.posterCache = false;
+    assert.equal((await t.call("GET", "/media/poster?u=" + encodeURIComponent("https://example.com/poster.jpg"))).status, 404, "기능을 끄면 사본도 안 준다");
+  } finally {
+    config.media.posterCache = previous;
+    await t.done();
   }
 });

@@ -229,5 +229,57 @@ const GorudaRuntime = (() => {
     return tokens;
   }
 
+  // ── 전시 포스터 예비 사본: 평소에는 원래 사이트 주소로 띄우고, 실패하거나 화면에 보인 뒤
+  // 3초 안에 안 뜨면 우리 S3 사본(/media/poster?u=원래 주소)으로 바꾼다. 사본도 없으면(404)
+  // 각 화면의 기존 처리(기본 전시 이미지)가 이어받는다. 이 파일이 화면 스크립트보다 먼저 실린다.
+  const POSTER_WAIT = 3000;
+  const external = (img) => {
+    const src = img.getAttribute("src") || "";
+    return /^https?:\/\//i.test(src) && !src.startsWith(location.origin + "/");
+  };
+  function usePosterCopy(img, slow = false) {
+    if (img.dataset.posterCopy || !external(img)) return false;
+    const original = img.getAttribute("src");
+    img.dataset.posterCopy = original;
+    if (slow) img.dataset.posterSlow = "1";
+    img.removeAttribute("srcset");
+    img.src = "/media/poster?u=" + encodeURIComponent(original);
+    return true;
+  }
+  document.addEventListener("error", (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    // 느려서 사본으로 바꿨는데 사본이 없으면, 깨진 게 아니니 원래 주소로 되돌려 마저 기다린다.
+    if (img.dataset.posterSlow) {
+      delete img.dataset.posterSlow;
+      img.src = img.dataset.posterCopy;
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (usePosterCopy(img)) event.stopImmediatePropagation();
+  }, true);
+  // 늦게 뜨는 포스터: 화면에 보이기 시작한 뒤부터 3초를 잰다(아래쪽 lazy 이미지는 아직 안 받으므로).
+  const visible = typeof IntersectionObserver === "function" && new IntersectionObserver((entries) => {
+    for (const { target: img, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      visible.unobserve(img);
+      const src = img.getAttribute("src");
+      setTimeout(() => {
+        if (img.isConnected && !img.complete && img.getAttribute("src") === src) usePosterCopy(img, true);
+      }, POSTER_WAIT);
+    }
+  });
+  const watch = (node) => {
+    if (!visible || node.nodeType !== 1) return;
+    const imgs = node.tagName === "IMG" ? [node] : node.querySelectorAll("img");
+    for (const img of imgs) if (!img.complete && external(img)) visible.observe(img);
+  };
+  new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === "attributes") watch(record.target);
+      else for (const node of record.addedNodes) watch(node);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+
   return { token, json, live, errorMessage, reconcile, uploadPhotos };
 })();
