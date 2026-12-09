@@ -122,7 +122,9 @@ function createS3({ bucket, region, credentials = credentialProvider(), fetchImp
       return { url, until: Math.min(date.getTime() + expires * 1000, creds.expires || Infinity) };
     },
     async put(key, body, contentType, cacheControl = "private, max-age=31536000, immutable") {
-      const r = await send("PUT", key, { body, headers: { "content-type": contentType, "content-length": body.length, "cache-control": cacheControl } });
+      // content-length는 fetch가 body로 직접 넣는다. 우리가 같이 넣으면 Node 22의 fetch가
+      // "invalid content-length header"로 거절한다(서명에도 넣지 않는다).
+      const r = await send("PUT", key, { body: Buffer.from(body), headers: { "content-type": contentType, "cache-control": cacheControl } });
       if (!r.ok) throw Error("S3_PUT_" + r.status);
     },
     async head(key) {

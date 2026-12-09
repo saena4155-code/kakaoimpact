@@ -311,3 +311,14 @@ test("포스터는 원래 주소 그대로 보내고, 깨졌을 때 /media/poste
     await t.done();
   }
 });
+
+test("서버가 S3에 올릴 때 content-length를 직접 넣지 않는다(Node 22 fetch가 거절함)", async () => {
+  let sent;
+  const s3 = createS3({ bucket: "bucket", region: "ap-southeast-2",
+    credentials: async () => ({ accessKeyId: "A", secretAccessKey: "s", sessionToken: "t" }),
+    fetchImpl: async (url, init) => { sent = init; return { ok: true, status: 200 }; } });
+  await s3.put("posters/x.jpg", new Uint8Array(JPEG), "image/jpeg", "public, max-age=31536000, immutable");
+  assert.equal(Object.keys(sent.headers).some((name) => name.toLowerCase() === "content-length"), false);
+  assert.doesNotMatch(sent.headers.authorization, /content-length/);
+  assert.ok(Buffer.isBuffer(sent.body) && sent.body.length === JPEG.length);
+});

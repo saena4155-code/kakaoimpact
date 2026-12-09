@@ -33,8 +33,9 @@ async function cachePosters(db, media, { limit = 30, request = network.request }
   let saved = 0;
   for (const url of urls) {
     try {
-      const host = new URL(url).hostname;
-      const data = await request(url, { hosts: [host], limit: 2500000, timeout: 10000 });
+      // 포스터 주소가 다른 도메인으로 넘어가도(예: culture.go.kr → www.culture.go.kr) 받는다.
+      // 넘어갈 때마다 공개 주소인지는 network.request가 다시 확인한다.
+      const data = await request(url, { limit: 2500000, timeout: 10000 });
       const id = await media.storeBuffer(Buffer.from(data.raw), { owner: "system", kind: "poster" });
       db.run(`INSERT INTO gw_poster_cache(source_url,media_id,status,attempts,next_at,error,updated_at) VALUES(?,?,'ready',0,NULL,NULL,?)
         ON CONFLICT(source_url) DO UPDATE SET media_id=excluded.media_id,status='ready',error=NULL,next_at=NULL,updated_at=excluded.updated_at`,
@@ -46,7 +47,7 @@ async function cachePosters(db, media, { limit = 30, request = network.request }
       db.run(`INSERT INTO gw_poster_cache(source_url,media_id,status,attempts,next_at,error,updated_at) VALUES(?,NULL,'failed',?,?,?,?)
         ON CONFLICT(source_url) DO UPDATE SET status=CASE WHEN status='ready' THEN 'ready' ELSE 'failed' END,
           attempts=excluded.attempts,next_at=excluded.next_at,error=excluded.error,updated_at=excluded.updated_at`,
-        [url, attempts, new Date(Date.now() + wait).toISOString(), String(error.message || "ERROR").slice(0, 80), nowIso()]);
+        [url, attempts, new Date(Date.now() + wait).toISOString(), String([error.message || "ERROR", error.cause?.code].filter(Boolean).join(" ")).slice(0, 80), nowIso()]);
     }
   }
   return saved;
