@@ -263,6 +263,9 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
     const status = u.searchParams.get("status") || "";
     const quality = u.searchParams.get("quality") || "";
     const allEvents = u.searchParams.get("scope") === "all";
+    // 중복 합치기 보기: visible=사용자 화면에 보이는 전시만, merged=합친 묶음(대표+숨은 전시), hidden=숨은 전시만
+    const mergeView = u.searchParams.get("merge") || "";
+    if (mergeView && !["visible","merged","hidden"].includes(mergeView)) throw httpError(400,"합치기 보기를 확인해 주세요.");
     if (quality && !/^(?:verified|error|unverified|waiting|manual_review|error:[A-Z0-9_]{1,48})$/u.test(quality))
       throw httpError(400,"검증 상태를 확인해 주세요.");
     if (status && !["ongoing", "upcoming", "ended"].includes(status)) throw httpError(400, "전시 상태를 확인해 주세요.");
@@ -277,11 +280,18 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       ORDER BY e.created DESC`);
     const mergedInto = new Map(db.all("SELECT event_id,representative_id FROM gw_exhibition_duplicate_links")
       .map(row => [row.event_id,row.representative_id]));
+    const mergedCount = new Map();
+    for (const representative of mergedInto.values()) mergedCount.set(representative,(mergedCount.get(representative) || 0) + 1);
+    const manualMerged = new Set(db.all("SELECT event_id,representative_id FROM gw_exhibition_manual_merges")
+      .flatMap(row => [row.event_id,row.representative_id]));
+    const titles = new Map(rows.map(r => [r.id,String(loads(r.fields,{}).title?.value || r.id)]));
     const filtered = rows
       .flatMap((r) => {
         const f = loads(r.fields, {});
         if (!allEvents && !isSupportedExhibition(f.region?.value, f.genre?.value, f.title?.value)) return [];
-        if (status && (exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status ||
+        if (mergeView === "visible" && mergedInto.has(r.id) || mergeView === "hidden" && !mergedInto.has(r.id) ||
+          mergeView === "merged" && !mergedInto.has(r.id) && !mergedCount.has(r.id)) return [];
+        if (status && mergeView !== "merged" && (exhibitionSchedule(f.start?.value, f.end?.value, today)?.status !== status ||
           (allEvents && f.exhibitionStatus?.value === "cancelled"))) return [];
         const validation = r.state || "unverified";
         const waiting = !!r.state && ["queued","retry"].includes(r.check_job);
@@ -295,6 +305,9 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
           image: String(f.image?.value || f.poster?.value || f.thumbnail?.value || ""),
           venue: String(f.venue?.value || ""), start: String(f.start?.value || ""), end: String(f.end?.value || ""),
           mergedInto: mergedInto.get(r.id) || null,
+          mergedIntoTitle: mergedInto.has(r.id) ? titles.get(mergedInto.get(r.id)) || null : null,
+          mergedCount: mergedCount.get(r.id) || 0,
+          mergeKind: mergedInto.has(r.id) || mergedCount.has(r.id) ? (manualMerged.has(r.id) ? "manual" : "auto") : null,
           fields: f,
           original: r.original,
           validation, validationError:r.error_code, validationWaiting:waiting,
@@ -305,7 +318,12 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
         ...item,
         hasDescription: Boolean(cleanExhibitionDescription(original) || cleanExhibitionDescription(item.fields.description?.value)),
       }))
-      .sort((a, b) => Number(a.hasDescription) - Number(b.hasDescription));
+      .sort((a, b) => mergeView === "merged"
+        // 같은 묶음끼리 붙여서, 대표 전시 다음에 숨은 전시가 오게 한다.
+        ? titles.get(a.mergedInto || a.id).localeCompare(titles.get(b.mergedInto || b.id),"ko") ||
+          (a.mergedInto || a.id).localeCompare(b.mergedInto || b.id) || Number(!!a.mergedInto) - Number(!!b.mergedInto) ||
+          a.id.localeCompare(b.id)
+        : Number(a.hasDescription) - Number(b.hasDescription));
     return send({
       items: filtered.slice((page - 1) * pageSize, page * pageSize).map(({ fields, ...item }) => ({
         ...item,
@@ -313,6 +331,7 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       })),
       total: filtered.length,
       status,
+      merge: mergeView,
       missingDescriptionFirst: true,
       page,
       pageSize,

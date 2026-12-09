@@ -121,6 +121,14 @@
               <button id="allBtn" class="btn secondary">전체 보기</button>
             </div>
 
+            <div id="mergeViewFilters" class="event-status-filters merge-view-filters" role="group" aria-label="중복 합치기 보기">
+              <button type="button" class="btn secondary" data-merge="" aria-pressed="true">모든 전시</button>
+              <button type="button" class="btn secondary" data-merge="visible" aria-pressed="false">사용자에게 보이는 전시</button>
+              <button type="button" class="btn secondary" data-merge="merged" aria-pressed="false">합친 전시</button>
+            </div>
+            <p id="mergeViewHelp" class="muted" hidden>
+              같은 전시로 합친 묶음이에요. 대표 전시 아래에 숨은 전시가 붙어 있어요. 진행 상태와 관계없이 모두 보여요.
+            </p>
             <div id="eventStatusFilters" class="event-status-filters" role="group" aria-label="전시 상태">
               <button type="button" class="btn secondary" data-status="ongoing" aria-pressed="true">진행 중</button>
               <button type="button" class="btn secondary" data-status="upcoming" aria-pressed="false">예정</button>

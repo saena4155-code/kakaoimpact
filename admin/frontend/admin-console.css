@@ -590,3 +590,20 @@ footer {
 .merge-search input {
   font-size: 16px;
 }
+.merge-view-filters {
+  margin-bottom: 8px;
+}
+.merge-badge.representative {
+  color: #326443;
+}
+.event-item.merged-child {
+  margin-left: 28px;
+  width: calc(100% - 28px);
+}
+.event-status-filters[hidden] {
+  display: none;
+}
+/* 합친 전시 보기: 대표 전시 아래에 숨은 전시가 들여쓰기로 붙도록 한 줄에 하나씩 */
+.results.merged-view {
+  grid-template-columns: minmax(0, 1fr);
+}

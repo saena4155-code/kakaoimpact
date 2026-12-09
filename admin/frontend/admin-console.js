@@ -410,6 +410,7 @@ let page = 1;
 let total = 0;
 let query = "";
 let eventStatus = "ongoing";
+let mergeView = "";
 let listRequest = 0;
 
 // ========================================
@@ -439,9 +440,11 @@ async function listEvents() {
   const status = eventStatus;
   try {
     const quality = $("qualityFilter").value;
-    const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status, quality, ...(quality ? {scope:"all"} : {}) }));
+    const view = mergeView;
+    const data = await api("events?" + new URLSearchParams({ q: query, page: String(page), status: view === "merged" ? "" : status, quality,
+      ...(view ? {merge:view} : {}), ...(quality ? {scope:"all"} : {}) }));
     if (request !== listRequest) return;
-    if (data.status !== status || data.missingDescriptionFirst !== true) {
+    if (data.status !== (view === "merged" ? "" : status) || (data.merge || "") !== view || data.missingDescriptionFirst !== true) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "현재 접속한 서버에 최신 전시 목록 정렬이 적용되지 않았습니다. 고루다 서버를 최신 코드로 다시 실행해 주세요.";
@@ -457,6 +460,7 @@ async function listEvents() {
 
     // 기존 검색 결과 초기화
     $("results").replaceChildren();
+    $("results").classList.toggle("merged-view", view === "merged");
 
     // 전체 검색 결과 수
     $("resultCount").textContent = total + "건";
@@ -539,10 +543,17 @@ async function listEvents() {
         missing.textContent = "소개 미확보";
         copy.append(missing);
       }
+      const mergeKind = item.mergeKind === "manual" ? "직접 합침" : "자동으로 합쳐짐";
       if (item.mergedInto) {
         const merged = document.createElement("small");
         merged.className = "merge-badge";
-        merged.textContent = "합쳐져 숨김 → " + item.mergedInto;
+        merged.textContent = "숨김 · " + mergeKind + " → " + (item.mergedIntoTitle || item.mergedInto);
+        copy.append(merged);
+        if (view === "merged") button.classList.add("merged-child");
+      } else if (item.mergedCount) {
+        const merged = document.createElement("small");
+        merged.className = "merge-badge representative";
+        merged.textContent = "대표 · 합친 전시 " + item.mergedCount + "개 · " + mergeKind;
         copy.append(merged);
       }
       button.append(copy);
@@ -600,6 +611,7 @@ $("allBtn").onclick = () => {
   query = "";
   page = 1;
   setEventStatus("");
+  setMergeView("");
 
   listEvents();
 };
@@ -608,6 +620,25 @@ $("qualityFilter").onchange = () => {
   query = $("search").value.trim();
   page = 1;
   setEventStatus("");
+  listEvents();
+};
+
+function setMergeView(view) {
+  mergeView = view;
+  for (const button of $("mergeViewFilters").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.merge === view));
+  }
+  // 합친 전시 보기는 진행 상태와 관계없이 묶음 전체를 보여 준다.
+  $("eventStatusFilters").hidden = view === "merged";
+  $("mergeViewHelp").hidden = view !== "merged";
+}
+
+$("mergeViewFilters").onclick = (event) => {
+  const button = event.target.closest("button[data-merge]");
+  if (!button) return;
+  setMergeView(button.dataset.merge);
+  query = $("search").value.trim();
+  page = 1;
   listEvents();
 };
 
