@@ -198,7 +198,7 @@ const GWPlay = (() => {
       <p data-visit-warning class="sub" role="status"></p>
       <label class="field">만나는 시간<input type="time" name="time" value="${h(p.time || "")}"></label>
       <label class="field">만나는 장소<input name="meeting" maxlength="1000" value="${h(p.meeting || "")}"></label>
-      <label class="field">방문 상태<select name="status">${Object.entries({planned:"방문 예정",completed:"방문 완료",cancelled:"방문 취소"}).map(([value, label]) =>
+      <label class="field">방문 상태<select class="ds-select" name="status">${Object.entries({planned:"방문 예정",completed:"방문 완료",cancelled:"방문 취소"}).map(([value, label]) =>
         `<option value="${value}" ${p.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label class="field">실제 방문 날짜 <small>방문 완료 시 입력</small><input type="date" name="actualDate" value="${h(p.actualDate || "")}"></label>
       <label class="field">취소 사유 <small>선택</small><textarea name="cancellationReason" maxlength="1000">${h(p.cancellationReason || "")}</textarea></label>
@@ -210,7 +210,7 @@ const GWPlay = (() => {
         return `<fieldset class="gwp-checks"><legend>${h(person.alias)}</legend>
         <label><input type="checkbox" name="attendee" value="${id}" ${saved ? "checked" : ""}> 방문 예정</label>
         <label><input type="checkbox" name="actualAttendee" value="${id}" ${p.actualAttendees?.includes(person.clientId) ? "checked" : ""}> 실제로 참석했어요</label>
-        <label class="field">동행자<select name="escort:${id}">${escorts.map((label, i) =>
+        <label class="field">동행자<select class="ds-select" name="escort:${id}">${escorts.map((label, i) =>
           `<option value="${i}" ${(saved?.escort || legacy) === String(i) ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <label class="field">동행자 이름 또는 관계<input name="note:${id}" maxlength="100" value="${h(saved?.note || "")}"></label></fieldset>`;
       }).join("")}
@@ -282,7 +282,7 @@ const GWPlay = (() => {
         ${s.participants.length ? `<form id="gwp-message-form">
           ${s.participants.length === 1
             ? `<p class="sub">받는 사람 · ${h(s.participants[0].alias)}</p><input type="hidden" name="clientId" value="${h(s.participants[0].clientId)}">`
-            : `<label class="field">받는 사람<select name="clientId" required><option value="">참여자를 선택해 주세요</option>${s.participants.map((person) =>
+            : `<label class="field">받는 사람<select class="ds-select" name="clientId" required><option value="">참여자를 선택해 주세요</option>${s.participants.map((person) =>
               `<option value="${h(person.clientId)}" ${G.screen.clientId === person.clientId ? "selected" : ""}>${h(person.alias)}</option>`).join("")}</select></label>`}
           <fieldset class="wire-visit-choices"><legend>제안할 전시</legend><label class="wire-visit-choice"><span>전시를 고르지 않아요</span><input type="radio" name="eventId" value="" checked></label>${Object.values(s.events).map((event) => visitChoice(s,event.id,"eventId")).join("")}</fieldset>
           <label class="field">메시지 내용<textarea name="message" rows="5" required maxlength="1000" placeholder="참여자가 '좋아요 / 생각해 볼게요 / 싫어요' 중 하나로 답변 가능한 점 참고해주세요."></textarea></label>
@@ -352,7 +352,7 @@ const GWPlay = (() => {
   function roundRecipients(s) {
     const people = s.participants;
     const group = s.session.groupName
-      ? `<label class="field">보낼 그룹<select disabled><option>${h(s.session.groupName)} · 참여자 ${people.length}명</option></select></label>`
+      ? `<label class="field">보낼 그룹<select class="ds-select" disabled><option>${h(s.session.groupName)} · 참여자 ${people.length}명</option></select></label>`
       : "";
     return `<h3>${COPY.roundTo}</h3>${group}<div class="wire-recipients gwp-round-recipients">${
       people.length

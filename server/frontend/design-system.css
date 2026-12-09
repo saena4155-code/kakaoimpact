@@ -162,6 +162,14 @@ button, input, select, textarea { font-family: inherit; }
 /* 같은 아이콘을 다른 색으로 쓸 때: 아이콘 모양만 남기고 글자색(color)으로 칠한다. */
 .ds-icon-mask { background: currentColor; mask: var(--ds-icon-image) center / contain no-repeat; }
 
+/* ── Components › Select ─────────────────────────────────── */
+/* 드롭다운(선택 상자). 화면 시안의 검색 필터 시트와 같은 모양: 흰 바탕, 연두 테두리, 둥근 16px,
+   디자인 시스템 아래 화살표(IconDown)를 오른쪽 끝에서 16px 안쪽에 둔다. 글자는 16px 이상(아이폰 확대 방지). */
+.ds-select { -webkit-appearance: none; appearance: none; box-sizing: border-box; inline-size: 100%; min-block-size: 56px; margin: 0; padding: 16px 44px 16px 16px; border: 1px solid var(--ds-green-100); border-radius: var(--ds-radius-16); background: var(--ds-white) url("/icons/ds-down.svg") right 16px center / 16px no-repeat; color: var(--ds-gray-900); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); cursor: pointer; }
+.ds-select:hover { border-color: var(--ds-green-200); }
+.ds-select:focus-visible { outline: 2px solid var(--ds-green-700); outline-offset: 2px; }
+.ds-select:disabled { border-color: var(--ds-gray-100); background-color: var(--ds-gray-050); color: var(--ds-gray-600); opacity: 1; cursor: default; }
+
 /* ── Components › Button ─────────────────────────────────── */
 .ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-height: 0; border: 1px solid transparent; font-family: inherit; text-decoration: none; cursor: pointer; }
 .ds-btn:disabled, .ds-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }

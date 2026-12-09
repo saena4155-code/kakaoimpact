@@ -545,7 +545,7 @@ function home() {
       <button type="button" class="ds-table-row" data-action="page" data-value="groupMembers">${icon("user", "gw-home-row-icon")}<span>멤버</span><small>${group.memberCount}명</small>${arrow}</button><hr>
       <button type="button" class="ds-table-row" data-action="page" data-value="groupSettings">${icon("filter", "gw-home-row-icon")}<span>그룹 설정</span>${arrow}</button><hr>
       <button type="button" class="ds-table-row" data-action="worker-group-history">${icon("folder", "gw-home-row-icon")}<span>지난 방문 기록</span>${arrow}</button></div></section>`;
-  return `<section class="gw-home">${hero}${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}
+  return `<section class="gw-home">${hero}${S.groups.length > 1 ? `<label class="field goruda-home-group">내 그룹<select class="ds-select" id="goruda-home-group">${S.groups.map((item)=>`<option value="${h(item.id)}" ${item.id === group.id ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select></label>` : ""}
     <div data-home-activity-error${S.homeActivityError ? "" : " hidden"}>${homeActivityError(S.homeActivityError)}</div>
     ${voteSection}${inviteSection}${replyCard}${manage}${hasMembers && !vote ? browse : ""}</section>`;
 }
@@ -808,8 +808,8 @@ function workerCatalogView() {
             </div>
             <p class="error" data-search-error role="alert" hidden></p>
           </fieldset>
-          <label class="field gw-sheet-field"><span class="gw-field-title">지역</span><select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
-          <label class="field" hidden>전시 상태<select name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+          <label class="field gw-sheet-field"><span class="gw-field-title">지역</span><select class="ds-select" name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
+          <label class="field" hidden>전시 상태<select class="ds-select" name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         </div>
         <footer><button type="submit" class="ds-btn ds-btn-large" data-apply-search>필터 적용하기</button></footer>
       </dialog>
@@ -825,7 +825,7 @@ function searchView() {
     [["ongoing", "진행 중"], ["upcoming", "진행 예정"], ["active", "전체 전시"]];
   const participantBack = participating ? `<header class="gw-pfind-head"><a class="back" href="/play" aria-label="참여자 홈으로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></a><h2>전시 찾기</h2><span aria-hidden="true"></span></header>` : "";
   const eligible = participantBack ? S.groups.filter((group) => group.canBrowseExhibitions) : [];
-  const groupChoice = eligible.length > 1 ? `<label class="field">제안을 보낼 그룹<select id="catalog-group">
+  const groupChoice = eligible.length > 1 ? `<label class="field">제안을 보낼 그룹<select class="ds-select" id="catalog-group">
     ${eligible.map((group) => `<option value="${h(group.id)}" ${group.id === S.catalogGroupId ? "selected" : ""}>${h(group.name)}</option>`).join("")}
     </select></label>` : "";
   return `${participantBack}${participating ? "" : `<div class="goruda-catalog-heading"><h2>고루다</h2><button class="goruda-search-icon" data-action="page" data-value="searchEntry" aria-label="검색 화면 열기"><span class="ds-icon ds-icon-search" aria-hidden="true"></span></button></div>`}${groupChoice}
@@ -835,8 +835,8 @@ function searchView() {
         <div class="gw-pfind-tabs" role="group" aria-label="전시 상태">${[["ongoing", "진행 중"], ["upcoming", "진행 예정"]].map(([value, label]) => `<button type="button" data-action="catalog-status" data-value="${value}" aria-pressed="${searchStatus() === value}">${label}</button>`).join("")}</div>` : `<input type="hidden" name="q" value="${h(S.q)}">${S.q ? `<div class="goruda-query"><button type="button" data-action="page" data-value="searchEntry" aria-label="검색어 수정">${h(S.q)}</button><button type="button" data-action="catalog-clear" aria-label="검색어 지우기">×</button></div>` : ""}`}
       ${participating ? "" : `<div class="goruda-search-tools"><div class="goruda-search-toolbar" role="group" aria-label="전시 상태">${statuses.slice(0, 2).map(([value,label])=>`<button type="button" data-action="catalog-status" data-value="${value}" aria-pressed="${searchStatus() === value}">${label}</button>`).join("")}</div>${catalogSortView()}</div><button type="button" class="goruda-filter-open" data-action="catalog-filter"><span class="ds-icon ds-icon-filter" aria-hidden="true"></span>필터${(S.facilities?.length || S.region || S.visitStart || S.visitEnd) ? `<span class="goruda-filter-badge">${(S.facilities?.length || 0) + Number(Boolean(S.region)) + Number(Boolean(S.visitStart || S.visitEnd))}</span>` : ""}</button><dialog class="goruda-filter" aria-labelledby="catalog-filter-title"><header><button type="button" data-action="search-reset">초기화</button><h2 id="catalog-filter-title">필터</h2><button type="button" data-action="catalog-filter-close" aria-label="닫기"><span class="ds-icon ds-icon-close" aria-hidden="true"></span></button></header><div class="goruda-filter-body">`}
       ${participating ? "" : `      <div class="gw-search-fields">
-        <label class="field">지역<select name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
-        <label class="field" ${participating ? "" : "hidden"}>전시 상태<select name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="field">지역<select class="ds-select" name="region"><option value="">전체 지역</option>${["서울", "경기"].map((region) => `<option value="${region}" ${S.region === region ? "selected" : ""}>${region}</option>`).join("")}</select></label>
+        <label class="field" ${participating ? "" : "hidden"}>전시 상태<select class="ds-select" name="status">${statuses.map(([key, label]) => `<option value="${key}" ${searchStatus() === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       </div>`}
       ${participating ? "" : `<fieldset class="gw-visit-filter">
         <legend>기간</legend>
@@ -1321,9 +1321,9 @@ function chooseView() {
             "",
           )}</div><label class="field gw-session-title-field"><span class="gw-field-title">일정 이름</span><input id="gw-session-title" name="sessionTitle" maxlength="40" required autocomplete="off" placeholder="예 : 12월 미술관 나들이" value="${h(S.sessionTitle || "")}"></label><h3 class="gw-sheet-section-title">받는 사람</h3>${
             S.groups.length
-              ? `<label class="field gw-group-field"><span class="sr-only">보낼 그룹</span><select id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" class="ds-check" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" class="ds-check" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
+              ? `<label class="field gw-group-field"><span class="sr-only">보낼 그룹</span><select class="ds-select" id="gw-group">${S.groups.map((g) => `<option value="${h(g.id)}" ${S.groupId === g.id ? "selected" : ""}>${h(g.name)} · 참여자 ${g.memberCount}명</option>`).join("")}</select></label><div class="wire-recipients">${members.length ? `<label class="wire-select-all"><strong>모두 참여</strong><input type="checkbox" class="ds-check" name="wire-recipient-all" ${members.every((member) => recipientIds.includes(member.clientId)) ? "checked" : ""}></label>` : ""}${members.map((member) => `<label><span class="wire-avatar" aria-hidden="true">${h(member.nickname.slice(0, 1))}</span><strong>${h(member.nickname)}</strong><input type="checkbox" class="ds-check" name="wire-recipient" value="${h(member.clientId)}" ${recipientIds.includes(member.clientId) ? "checked" : ""}></label>`).join("") || '<p class="sub">이 그룹에 참여자가 없어요.</p>'}</div>`
               : `<p class="gw-explain-missing" role="status">${S.groupsLoaded ? "아직 그룹이 없어요. 먼저 그룹을 만들고 참여 코드를 전달해 주세요." : "그룹을 불러오는 중이에요."}</p>${S.groupsLoaded ? '<button class="btn outline" data-action="page" data-value="groups">👥 그룹 만들러 가기</button>' : ""}`
-          }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select id="gw-duration" data-action="duration-change">${[
+          }${ready ? '<p class="gw-explain-ok">✓ 모든 후보의 쉬운 설명이 준비됐어요.</p>' : `<p class="gw-explain-missing" role="status">${S.statusLoading ? "쉬운 설명 저장 상태를 확인하고 있어요." : `쉬운 설명이 없는 전시 ${missing.length}개${unknown.length ? ` · 확인되지 않은 전시 ${unknown.length}개` : ""}. 위의 ‘바로 작성’을 눌러 주세요.`}</p>`}<label class="field">투표 진행 시간<select class="ds-select" id="gw-duration" data-action="duration-change">${[
           [30, "30분"],
           [60, "1시간"],
           [360, "6시간"],
