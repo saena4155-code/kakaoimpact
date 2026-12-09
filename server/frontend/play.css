@@ -1734,7 +1734,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-result-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pl-result-photo .pl-img-empty { display: grid; place-items: center; width: 100%; height: 100%; }
 .pl-result-card strong { max-width: 92px; color: var(--ds-black, #000); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
-.pl-result-badge { position: absolute; top: -14px; right: -14px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ds-white); box-shadow: 0 0 6px rgba(0, 0, 0, .12); }
+/* 스티커는 옆·아래 카드보다 앞에 둔다(Figma 585-2592, 뒤에 그려지는 카드에 가려지지 않게) */
+.pl-result-badge { position: absolute; z-index: 1; top: -14px; right: -14px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ds-white); box-shadow: 0 0 6px rgba(0, 0, 0, .12); }
 .pl-result-sent { display: flex; align-items: center; justify-content: center; gap: 4px; margin: auto 0 0; color: var(--ds-green-800); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); text-align: center; word-break: keep-all; }
 .pl-result-sent img { flex: none; margin: 0 2px; }
 .pl-result-cta { position: sticky; bottom: 0; padding: 24px 0 calc(32px + env(safe-area-inset-bottom, 0px)); background: var(--ds-yellow-025); }
