@@ -1859,3 +1859,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pl-review-previews .pl-error { grid-column: 1 / -1; margin: 0; }
 .pl-reward { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 48px); padding-block: 24px; box-sizing: border-box; }
 .pl-reward > .pl-h1 { margin: 8px 0 24px; text-align: center; }
+/* 다녀온 곳이 없을 때: 두 칸 아래 남은 자리 가운데에 캐릭터(125px 폭) + 20px 뒤 안내 */
+.pl-went-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: calc(100dvh - 330px); padding-bottom: 24px; text-align: center; }
+.pl-went-empty img { display: block; width: min(125px, 34vw); height: auto; aspect-ratio: 250 / 410; object-fit: contain; }
+.pl-went-empty h2 { margin: 20px 0 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; }

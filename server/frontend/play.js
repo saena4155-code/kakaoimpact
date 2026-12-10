@@ -309,7 +309,8 @@ const visitFrom = (v) => [v.groupName || (P.home.groups?.length === 1 ? P.home.g
 // Figma 501-2864 '지난 방문 기록'처럼 "2026년 11월"로 나눠 보여 준다. 카드를 누르면 홈의 방문 카드와 같은 창(포스터 · 쉬운 소개)
 function visitedList() {
   const visited = visitedPlaces();
-  if (!visited.length) return `<p class="pl-sub">아직 다녀온 곳이 없어요.<br>전시를 보고 오면 여기에 남아요.</p>`;
+  // 다녀온 곳이 없으면 지원자 '지난 방문 기록'과 같은 두 손 모은 캐릭터 + 안내. 하나라도 생기면 아래 목록만
+  if (!visited.length) return `<div class="pl-went-empty"><img src="/icons/goruda-pray.png" width="125" height="205" alt=""><h2>아직 다녀온 곳이 없어요.</h2></div>`;
   const months = new Map();
   for (const item of visited) {
     const key = item.date.slice(0, 7);
