@@ -325,10 +325,12 @@ function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") 
       [...heading.matchAll(/[《〈<]([^》〉>]+)[》〉>]/gu)].some(match=>compact(match[1])===leadingTitle);
     // 한글 제목 뒤에 영어 부제가 붙은 전시("사실의 말투 According to")는 페이지에서 두 줄로 나뉘어 있기도 하다.
     // 한글 부분과 똑같은 제목줄이 있고, 영어 부제도 페이지 글에 있을 때만 같은 제목으로 본다.
-    const bilingual = title.replace(/^\[\s*전시\s*\]\s*/u,"").trim().replace(/^[《〈<「]\s*|\s*[》〉>」]$/gu,"")
-      .match(/^(.*[가-힣].*?)\s*[:：–—-]?\s+([A-Za-z][A-Za-z0-9'’&,.:\s-]*[A-Za-z0-9])$/u);
-    const splitTitle = bilingual && compact(bilingual[1]).length >= 3 && compact(bilingual[2]).length >= 4 &&
-      compact(page.text).includes(compact(bilingual[2])) && headings.find(heading => compact(heading) === compact(bilingual[1]));
+    // 제목 앞에 작가 이름이 붙은 "김주원, 심다은, 이연미 <사실의 말투 According to>"는 괄호 안 이름으로 비교한다.
+    const plainTitle = title.replace(/^\[\s*전시\s*\]\s*/u,"").trim();
+    const splitTitle = [plainTitle.replace(/^[《〈<「]\s*|\s*[》〉>」]$/gu,""), plainTitle.match(/[《〈<「]([^》〉>」]+)[》〉>」]\s*$/u)?.[1]]
+      .map(name => String(name || "").trim().match(/^(.*[가-힣].*?)\s*[:：–—-]?\s+([A-Za-z][A-Za-z0-9'’&,.:\s-]*[A-Za-z0-9])$/u))
+      .filter(parts => parts && compact(parts[1]).length >= 3 && compact(parts[2]).length >= 4 && compact(page.text).includes(compact(parts[2])))
+      .map(parts => headings.find(heading => compact(heading) === compact(parts[1]))).find(Boolean);
     const foundTitle = headings.find(isHeading) || headings.find(equivalent) || splitTitle ||
       (namesExhibition(page.socialCaption || "") ? title : "");
     const matchesVenue = value => venueNames.some(parts => parts.every(part => part.length >= 2 && compact(value).includes(part)));

@@ -52,7 +52,8 @@ test("a Korean title with an English subtitle matches a page that puts the two o
     paragraphs:["김주원, 심다은, 이연미", "사실의 말투", "According to", "2026.12.09 — 2026.12.27"],
     text:"김주원, 심다은, 이연미 사실의 말투 According to 2026.12.09 — 2026.12.27 16아카이브" };
   const fields = title => ({ title:{value:title}, venue:{value:"16아카이브"}, start:{value:"2026-12-09"}, end:{value:"2026-12-27"} });
-  for (const title of ["《사실의 말투 According to》", "사실의 말투 According to", "사실의 말투: According to"])
+  for (const title of ["《사실의 말투 According to》", "사실의 말투 According to", "사실의 말투: According to",
+    "김주원, 심다은, 이연미 <사실의 말투 According to>"])
     assert.equal(browserInput({get:() => null}, "test", fields(title)).compare(page).evidence.title.match, "match", title);
   // 영어 부제가 페이지에 없거나, 한글 부분만 같은 다른 제목줄이면 인정하지 않는다.
   assert.notEqual(browserInput({get:() => null}, "test", fields("사실의 말투 Against Facts")).compare(page).evidence.title.match, "match");
