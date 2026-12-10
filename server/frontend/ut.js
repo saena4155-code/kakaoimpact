@@ -897,7 +897,15 @@ function accessibilityView(data) {
       : accessStatus(raw && typeof raw === "object" ? raw.status : raw);
     return `<div class="access-item">${facilityIcons[key] ? `<span class="ds-icon ds-icon-40 ds-icon-mask ds-icon-${facilityIcons[key]} access-icon" aria-hidden="true"></span>` : `<span class="access-emoji" aria-hidden="true">${emoji}</span>`}<div><strong>${name}</strong><span class="access-status ${cls}">${label}</span></div></div>`;
   }).join("");
-  return `<section class="access-section"><h3>편의시설</h3><div class="access-grid">${items}</div></section>`;
+  // 시안(263:4349): 편의시설 카드 바로 밑 가운데 '정보 수정 요청' → 운영자에게 보내는 시트
+  const correction = S.user?.role === "worker" ? `${accessSheetStart("정보 수정 요청", "정보 수정 요청")}
+    <form data-access-post="request" class="gw-sheet-form"><div class="gw-sheet-fields">
+      <label class="field gw-sheet-field">${fieldTitle("항목", true)}<select class="ds-select" name="field">${ACCESS_ITEMS.map(([key, , name]) => `<option value="${key}">${h(name)}</option>`).join("")}</select></label>
+      <label class="field gw-sheet-field">${fieldTitle("확인한 상태", true)}<select class="ds-select" name="status"><option value="AVAILABLE">이용 가능</option><option value="UNAVAILABLE">이용 불가</option><option value="UNKNOWN">확인 필요</option></select></label>
+      <label class="field gw-sheet-field">${fieldTitle("추가 설명", true)}<textarea name="body" maxlength="500" rows="4" required placeholder="보충해야 할 내용을 작성해 주세요."></textarea></label>
+    </div><button class="ds-btn ds-btn-large" type="submit">운영자에게 보내기</button>
+    </form></dialog>` : "";
+  return `<section class="access-section"><h3>편의시설</h3><div class="access-grid">${items}</div>${correction}</section>`;
 }
 
 function communityPath(eventId) {

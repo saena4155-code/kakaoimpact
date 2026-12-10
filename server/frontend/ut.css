@@ -2981,7 +2981,6 @@ html:has(#app.goruda-auth) { scrollbar-gutter: auto; }
 #app.gw-worker[data-goruda-page="detail"] .access-item strong { color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
 #app.gw-worker[data-goruda-page="detail"] .access-status { margin: 0; color: var(--ds-gray-700); font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
 #app.gw-worker[data-goruda-page="detail"] :is(.access-footnote, .access-section > a) { margin: 0; color: var(--ds-gray-500); font: var(--ds-body-4); }
-#app.gw-worker[data-goruda-page="detail"] .gw-access-correction { margin-top: -28px; }
 #app.gw-worker[data-goruda-page="detail"] .gw-access-community { margin: 0; }
 #app.gw-worker[data-goruda-page="detail"] .goruda-access-heading { margin-bottom: 12px; }
 #app.gw-worker[data-goruda-page="detail"] .gw-access-community > h3 { margin-bottom: 12px; }
