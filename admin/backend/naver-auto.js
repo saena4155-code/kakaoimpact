@@ -323,7 +323,14 @@ function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") 
     const artistCorroborates = personal && page.text.includes(personal[1] + " 개인전");
     const equivalent = heading => leadingTitle.length >= 2 && artistCorroborates &&
       [...heading.matchAll(/[《〈<]([^》〉>]+)[》〉>]/gu)].some(match=>compact(match[1])===leadingTitle);
-    const foundTitle = headings.find(isHeading) || headings.find(equivalent) || (namesExhibition(page.socialCaption || "") ? title : "");
+    // 한글 제목 뒤에 영어 부제가 붙은 전시("사실의 말투 According to")는 페이지에서 두 줄로 나뉘어 있기도 하다.
+    // 한글 부분과 똑같은 제목줄이 있고, 영어 부제도 페이지 글에 있을 때만 같은 제목으로 본다.
+    const bilingual = title.replace(/^\[\s*전시\s*\]\s*/u,"").trim().replace(/^[《〈<「]\s*|\s*[》〉>」]$/gu,"")
+      .match(/^(.*[가-힣].*?)\s*[:：–—-]?\s+([A-Za-z][A-Za-z0-9'’&,.:\s-]*[A-Za-z0-9])$/u);
+    const splitTitle = bilingual && compact(bilingual[1]).length >= 3 && compact(bilingual[2]).length >= 4 &&
+      compact(page.text).includes(compact(bilingual[2])) && headings.find(heading => compact(heading) === compact(bilingual[1]));
+    const foundTitle = headings.find(isHeading) || headings.find(equivalent) || splitTitle ||
+      (namesExhibition(page.socialCaption || "") ? title : "");
     const matchesVenue = value => venueNames.some(parts => parts.every(part => part.length >= 2 && compact(value).includes(part)));
     const pageText = page.text + " " + (page.socialCaption || "");
     // 시설 이름 없이 도로명 주소만 적은 안내 페이지도 있다(예: KF 전시 안내 "장소 서울 중구 을지로5길 26").

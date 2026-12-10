@@ -47,6 +47,19 @@ test("a page that gives only the road address confirms the venue by that address
     assert.notEqual(input.compare({...page, text:"기간 2026.11.18 - 2027.02.27 " + text}).evidence.venue.match, "match");
 });
 
+test("a Korean title with an English subtitle matches a page that puts the two on separate lines", () => {
+  const page = { headings:["사실의 말투 — 김주원, 심다은, 이연미 | 16아카이브", "사실의 말투"],
+    paragraphs:["김주원, 심다은, 이연미", "사실의 말투", "According to", "2026.12.09 — 2026.12.27"],
+    text:"김주원, 심다은, 이연미 사실의 말투 According to 2026.12.09 — 2026.12.27 16아카이브" };
+  const fields = title => ({ title:{value:title}, venue:{value:"16아카이브"}, start:{value:"2026-12-09"}, end:{value:"2026-12-27"} });
+  for (const title of ["《사실의 말투 According to》", "사실의 말투 According to", "사실의 말투: According to"])
+    assert.equal(browserInput({get:() => null}, "test", fields(title)).compare(page).evidence.title.match, "match", title);
+  // 영어 부제가 페이지에 없거나, 한글 부분만 같은 다른 제목줄이면 인정하지 않는다.
+  assert.notEqual(browserInput({get:() => null}, "test", fields("사실의 말투 Against Facts")).compare(page).evidence.title.match, "match");
+  assert.notEqual(browserInput({get:() => null}, "test", fields("사실의 말투 According to"))
+    .compare({...page, headings:["사실의 말투 2"], paragraphs:["사실의 말투 2", "According to"]}).evidence.title.match, "match");
+});
+
 test("site adapters only use matching public display cards and validated detail paths", () => {
   const matches = title => title === "확산의 물결";
   const sema = `<div class="viewLink" data-whatson-menu-div="EX" data-idx="42"><span>확산의 물결</span></div>`;
