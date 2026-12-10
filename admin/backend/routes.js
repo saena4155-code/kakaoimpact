@@ -6,6 +6,7 @@ const { classify } = require("../../server/backend/api-policy");
 const { loads } = require("../../server/backend/core");
 const { isSupportedExhibition, exhibitionRegions, regionKey } = require("../../server/backend/regions");
 const { mapAccessibility } = require("../../server/backend/accessibility-api");
+const { publicUrl } = require("../../server/backend/media");
 const { httpError, readJson, cookie, cookies, todayKST } = require("../../server/backend/http");
 const { exhibitionSchedule } = require("../../server/backend/events");
 const { unavailableExhibitionUrls,publicExhibitionUrl } = require("../../server/backend/exhibition-url");
@@ -112,7 +113,10 @@ async function handleAdminRoute({ req, u, send, secure, sameOrigin, ip, schedule
       `SELECT r.*,json_extract(e.fields,'$.title.value') AS title
        FROM gw_access_requests r JOIN events e ON e.id=r.event_id
        WHERE r.resolved_at IS NULL AND r.rejected_at IS NULL ORDER BY r.id LIMIT 50`,
-    ).map((row) => ({ ...row, label: labels[row.field]?.label || row.field }));
+    ).map((row) => ({ ...row, label: labels[row.field]?.label || row.field,
+      // 지원자가 올린 증빙 사진. "media:<id>"는 /media/<id> 주소로, 예전 data URL은 그대로 보낸다.
+      photos: db.all("SELECT data FROM gw_access_request_photos WHERE request_id=? ORDER BY position", [row.id])
+        .map(({ data }) => publicUrl(data)) }));
     return send({ items, total });
   }
   const rejection = /^accessibility-requests\/(\d+)\/reject$/u.exec(action);

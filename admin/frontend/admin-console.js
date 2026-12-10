@@ -299,7 +299,24 @@ async function loadAccessRequests() {
     const heading = document.createElement("strong");
     heading.textContent = `${request.title || request.event_id} · ${request.label}`;
     const description = document.createElement("p");
-    description.textContent = `${accessibilityLabels[request.requested_status]}로 수정 요청 · ${request.body}`;
+    const target = withRo(accessibilityLabels[request.requested_status]);
+    description.textContent = `${target} 수정 요청${request.body ? ` · ${request.body}` : ""}`;
+    // 지원자가 올린 증빙 사진: 작게 보여 주고, 누르면 새 탭에서 원본을 연다.
+    const photos = document.createElement("div");
+    photos.className = "access-request-photos";
+    (request.photos || []).forEach((src, index) => {
+      const link = document.createElement("a");
+      link.href = src;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.setAttribute("aria-label", `증빙 사진 ${index + 1} 크게 보기`);
+      const image = document.createElement("img");
+      image.src = src;
+      image.alt = `증빙 사진 ${index + 1}`;
+      image.loading = "lazy";
+      link.append(image);
+      photos.append(link);
+    });
     const open = document.createElement("button");
     open.className = "btn secondary";
     open.type = "button";
@@ -310,7 +327,7 @@ async function loadAccessRequests() {
     apply.type = "button";
     apply.textContent = "요청대로 수정";
     apply.onclick = async () => {
-      if (!confirm(`${request.label}을(를) ${accessibilityLabels[request.requested_status]}으로 수정할까요?`)) return;
+      if (!confirm(`${request.label}을(를) ${target} 수정할까요?`)) return;
       apply.disabled = true;
       try {
         const result = await api("accessibility/" + encodeURIComponent(request.event_id), {
@@ -348,7 +365,7 @@ async function loadAccessRequests() {
       }
     };
     actions.append(open, apply, reject);
-    card.append(heading, description, actions);
+    card.append(heading, description, ...(photos.childElementCount ? [photos] : []), actions);
     list.append(card);
   }
 }
@@ -1039,6 +1056,12 @@ function renderEventFields(newValues = {}) {
 }
 
 const accessibilityLabels = { AVAILABLE: "가능", UNAVAILABLE: "불가", UNKNOWN: "미확인" };
+// 받침에 맞춰 '으로/로'를 붙인다(가능으로, 불가로, 미확인으로). ㄹ 받침은 '로'.
+function withRo(word = "") {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  const final = code >= 0 && code < 11172 ? code % 28 : 0;
+  return word + (final && final !== 8 ? "으로" : "로");
+}
 const accessibilityPreviewLabels = { AVAILABLE: "이용 가능", UNAVAILABLE: "이용 불가", UNKNOWN: "확인 필요" };
 
 function updateAccessibilityPreview() {

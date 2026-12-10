@@ -38,6 +38,7 @@ const REFERENCES = [
   "SELECT 1 FROM gw_session_photos WHERE image_data=?",
   "SELECT 1 FROM gw_session_photo_gallery WHERE image_data=?",
   "SELECT 1 FROM gw_access_review_photos WHERE data=?",
+  "SELECT 1 FROM gw_access_request_photos WHERE data=?",
 ];
 
 function createMedia(db, { storage = "db", s3 = null, secret = crypto.randomBytes(32) } = {}) {

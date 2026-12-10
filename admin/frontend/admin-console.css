@@ -485,6 +485,21 @@ footer {
   color: #245b45;
   font-weight: 600;
 }
+/* 접근성 수정 요청의 증빙 사진 */
+.access-request-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.access-request-photos img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #f3f5f1;
+}
 .event-status-filters {
   display: flex;
   flex-wrap: wrap;

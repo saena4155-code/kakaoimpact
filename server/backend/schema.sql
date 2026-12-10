@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS gw_access_review_photos(post_id INTEGER NOT NULL REFE
 CREATE INDEX IF NOT EXISTS gw_access_posts_place ON gw_access_posts(place_key,id);
 CREATE INDEX IF NOT EXISTS gw_access_posts_parent ON gw_access_posts(parent_id);
 CREATE TABLE IF NOT EXISTS gw_access_requests(id INTEGER PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,field TEXT NOT NULL,requested_status TEXT NOT NULL CHECK(requested_status IN ('AVAILABLE','UNAVAILABLE','UNKNOWN')),body TEXT NOT NULL,created_at TEXT NOT NULL,resolved_at TEXT,requester_id TEXT);
+CREATE TABLE IF NOT EXISTS gw_access_request_photos(request_id INTEGER NOT NULL REFERENCES gw_access_requests(id) ON DELETE CASCADE,position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 2),data TEXT NOT NULL,PRIMARY KEY(request_id,position));
 CREATE INDEX IF NOT EXISTS gw_access_requests_pending ON gw_access_requests(event_id,field,requested_status) WHERE resolved_at IS NULL;
 CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 

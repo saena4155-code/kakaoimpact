@@ -15,6 +15,8 @@ const TABLES = [
     owner: "COALESCE((SELECT 'user:'||worker_id FROM ut_sessions s WHERE s.id=session_id),'legacy')" },
   { table: "gw_access_review_photos", column: "data", kind: "access",
     owner: "COALESCE((SELECT 'user:'||author_id FROM gw_access_posts p WHERE p.id=post_id AND author_id IS NOT NULL),'legacy')" },
+  { table: "gw_access_request_photos", column: "data", kind: "access",
+    owner: "COALESCE((SELECT 'user:'||requester_id FROM gw_access_requests r WHERE r.id=request_id AND requester_id IS NOT NULL),'legacy')" },
 ];
 
 async function migrateMedia(db, media, { dryRun = true, limit = Infinity, log = () => {} } = {}) {
@@ -84,7 +86,7 @@ async function migrateMedia(db, media, { dryRun = true, limit = Infinity, log = 
 const PLACES = [
   ["gw_worker_photo_gallery", "image_data"], ["gw_worker_photos", "image_data"],
   ["gw_session_photo_gallery", "image_data"], ["gw_session_photos", "image_data"],
-  ["gw_access_review_photos", "data"],
+  ["gw_access_review_photos", "data"], ["gw_access_request_photos", "data"],
 ];
 
 async function pruneMissingMedia(db, media, { fix = false } = {}) {
@@ -112,6 +114,7 @@ async function pruneMissingMedia(db, media, { fix = false } = {}) {
       db.run("DELETE FROM gw_worker_photo_gallery WHERE image_data=?", [token]);
       db.run("DELETE FROM gw_session_photo_gallery WHERE image_data=?", [token]);
       db.run("DELETE FROM gw_access_review_photos WHERE data=?", [token]);
+      db.run("DELETE FROM gw_access_request_photos WHERE data=?", [token]);
       for (const { worker_id: w, event_id: e } of workers) {
         const first = db.get("SELECT image_data FROM gw_worker_photo_gallery WHERE worker_id=? AND event_id=? ORDER BY position LIMIT 1", [w, e])?.image_data;
         if (first) db.run("UPDATE gw_worker_photos SET image_data=? WHERE worker_id=? AND event_id=? AND image_data=?", [first, w, e, token]);

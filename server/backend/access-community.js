@@ -76,9 +76,9 @@ function createAccessCommunity(db, mobile, media) {
   }
 
   // 새 앱은 "media:<id>"(또는 다시 보내는 "/media/<id>")를, 예전 앱은 data URL을 보낸다.
-  async function reviewPhotos(input, user) {
+  async function reviewPhotos(input, user, name = "후기 사진") {
     const photos = input.photos ?? [];
-    const invalid = () => httpError(400, "후기 사진은 JPG, PNG, WebP로 최대 3장까지 등록할 수 있어요.");
+    const invalid = () => httpError(400, `${name}은 JPG, PNG, WebP로 최대 3장까지 등록할 수 있어요.`);
     if (!Array.isArray(photos) || photos.length > 3) throw invalid();
     return media.accept(photos, { owners: ["user:" + user.id], kind: "access",
       legacy: (photo) => photo.length <= photoLimit && photoPattern.test(photo) }).catch(() => { throw invalid(); });
@@ -135,14 +135,22 @@ function createAccessCommunity(db, mobile, media) {
       });
       return data();
     }
-    const input = await readJson(req, action === "review" ? photoLimit * 3 + 8192 : 8192, "내용이나 사진 용량이 너무 커요.");
+    const withPhotos = action === "review" || action === "request";
+    const input = await readJson(req, withPhotos ? photoLimit * 3 + 8192 : 8192, "내용이나 사진 용량이 너무 커요.");
     const body = typeof input.body === "string" ? input.body.trim() : "";
-    if (!body || body.length > 500) throw httpError(400, "내용을 1~500자로 입력해 주세요.");
+    // 정보 수정 요청의 설명은 선택이다(시설·상태·증빙 사진만으로도 보낼 수 있다).
+    if ((!body && action !== "request") || body.length > 500) throw httpError(400, "내용을 1~500자로 입력해 주세요.");
     if (action === "request") {
       if (!Object.hasOwn(mapAccessibility(null), input.field) || !statusValues.includes(input.status))
         throw httpError(400, "수정할 시설과 상태를 선택해 주세요.");
-      db.run("INSERT INTO gw_access_requests(event_id,field,requested_status,body,created_at,requester_id) VALUES(?,?,?,?,?,?)",
-        [selected.id, input.field, input.status, body, nowIso(), user.id]);
+      const photos = await reviewPhotos(input, user, "증빙 사진");
+      db.tx(() => {
+        const { lastInsertRowid } = db.run(
+          "INSERT INTO gw_access_requests(event_id,field,requested_status,body,created_at,requester_id) VALUES(?,?,?,?,?,?)",
+          [selected.id, input.field, input.status, body, nowIso(), user.id]);
+        photos.forEach((photo, position) =>
+          db.run("INSERT INTO gw_access_request_photos(request_id,position,data) VALUES(?,?,?)", [lastInsertRowid, position, photo]));
+      });
       return data();
     }
     let parent = null;

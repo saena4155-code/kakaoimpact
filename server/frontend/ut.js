@@ -890,22 +890,46 @@ function accessibilityView(data) {
   const a = data && typeof data === "object" ? data : {};
   if (a.state === "not_applicable") return '<p class="sub">온라인 전시에는 방문 시설 접근성 정보가 해당되지 않아요.</p>';
   const unmatched = !a.adminUpdatedAt && (!a.facility || a.state === "not_listed" || a.reason === "no_match");
-  const items = ACCESS_ITEMS.map(([key, emoji, name]) => {
+  const statuses = ACCESS_ITEMS.map(([key]) => {
     const raw = a.items?.[key];
-    const [label, cls] = unmatched
-      ? ["확인 필요", "unknown"]
-      : accessStatus(raw && typeof raw === "object" ? raw.status : raw);
+    return unmatched ? ["확인 필요", "unknown"] : accessStatus(raw && typeof raw === "object" ? raw.status : raw);
+  });
+  const items = ACCESS_ITEMS.map(([key, emoji, name], i) => {
+    const [label, cls] = statuses[i];
     return `<div class="access-item">${facilityIcons[key] ? `<span class="ds-icon ds-icon-40 ds-icon-mask ds-icon-${facilityIcons[key]} access-icon" aria-hidden="true"></span>` : `<span class="access-emoji" aria-hidden="true">${emoji}</span>`}<div><strong>${name}</strong><span class="access-status ${cls}">${label}</span></div></div>`;
   }).join("");
-  // 시안(263:4349): 편의시설 카드 바로 밑 가운데 '정보 수정 요청' → 운영자에게 보내는 시트
+  // 시안(263:4349): 편의시설 카드 바로 밑 가운데 '정보 수정 요청' → 운영자에게 보내는 시트(정보 수정 요청 시안 B안)
+  const facilityRows = ACCESS_ITEMS.map(([key, , name], i) => `<label class="gw-request-facility">
+        <input type="radio" class="ds-radio" name="field" value="${key}" required>
+        <span class="ds-icon ds-icon-mask ds-icon-${facilityIcons[key]} gw-request-facility-icon" aria-hidden="true"></span>
+        <span class="gw-request-facility-name">${h(name)}</span>
+        <span class="gw-request-facility-now is-${statuses[i][1]}">지금 ${statuses[i][0]}</span></label>`).join("");
   const correction = S.user?.role === "worker" ? `${accessSheetStart("정보 수정 요청", "정보 수정 요청")}
-    <form data-access-post="request" class="gw-sheet-form"><div class="gw-sheet-fields">
-      <label class="field gw-sheet-field">${fieldTitle("항목", true)}<select class="ds-select" name="field">${ACCESS_ITEMS.map(([key, , name]) => `<option value="${key}">${h(name)}</option>`).join("")}</select></label>
-      <label class="field gw-sheet-field">${fieldTitle("확인한 상태", true)}<select class="ds-select" name="status"><option value="AVAILABLE">이용 가능</option><option value="UNAVAILABLE">이용 불가</option><option value="UNKNOWN">확인 필요</option></select></label>
-      <label class="field gw-sheet-field">${fieldTitle("추가 설명", true)}<textarea name="body" maxlength="500" rows="4" required placeholder="보충해야 할 내용을 작성해 주세요."></textarea></label>
+    <form data-access-post="request" class="gw-sheet-form gw-request-form" novalidate><div class="gw-sheet-fields">
+      <p class="gw-request-intro">직접 가서 확인한 편의시설 정보를 운영자에게 알려 주세요.</p>
+      <fieldset class="gw-sheet-field gw-request-fieldset"><legend>${fieldTitle("어떤 시설인가요?", true)}</legend>
+        <div class="gw-request-facilities">${facilityRows}</div></fieldset>
+      <fieldset class="gw-sheet-field gw-request-fieldset"><legend>${fieldTitle("실제로는 어땠나요?", true)}</legend>
+        <div class="gw-request-segment">
+          <label><input type="radio" name="status" value="AVAILABLE" required><span>이용 가능</span></label>
+          <label><input type="radio" name="status" value="UNAVAILABLE" required><span>이용 불가</span></label>
+        </div></fieldset>
+      <label class="field gw-sheet-field">${fieldTitle('더 알려 줄 내용 <span class="gw-field-optional">(선택)</span>')}<textarea name="body" maxlength="500" rows="3" placeholder="예: 매표소에서 휠체어를 빌려줘요."></textarea></label>
+      <div class="gw-sheet-field">${fieldTitle('증빙 사진 <span class="gw-field-optional">(선택)</span>')}<span class="gw-field-info">시설이 보이게 찍은 사진, 최대 3장까지 올릴 수 있어요.</span>
+        <div class="gw-request-photos"><div class="gw-request-photo-tiles" data-photo-preview></div>
+          <label class="gw-request-photo-add"><input type="file" class="goruda-visually-hidden" accept="image/jpeg,image/png,image/webp" multiple data-review-photos><span class="ds-icon ds-icon-mask ds-icon-plus" aria-hidden="true"></span><span data-photo-count>사진 추가 0/3</span></label></div>
+        <p class="sub" data-photo-status role="status"></p></div>
     </div><button class="ds-btn ds-btn-large" type="submit">운영자에게 보내기</button>
     </form></dialog>` : "";
   return `<section class="access-section"><h3>편의시설</h3><div class="access-grid">${items}</div>${correction}</section>`;
+}
+
+// 정보 수정 요청을 보낸 뒤 시트 안에 보여 주는 화면(시안 '보낸 뒤'). 닫으면 다시 그려서 빈 요청 칸으로 돌아간다.
+function requestSentView() {
+  return `<div class="gw-request-sent" data-request-sent>
+    <div class="gw-request-sent-message"><img src="/icons/goruda-character-letter.webp?v=3" alt="" width="112" height="180">
+      <h3 tabindex="-1">운영자에게 보냈어요</h3><p>운영자가 검토 후 반영할 예정입니다.</p></div>
+    <button type="button" class="ds-btn ds-btn-large" data-action="access-sheet-close">전시 정보로 돌아가기</button></div>`;
 }
 
 function communityPath(eventId) {
@@ -946,8 +970,35 @@ function paintReviewPhotos(container, photos, remove) {
   container.replaceChildren(...tiles);
 }
 
+// 정보 수정 요청의 증빙 사진: 92px 사진 칸 + 오른쪽 위 빼기 단추(전시 사진 추가와 같은 모양)
+function paintRequestPhotos(form, photos) {
+  const tiles = photos.map((src, index) => {
+    const tile = document.createElement("div");
+    tile.className = "gw-photo-pick-tile";
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = `증빙 사진 ${index + 1}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "gw-photo-pick-remove";
+    remove.setAttribute("aria-label", `증빙 사진 ${index + 1} 빼기`);
+    remove.innerHTML = '<span class="ds-icon ds-icon-close" aria-hidden="true"></span>';
+    remove.onclick = () => {
+      photos.splice(index, 1);
+      paintReviewDraft(form);
+    };
+    tile.append(image, remove);
+    return tile;
+  });
+  form.querySelector("[data-photo-preview]").replaceChildren(...tiles);
+  form.querySelector("[data-photo-count]").textContent = `사진 추가 ${photos.length}/3`;
+  form.querySelector(".gw-request-photo-add").hidden = photos.length >= 3;
+  form.querySelector("[data-photo-status]").textContent = "";
+}
+
 function paintReviewDraft(form) {
   const photos = reviewPhotoDrafts.get(form) || [];
+  if (form.dataset.accessPost === "request") return paintRequestPhotos(form, photos);
   paintReviewPhotos(form.querySelector("[data-photo-preview]"), photos, (index) => {
     photos.splice(index, 1);
     paintReviewDraft(form);
@@ -985,6 +1036,11 @@ async function loadVisibleReviewPhotos(details) {
     delete details.dataset.loading;
   }
 }
+
+// '보낸 뒤' 화면이 든 정보 수정 요청 시트를 닫으면(버튼·X·Esc) 다시 그려 빈 요청 칸으로 돌린다.
+app.addEventListener("close", (event) => {
+  if (event.target.querySelector?.("[data-request-sent]")) render();
+}, true);
 
 app.addEventListener("change", async (event) => {
   const input = event.target;
@@ -2475,7 +2531,9 @@ app.addEventListener("submit", async (e) => {
       if (submit.disabled || (reviewId && !reviewPhotoDrafts.has(f))) return;
       submit.disabled = true;
       try {
-        if (action === "review") {
+        if (action === "request" && (!d.field || !d.status))
+          throw new Error(!d.field ? "어떤 시설인지 골라 주세요." : "실제로 어땠는지 골라 주세요.");
+        if (action === "review" || action === "request") {
           const bar = uploadProgress(submit);
           try {
             d.photos = await GorudaRuntime.uploadPhotos(reviewPhotoDrafts.get(f) || [], {
@@ -2490,7 +2548,14 @@ app.addEventListener("submit", async (e) => {
         const result = postId ? await api(path, { method: "PUT", body: JSON.stringify(d) }) : await post(path, d);
         if (S.current?.id !== id || S.page !== "detail" || S.tab !== "access") return;
         S.community = result;
-        S.communityNotice = action === "request" ? "운영자에게 수정 요청을 보냈어요." : postId ? "수정했어요." : "등록했어요.";
+        if (action === "request") {
+          // 시트는 열어 둔 채 '보낸 뒤' 화면으로 바꾼다. 시트를 닫으면(close 이벤트) 다시 그린다.
+          f.insertAdjacentHTML("afterend", requestSentView());
+          f.remove();
+          document.querySelector(".gw-request-sent h3")?.focus();
+          return;
+        }
+        S.communityNotice = postId ? "수정했어요." : "등록했어요.";
         render();
       } catch (err) {
         const dialog = f.closest("dialog");
