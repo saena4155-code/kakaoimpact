@@ -756,9 +756,10 @@ function workerHistoryView() {
   }
   const card = (visit) => `<button type="button" class="worker-history-visit" data-action="visit-questions" data-id="${h(visit.id)}"><span class="worker-history-thumb">${exhibitImg(visit.image)}</span>
     <span class="worker-history-text"><span class="worker-history-name"><strong>${h(visit.title)}</strong><span>${h(visit.venue)}</span></span><small>${h(workerHistoryDay(new Date((visit.visitDate || visit.decidedAt).slice(0, 10) + "T00:00:00+09:00")))}</small></span></button>`;
-  return `<section class="worker-settings worker-history"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
+  const empty = S.groupVisitHistory && !S.groupVisitError && !months.size;
+  return `<section class="worker-settings worker-history${empty ? " is-empty" : ""}"><div class="wire-title"><button class="back" data-action="page" data-value="${S.groupHistoryOrigin || "groups"}" aria-label="뒤로"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><strong>지난 방문 기록</strong></div>
     ${S.groupVisitError ? `<p role="alert">${h(S.groupVisitError)}</p>` : S.groupVisitHistory ? "" : '<p class="sub" role="status">방문 기록을 불러오는 중이에요.</p>'}
-    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${workerHistorySessions(items).map(({ title, visits }) => `<div class="worker-history-session">${title ? `<h3>${h(title)}</h3>` : ""}<div class="worker-history-list">${visits.map(card).join("")}</div></div>`).join("")}</section>`).join("") || (S.groupVisitHistory ? '<p class="sub">지난 방문 기록이 없어요.</p>' : "")}</section>`;
+    ${[...months].map(([month, items]) => `<section class="worker-history-month"><h2>${h(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>${workerHistorySessions(items).map(({ title, visits }) => `<div class="worker-history-session">${title ? `<h3>${h(title)}</h3>` : ""}<div class="worker-history-list">${visits.map(card).join("")}</div></div>`).join("")}</section>`).join("") || (empty ? '<div class="worker-history-empty"><img src="/icons/goruda-pray.png" width="125" height="205" alt=""><h2>지난 방문 기록이 없어요.</h2></div>' : "")}</section>`;
 }
 
 function searchEntryView() {

@@ -184,6 +184,7 @@ const STATIC = {
   "/icons/ds-sticker-on-unsure.svg": "icons/ds-sticker-on-unsure.svg",
   "/icons/ds-sticker-on-hate.svg": "icons/ds-sticker-on-hate.svg",
   "/icons/goruda-vote-sent.webp": "icons/goruda-vote-sent.webp",
+  "/icons/goruda-pray.png": "icons/goruda-pray.png",
   "/icons/help-step-1.webp": "icons/help-step-1.webp",
   "/icons/help-step-2.webp": "icons/help-step-2.webp",
   "/icons/help-step-3.webp": "icons/help-step-3.webp",

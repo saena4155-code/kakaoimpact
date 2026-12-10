@@ -3565,3 +3565,9 @@ img.gw-poster-default { object-fit: cover !important; object-position: center !i
 #app.gw-worker .gw-request-sent-message img { inline-size: 112px; block-size: auto; }
 #app.gw-worker .gw-request-sent-message h3 { margin: 16px 0 0; color: var(--ds-gray-900); font: var(--ds-heading-1); letter-spacing: var(--ds-heading-1-tracking); outline: none; }
 #app.gw-worker .gw-request-sent-message p { margin: 0; color: var(--ds-gray-700); font: var(--ds-body-3); letter-spacing: var(--ds-body-3-tracking); }
+
+/* 지난 방문 기록이 없을 때: Figma 838-3202 두 손 모은 캐릭터(투표 개설 완료 등 캐릭터 화면과 같은 125px 폭)를 화면 가운데에, 아래 20px 뒤 안내 */
+.worker-history.is-empty { display: flex; flex-direction: column; min-height: calc(100svh - var(--gw-status-dead-zone, 0px) - 32px); }
+.worker-history-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 24px 0 64px; text-align: center; }
+.worker-history-empty img { display: block; width: min(125px, 34vw); height: auto; aspect-ratio: 250 / 410; object-fit: contain; }
+.worker-history .worker-history-empty h2 { margin: 20px 0 0; color: var(--ds-gray-900); font: var(--ds-heading-2); letter-spacing: var(--ds-heading-2-tracking); word-break: keep-all; }
