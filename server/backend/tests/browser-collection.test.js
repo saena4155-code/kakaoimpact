@@ -34,6 +34,19 @@ test("a bracketed name followed only by a show-type word matches that name on th
   assert.notEqual(input.compare({...page, paragraphs:["다른 전시"]}).evidence.title.match, "match");
 });
 
+test("a page that gives only the road address confirms the venue by that address", () => {
+  const fields = { title:{value:"한국국제교류재단 기획전 《바람은 열대의 호를 지나》"}, venue:{value:"KF갤러리"},
+    address:{value:"서울특별시 중구 을지로5길 26 센터원 서관 2층(전시실)"}, start:{value:"2026-11-18"}, end:{value:"2027-02-27"} };
+  const input = browserInput({get:() => null}, "test", fields);
+  const page = { headings:["한국국제교류재단 기획전 《바람은 열대의 호를 지나》"],
+    text:"기간 2026.11.18 - 2027.02.27 장소 서울 중구 을지로5길 26 미래에셋 센터원 2층" };
+  assert.equal(input.compare(page).evidence.venue.match, "match");
+  assert.equal(input.compare(page).state, "approval_candidate");
+  for (const text of ["장소 서울 중구 을지로5길 261", "장소 서울 중구 을지로5길 26-1", "장소 서울 중구 을지로6길 26",
+    "장소 부산 해운대구 좌동로 162\n[KF 글로벌센터] 04539 서울특별시 중구 을지로5길 26 전화 02-2151-6565"])
+    assert.notEqual(input.compare({...page, text:"기간 2026.11.18 - 2027.02.27 " + text}).evidence.venue.match, "match");
+});
+
 test("site adapters only use matching public display cards and validated detail paths", () => {
   const matches = title => title === "확산의 물결";
   const sema = `<div class="viewLink" data-whatson-menu-div="EX" data-idx="42"><span>확산의 물결</span></div>`;

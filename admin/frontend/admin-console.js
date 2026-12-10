@@ -42,12 +42,22 @@ const eventFieldGroups = [
 // 2. 알림 메시지
 // ========================================
 
+// 알림은 성공·실패 상관없이 5초 뒤에 사라진다. 새 알림이 오면 5초를 다시 센다.
+let noticeTimer = null;
+
 function notice(message, error = false) {
   const element = $("notice");
 
+  clearTimeout(noticeTimer);
   element.textContent = message;
   element.hidden = !message;
   element.classList.toggle("error", error);
+  if (message) {
+    noticeTimer = setTimeout(() => {
+      element.hidden = true;
+      element.textContent = "";
+    }, 5000);
+  }
 }
 
 // ========================================

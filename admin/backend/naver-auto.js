@@ -326,7 +326,13 @@ function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") 
     const foundTitle = headings.find(isHeading) || headings.find(equivalent) || (namesExhibition(page.socialCaption || "") ? title : "");
     const matchesVenue = value => venueNames.some(parts => parts.every(part => part.length >= 2 && compact(value).includes(part)));
     const pageText = page.text + " " + (page.socialCaption || "");
-    const foundVenue = page.exhibitionVenue || (matchesVenue(pageText) ? venue : "");
+    // 시설 이름 없이 도로명 주소만 적은 안내 페이지도 있다(예: KF 전시 안내 "장소 서울 중구 을지로5길 26").
+    // 이름이 안 보일 때만, '장소'·'전시장'·'위치' 글자 바로 뒤(20자 안)에 적힌 주소로 장소를 확인한다.
+    // 페이지 맨 아래 기관 주소처럼 '장소' 글자와 떨어진 주소는 인정하지 않는다.
+    const road = val(fields,"address").match(/([가-힣A-Za-z0-9]+(?:로|길))\s*(\d+(?:-\d+)?)(?![\d-])/u);
+    const addressMatches = !!road && !page.exhibitionVenue && !matchesVenue(pageText) &&
+      new RegExp("(?:장\\s*소|전시장|위\\s*치)[^가-힣A-Za-z0-9]{0,3}[^\\n]{0,20}?" + road[1] + "\\s*" + road[2] + "(?![\\d-])","u").test(pageText);
+    const foundVenue = page.exhibitionVenue || (matchesVenue(pageText) || addressMatches ? venue : "");
     const roomMatches = page.exhibitionVenue && venueNames.some(([facility, room]) =>
       room && compact(page.exhibitionVenue) === room && compact(pageText).includes(facility));
     const labeledPeriod = page.exhibitionPeriod ? extractPeriod("전시기간 " + page.exhibitionPeriod) : null;
@@ -340,7 +346,7 @@ function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") 
     const artist = val(fields,"artist"), foundArtist = page.exhibitionArtist || "";
     const evidence = {
       title: { value:foundTitle || headings[0] || "", match:foundTitle ? "match" : page.exhibitionNames?.length ? "mismatch" : "unknown" },
-      venue: { value:foundVenue, match:matchesVenue(foundVenue) || roomMatches ? "match" :
+      venue: { value:foundVenue, match:matchesVenue(foundVenue) || roomMatches || addressMatches ? "match" :
         /(?:박물관|미술관|갤러리|도서관|문화회관)/u.test(page.exhibitionVenue || "") ? "mismatch" : "unknown" },
       period: { value:samePeriod ? { start:val(fields,"start"), end:val(fields,"end") } : foundPeriod,
         match:samePeriod ? "match" : labeledPeriod ? "mismatch" : "unknown" },
