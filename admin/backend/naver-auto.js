@@ -283,7 +283,9 @@ function collectionFingerprint(db, id, fields) {
 }
 function titleMatchers(title) {
   const name = title.replace(/^\[\s*전시\s*\]\s*/u, "").trim();
-  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》]|\[([^\]]+)\])$/u)?.slice(1).find(Boolean);
+  // 따옴표·괄호 안 이름은 제목 끝에 있거나, 뒤에 '그룹전'처럼 전시 종류만 붙어 있을 때 따로 비교한다.
+  // 예: "와이아트갤러리 기획전 <Latent> 그룹전" → "Latent"
+  const shortTitle = name.match(/(?:['‘“"]([^'’”"]+)['’”"]|[<〈《]([^>〉》]+)[>〉》]|\[([^\]]+)\])(?:\s*(?:그룹전|단체전|개인전|기획전|초대전|특별전|사진전|전시회?|展))?$/u)?.slice(1).find(Boolean);
   const names = [...new Set([title, name, shortTitle].map(compact).filter((value) => value.length >= 4))];
   if (compact(name).length === 3) names.push(compact(name));
   const namesExhibition = (text) => names.some((candidate) => compact(text).includes(candidate));

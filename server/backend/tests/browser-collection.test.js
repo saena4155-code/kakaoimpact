@@ -24,6 +24,16 @@ test("exhibition identity uses room and facility evidence and rejects explicit p
   assert.equal(input.compare({...page, exhibitionVenue:"동명이술관 박물관"}).evidence.venue.match, "mismatch");
 });
 
+test("a bracketed name followed only by a show-type word matches that name on the page", () => {
+  const fields = { title:{value:"와이아트갤러리 기획전 <Latent> 그룹전"}, venue:{value:"와이아트갤러리"},
+    start:{value:"2026-12-09"}, end:{value:"2026-12-16"} };
+  const input = browserInput({get:() => null}, "test", fields);
+  const page = { headings:["2016.12.09-12.16_Latent_그룹전"], paragraphs:["와이아트갤러리 기획전","Latent","그룹전"],
+    text:"와이아트갤러리 기획전 Latent 그룹전 2026년 12월 09일(수)~12월 16일(수) 와이아트갤러리" };
+  assert.equal(input.compare(page).evidence.title.match, "match");
+  assert.notEqual(input.compare({...page, paragraphs:["다른 전시"]}).evidence.title.match, "match");
+});
+
 test("site adapters only use matching public display cards and validated detail paths", () => {
   const matches = title => title === "확산의 물결";
   const sema = `<div class="viewLink" data-whatson-menu-div="EX" data-idx="42"><span>확산의 물결</span></div>`;
