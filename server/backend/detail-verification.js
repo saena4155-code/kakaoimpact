@@ -32,6 +32,24 @@ function transportFailure(error, initial) {
     code:http ? code : timeout ? "TIMEOUT" : redirected ? "REDIRECT_REJECTED" : "NETWORK_ERROR" };
 }
 
+// The desktop Naver blog address is only a frameset: the post body loads in a
+// browser iframe, so the server sees no title, venue or dates. The mobile page
+// carries the same post as plain HTML.
+function naverBlogMobile(value) {
+  let url;
+  try { url = new URL(value); } catch { return ""; }
+  if (!/^(?:www\.|m\.)?blog\.naver\.com$/iu.test(url.hostname)) return "";
+  const parts = url.pathname.split("/").filter(Boolean);
+  let blog = "", post = "";
+  if (parts.length === 2 && /^\d+$/u.test(parts[1])) [blog, post] = parts;
+  else if (/^\/PostView\.(?:naver|nhn)$/iu.test(url.pathname)) {
+    blog = url.searchParams.get("blogId") || "";
+    post = url.searchParams.get("logNo") || "";
+  }
+  if (!/^[\w-]+$/u.test(blog) || !/^\d+$/u.test(post)) return "";
+  return "https://m.blog.naver.com/" + blog + "/" + post;
+}
+
 function hostsFor(url) {
   const host = new URL(url).hostname.replace(/^www\./iu,"");
   return [host,"www."+host];
@@ -41,15 +59,19 @@ async function inspectDetail(url, compare, image, request = network.request) {
   let response;
   const diagnostics=[];
   const capture=stage=>response=>diagnostics.push({stage,...response});
+  const mobile = naverBlogMobile(url);
+  const fetchUrl = mobile || url;
   try {
-    response = await request(url,{hosts:hostsFor(url),timeout:7500,limit:3000000,onResponse:capture("institution_detail")});
+    response = await request(fetchUrl,{hosts:hostsFor(fetchUrl),timeout:7500,limit:3000000,onResponse:capture("institution_detail")});
   } catch (error) {
     const last=diagnostics.at(-1);
     const classification=last?.status===401 ? (last.redirects.length ? "redirect_auth_error" :
       last.wwwAuthenticate ? "target_site_auth_required" : "unknown_401") : null;
     return {...transportFailure(error,url),diagnostics,classification};
   }
-  const final = finalUrl(response.url);
+  // Keep the desktop post address the admin entered as the saved source.
+  const final = mobile && naverBlogMobile(response.url) === mobile ?
+    mobile.replace("//m.blog.","//blog.") : finalUrl(response.url);
   const outcome = {final,http:200,diagnostics};
   if (!/text\/html|application\/xhtml/iu.test(response.type))
     return {...outcome,state:"empty_page",code:"NOT_HTML"};

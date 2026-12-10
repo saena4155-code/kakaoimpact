@@ -34,6 +34,19 @@ test("direct check distinguishes HTTP errors, connection errors and timeout", as
   }
 });
 
+test("Naver blog posts are read from the mobile page but saved as the desktop address", async () => {
+  for (const entered of ["https://blog.naver.com/gu5658/224507331632",
+    "https://blog.naver.com/PostView.naver?blogId=gu5658&logNo=224507331632"]) {
+    const fetched = [];
+    const result = await inspectDetail(entered,()=>checks(true),null,async url => {
+      fetched.push(url);
+      return html(url,"Latent 와이아트갤러리");
+    });
+    assert.deepEqual(fetched,["https://m.blog.naver.com/gu5658/224507331632"]);
+    assert.deepEqual([result.state,result.final],["verified","https://blog.naver.com/gu5658/224507331632"]);
+  }
+});
+
 test("checks content, final redirect URL, image failure and block pages independently", async () => {
   const read = async url => url.endsWith(".jpg") ? {type:"text/html",raw:Buffer.from("bad")} :
     html(newUrl,"기억의 정원",'<meta property="og:image" content="/poster.jpg">');
