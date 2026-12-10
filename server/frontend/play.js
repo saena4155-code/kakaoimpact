@@ -102,6 +102,7 @@ const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)
 const P = {
   view: "loading", // loading | tabs | round | done | message
   tab: "home", // home | records | messages | visits
+  recordsView: "picks", // 내 기록 위 두 칸: picks(고른 전시) | visits(다녀온 곳)
   detailCard: null, // 갈 곳·받은 메시지에서 연 전시 카드(고르기 카드가 아닐 때)
   home: null,
   round: null,
@@ -271,7 +272,12 @@ function recordsTab() {
     if (!groups.has(key)) groups.set(key, { name: round.sessionTitle || round.groupName || "함께 고르기", rounds: [] });
     groups.get(key).rounds.push(round);
   }
-  return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.recordsTitle)}</h1>${done.length ? [...groups.values()]
+  const picks = P.recordsView !== "visits";
+  // 시안 3-B: 내 기록 위에 '고른 전시 | 다녀온 곳' 두 칸. 지금 보는 칸만 흰 바탕
+  const seg = `<div class="pl-records-seg" role="group" aria-label="기록 종류">${[["picks", "고른 전시"], ["visits", "다녀온 곳"]].map(([key, label]) =>
+    `<button type="button" data-act="records-view" data-id="${key}" aria-pressed="${picks === (key === "picks")}">${label}</button>`).join("")}</div>`;
+  if (!picks) return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.tabs.records)}</h1>${seg}${visitedList()}</section>`;
+  return `<section class="pl-section pl-records"><h1 class="pl-h1">${h(COPY.tabs.records)}</h1>${seg}${done.length ? [...groups.values()]
     .map(({ name, rounds }) => `<section class="pl-record-group"><h2>${h(name)}</h2>${rounds.map((round) => `
       <article class="pl-record"><button class="pl-record-more" data-act="open-round" data-id="${h(round.roundId)}" aria-label="${h(name)} 선택 기록 더보기">더보기</button>
       <ul>${round.events.map((event) => {
@@ -283,38 +289,67 @@ function recordsTab() {
 }
 
 const MOODS = { good: "😊 좋았어요", okay: "😐 보통이었어요", bad: "🙁 별로였어요" };
+// 관람 기분은 투표 스티커와 같은 그림으로 보여 준다(좋았어요 · 보통이었어요 · 별로였어요)
+const MOOD_STICKERS = [["good", "like", "좋았어요"], ["okay", "unsure", "보통이었어요"], ["bad", "dislike", "별로였어요"]];
+// "2026-12-17" → "12월 17일(목)"
+const visitDay = (date) => {
+  const d = new Date(String(date).slice(0, 10) + "T00:00:00+09:00");
+  return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}월 ${d.getDate()}일(${"일월화수목금토"[d.getDay()]})`;
+};
 
-function memorySection() {
-  const memories = P.home.memories || [];
-  return `<section class="pl-section"><h1 class="pl-h1">나의 공간</h1>
-    ${memories.length ? `<h2>함께한 친구</h2><ul class="pl-list">${memories.map(({ sessionId, event, mood }) =>
-      `<li class="pl-memory"><div class="pl-visit"><img src="/icons/goruda-character.png" alt="고루다 친구"><div><strong>${h(event.title)}</strong><p>${h(MOODS[mood])}</p>
-      <button class="pl-secondary" data-act="memory-photos" data-id="${h(sessionId)}" data-event="${h(event.id)}">관람 사진 보기</button></div></div><div class="pl-memory-photos" aria-live="polite"></div></li>`).join("")}</ul>
-      <h2>모은 배지</h2><p>⭐ 첫 전시 관람</p>
-      <h2>모은 전시 포스터</h2><ul class="pl-list">${memories.map(({ event }) =>
-        `<li class="pl-visit">${photoOrEmpty(event.image)}<strong>${h(event.title)}</strong></li>`).join("")}</ul>` : '<p class="pl-sub">전시를 보고 후기를 남기면 새로운 친구가 찾아와요.</p>'}</section>`;
+// 다녀온 곳: 지원자가 '다녀왔어요'로 바꾼 일정과 이미 기록을 남긴 곳만. 최근에 다녀온 곳이 위로
+const visitedPlaces = () => (P.home.visits || [])
+  .filter((v) => v.review || v.schedule?.status === "completed")
+  .map((v) => ({ v, date: v.actualDate || v.schedule?.date || v.decidedAt.slice(0, 10) }))
+  .sort((a, b) => b.date.localeCompare(a.date));
+// 어디서 고른 전시인지: "그룹 이름, 투표 이름"(그룹 이름이 비면 하나뿐인 내 그룹, 투표 이름은 지원자가 적은 일정 이름)
+const visitFrom = (v) => [v.groupName || (P.home.groups?.length === 1 ? P.home.groups[0] : ""),
+  (P.home.done || []).find((round) => round.sessionId === v.sessionId)?.sessionTitle || ""].filter(Boolean).join(", ");
+
+// Figma 501-2864 '지난 방문 기록'처럼 "2026년 11월"로 나눠 보여 준다. 카드를 누르면 홈의 방문 카드와 같은 창(포스터 · 쉬운 소개)
+function visitedList() {
+  const visited = visitedPlaces();
+  if (!visited.length) return `<p class="pl-sub">아직 다녀온 곳이 없어요.<br>전시를 보고 오면 여기에 남아요.</p>`;
+  const months = new Map();
+  for (const item of visited) {
+    const key = item.date.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(item);
+  }
+  const card = ({ v, date }) => {
+    const mood = MOOD_STICKERS.find(([key]) => key === v.review?.mood);
+    return `<li class="pl-went"><button type="button" class="pl-went-open" data-act="visited-open" data-id="${h(v.sessionId)}">
+      <span class="pl-went-photo">${photoOrEmpty(v.event.image, "", true)}</span>
+      <span class="pl-went-text"><span class="pl-went-name"><strong>${h(v.event.title)}</strong>${v.card?.venue ? `<span>${h(v.card.venue)}</span>` : ""}</span><small>${h(visitDay(date))}</small></span>
+      ${mood ? `<span class="pl-went-mood">${ICONS[mood[1]]}<span class="pl-sr">${h(mood[2])}</span></span>` : ""}</button>
+      ${v.review ? "" : `<button type="button" class="pl-went-write" data-act="review-open" data-id="${h(v.sessionId)}">기록 남기기</button>`}</li>`;
+  };
+  return [...months].map(([month, items]) => `<section class="pl-went-month"><h2>${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월</h2>
+    <ul class="pl-went-list">${items.map(card).join("")}</ul></section>`).join("");
 }
 
+// 시안 2-B '기록 남기기': 기분 하나만 고르면 저장돼요. 사진은 안 골라도 돼요(최대 3장)
 function visitReviewView() {
   const v = P.reviewVisit;
-  return `<div class="pl-page"><button class="pl-secondary pl-review-back" data-act="review-close">← 갈 곳</button>
-    <section class="pl-section"><h1 class="pl-h1">관람 후기</h1><div class="pl-visit">${photoOrEmpty(v.event.image)}<strong>${h(v.event.title)}</strong></div>
+  const date = v.actualDate || v.schedule?.date || "";
+  return `<div class="pl-page pl-review-page"><header class="pl-inbox-header"><button type="button" data-act="review-close" aria-label="내 기록으로 돌아가기"><span class="ds-icon ds-icon-back" aria-hidden="true"></span></button><h1>기록 남기기</h1></header>
+    <div class="pl-review-event">${photoOrEmpty(v.event.image)}<div><strong>${h(v.event.title)}</strong>${date ? `<small>${h(visitDay(date))}에 다녀왔어요</small>` : ""}</div></div>
     <form id="pl-review-form" class="pl-review-form">
-      <fieldset><legend>전시는 어땠나요?</legend><div class="pl-review-moods">${Object.entries(MOODS).map(([key, label]) =>
-        `<label><input type="radio" name="mood" value="${key}" required> ${h(label)}</label>`).join("")}</div></fieldset>
-      <label>가장 좋았던 순간이 있나요? <small>(선택, 최대 3장)</small><input type="file" name="photos" accept="image/*" multiple></label>
-      <button class="pl-primary pl-wide">저장하기</button>
-    </form></section></div>`;
+      <fieldset><legend>전시는 어땠나요?</legend><div class="pl-review-moods">${MOOD_STICKERS.map(([key, sticker, label]) =>
+        `<label><input type="radio" name="mood" value="${key}" required>${ICONS[sticker]}<span>${h(label)}</span></label>`).join("")}</div></fieldset>
+      <fieldset><legend>사진 남기기 <small>(안 해도 돼요 · 최대 3장)</small></legend>
+        <label class="pl-review-photo-pick"><input type="file" name="photos" accept="image/*" multiple><span class="ds-icon ds-icon-plus" aria-hidden="true"></span>사진 고르기</label>
+        <div class="pl-review-previews" aria-live="polite"></div></fieldset>
+      <button class="pl-primary pl-wide">기록 남기기</button>
+    </form></div>`;
 }
 
+// 기록을 남긴 뒤: 화면 가운데에 캐릭터 → '기록을 남겼어요!' → '내 기록 보기' 버튼만
 function visitRewardView() {
-  const { event } = P.reviewVisit;
-  return `<div class="pl-page"><section class="pl-section pl-reward"><h1 class="pl-h1">새 친구가 찾아왔어요!</h1>
+  return `<div class="pl-page"><section class="pl-section pl-reward">
     <div class="pl-character-home">${waveCharacter("고루다 캐릭터")}</div>
-    <p>${h(event.title)}에서 보낸 시간을 나의 공간에 담았어요.</p>
-    ${P.home.memories.length === 1 ? "<h2>새 배지</h2><p>⭐ 첫 전시 관람</p>" : ""}
-    <h2>전시 포스터</h2><div class="pl-visit">${photoOrEmpty(event.image)}<strong>${h(event.title)}</strong></div>
-    <button class="pl-primary pl-wide" data-act="review-space">내 공간 확인하기</button></section></div>`;
+    <h1 class="pl-h1">기록을 남겼어요!</h1>
+    <button class="pl-primary pl-wide" data-act="review-space">내 기록 보기</button></section></div>`;
 }
 
 async function reviewPhoto(file) {
@@ -993,7 +1028,20 @@ async function act(name, el, event) {
       case "review-close":
       case "review-space":
         P.view = "tabs";
-        P.tab = "visits";
+        P.tab = "records";
+        P.recordsView = "visits";
+        render();
+        break;
+      case "visited-open": {
+        const item = visitedPlaces().find(({ v }) => v.sessionId === id);
+        if (!item) break;
+        const { v, date } = item;
+        const from = visitFrom(v);
+        openExhibitionNotice(v.card || { title: v.event.title }, v.event.image, [["calendar-color", "날짜", visitDay(date)], ["location", "위치", v.card?.venue], ["person", "고른 곳", from && from + "에서 골랐어요"]]);
+        break;
+      }
+      case "records-view":
+        P.recordsView = id === "visits" ? "visits" : "picks";
         render();
         break;
       case "flash-hide":
@@ -1216,6 +1264,22 @@ async function act(name, el, event) {
     showError(e);
   }
 }
+
+// 기록 남기기: 고른 사진을 작게 바로 보여 줘서 맞는 사진인지 알 수 있게 한다
+app.addEventListener("change", (event) => {
+  const input = event.target;
+  if (input.name !== "photos" || !input.closest("#pl-review-form")) return;
+  const box = input.closest("fieldset").querySelector(".pl-review-previews");
+  box.querySelectorAll("img").forEach((img) => URL.revokeObjectURL(img.src));
+  const files = [...input.files].filter((file) => file.type.startsWith("image/"));
+  box.innerHTML = files.length > 3 ? '<p class="pl-error" role="alert">사진은 3장까지 고를 수 있어요.</p>' : "";
+  for (const file of files.slice(0, 3)) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = "고른 사진";
+    box.append(img);
+  }
+});
 
 app.addEventListener("submit", async (event) => {
   const form = event.target;

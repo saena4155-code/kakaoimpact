@@ -1808,3 +1808,54 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Figma 578-2402 후보 고르기 화면 뒤로 가기: 테두리·배경 없이 24px 왼쪽 화살표만. 누르는 범위는 44px로 두고 화살표는 왼쪽에 붙인다 */
 #play .pl-round-header .pl-back-btn { display: grid; place-items: center start; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ds-gray-900); }
 #play .pl-round-header .pl-back-btn .ds-icon { inline-size: 24px; block-size: 24px; }
+
+/* ── 내 기록: 시안 3-B '고른 전시 | 다녀온 곳' 두 칸 ───────────────────────── */
+.pl-records > .pl-h1 { margin-bottom: 16px; }
+.pl-records-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 0 0 20px; padding: 4px; border-radius: 999px; background: var(--ds-gray-100); }
+.pl-records-seg button { min-height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--ds-gray-600); font: inherit; font-size: 1rem; font-weight: 600; }
+.pl-records-seg button[aria-pressed="true"] { background: var(--ds-white); color: var(--ds-gray-900); box-shadow: 0 1px 4px color-mix(in srgb, var(--ds-black) 10%, transparent); }
+.pl-records-seg button:focus-visible { outline: 2px solid var(--ds-blue-700); outline-offset: 2px; }
+/* Figma 501-2864 '지난 방문 기록': 연·월 제목 + 흰 카드(포스터 68×86 · 이름 · 장소 · 날짜) */
+.pl-went-month { display: flex; flex-direction: column; gap: 16px; }
+.pl-went-month + .pl-went-month { margin-top: 20px; }
+.pl-went-month > h2 { margin: 0; color: var(--ds-gray-800); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); }
+.pl-went-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pl-went { border-radius: var(--ds-radius-20); background: var(--ds-white); box-shadow: 0 0 5px rgb(0 0 0 / 0.06); }
+.pl-went-open { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; min-height: 106px; padding: 10px; border: 0; border-radius: var(--ds-radius-20); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.pl-went-open:focus-visible { outline: 2px solid var(--ds-green-700); outline-offset: 2px; }
+.pl-went-photo { flex: none; width: 68px; height: 86px; overflow: hidden; border-radius: 10px; background: var(--ds-gray-100); }
+.pl-went-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pl-went-text { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; }
+.pl-went-name { display: flex; flex-direction: column; gap: 2px; }
+.pl-went-name strong { color: var(--ds-gray-900); font: var(--ds-heading-3); letter-spacing: var(--ds-heading-3-tracking); overflow-wrap: anywhere; }
+.pl-went-name span, .pl-went-text small { color: var(--ds-gray-600); }
+.pl-went-name span { font: var(--ds-body-4); letter-spacing: var(--ds-body-4-tracking); }
+.pl-went-text small { font: var(--ds-caption-1); letter-spacing: var(--ds-caption-1-tracking); }
+.pl-went-mood { flex: none; align-self: flex-start; width: 36px; height: 36px; }
+.pl-went-mood .pl-icon { width: 100%; height: 100%; }
+.pl-went-write { display: block; width: calc(100% - 20px); min-height: 44px; margin: 0 10px 10px; border: 0; border-radius: 12px; background: var(--ds-green-500); color: var(--ds-white); font: inherit; font-size: 1rem; font-weight: 700; }
+
+/* ── 기록 남기기: 시안 2-B ─────────────────────────────────────────────── */
+.pl-review-event { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; padding: 14px; border-radius: 18px; background: var(--ds-gray-050); overflow-wrap: anywhere; }
+.pl-review-event img { flex: none; width: 56px; height: 74px; border-radius: 8px; object-fit: cover; }
+.pl-review-event strong { display: block; font-size: 1rem; line-height: 1.4; }
+.pl-review-event small { color: var(--ds-gray-600); font-size: 0.875rem; }
+.pl-review-form { gap: 24px; margin-top: 20px; padding-bottom: 24px; }
+.pl-review-form fieldset { margin: 0; padding: 0; border: 0; }
+.pl-review-form legend { margin-bottom: 12px; padding: 0; font-size: 1.125rem; font-weight: 700; }
+.pl-review-form legend small { color: var(--ds-gray-500); font-size: 0.875rem; font-weight: 400; }
+.pl-review-moods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pl-review-moods label { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 4px 12px; border: 2px solid var(--ds-gray-100); border-radius: 18px; background: var(--ds-white); font-size: 0.9375rem; font-weight: 600; text-align: center; cursor: pointer; }
+.pl-review-moods input { position: absolute; opacity: 0; pointer-events: none; }
+.pl-review-moods .pl-icon { width: 52px; height: 52px; }
+.pl-review-moods label:has(input:checked) { border-color: var(--ds-green-400); background: var(--ds-green-050); color: var(--ds-green-700); }
+.pl-review-moods label:has(input:focus-visible) { outline: 2px solid var(--ds-blue-700); outline-offset: 2px; }
+.pl-review-photo-pick { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 56px; border: 2px dashed var(--ds-gray-200); border-radius: 16px; color: var(--ds-green-600); font-size: 1rem; font-weight: 700; cursor: pointer; }
+.pl-review-photo-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.pl-review-photo-pick:has(input:focus-visible) { outline: 2px solid var(--ds-blue-700); outline-offset: 2px; }
+.pl-review-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.pl-review-previews:empty { display: none; }
+.pl-review-previews img { width: 100%; aspect-ratio: 1; border-radius: 14px; object-fit: cover; }
+.pl-review-previews .pl-error { grid-column: 1 / -1; margin: 0; }
+.pl-reward { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 48px); padding-block: 24px; box-sizing: border-box; }
+.pl-reward > .pl-h1 { margin: 8px 0 24px; text-align: center; }
