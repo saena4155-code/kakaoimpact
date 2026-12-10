@@ -61,6 +61,18 @@ test("a Korean title with an English subtitle matches a page that puts the two o
     .compare({...page, headings:["사실의 말투 2"], paragraphs:["사실의 말투 2", "According to"]}).evidence.title.match, "match");
 });
 
+test("a title with a Korean subtitle matches a page that puts the title and subtitle on separate lines", () => {
+  const page = { headings:["2026.12.9 _ 2027.1.3"],
+    paragraphs:["조촐한 지문 | Modest Fingerprints", "남겨둠과 비워둠 사이 | Between Keeping and Leaving Empty", "한수임 개인전 12.9(수) — 2027.1.3(일)"],
+    text:"조촐한 지문 | Modest Fingerprints 남겨둠과 비워둠 사이 | Between Keeping and Leaving Empty 한수임 개인전 2026.12.9 _ 2027.1.3 마리나 갤러리" };
+  const fields = title => ({ title:{value:title}, venue:{value:"마리나갤러리"}, start:{value:"2026-12-09"}, end:{value:"2027-01-03"} });
+  for (const title of ["한수임 개인전 <조촐한 지문 - 남겨둠과 비워둠 사이>", "조촐한 지문: 남겨둠과 비워둠 사이"])
+    assert.equal(browserInput({get:() => null}, "test", fields(title)).compare(page).evidence.title.match, "match", title);
+  // 부제가 페이지에 없으면 인정하지 않는다.
+  assert.notEqual(browserInput({get:() => null}, "test", fields("한수임 개인전 <조촐한 지문 - 채워둠과 버려둠 사이>"))
+    .compare(page).evidence.title.match, "match");
+});
+
 test("site adapters only use matching public display cards and validated detail paths", () => {
   const matches = title => title === "확산의 물결";
   const sema = `<div class="viewLink" data-whatson-menu-div="EX" data-idx="42"><span>확산의 물결</span></div>`;

@@ -327,10 +327,17 @@ function browserInput(db, id, fields, searchUrls = [], externalPortalHome = "") 
     // 한글 부분과 똑같은 제목줄이 있고, 영어 부제도 페이지 글에 있을 때만 같은 제목으로 본다.
     // 제목 앞에 작가 이름이 붙은 "김주원, 심다은, 이연미 <사실의 말투 According to>"는 괄호 안 이름으로 비교한다.
     const plainTitle = title.replace(/^\[\s*전시\s*\]\s*/u,"").trim();
+    // "조촐한 지문 - 남겨둠과 비워둠 사이"처럼 한글 부제가 '-'·':' 뒤에 붙은 제목도 같은 방식으로 본다.
+    // 페이지 제목줄은 "조촐한 지문 | Modest Fingerprints"처럼 영어 이름이 '|' 뒤에 붙어 있어도 된다.
+    const sameLine = (heading, main) => [heading, ...String(heading).split(/\s+[|｜–—-]\s+/u)].some(part => compact(part) === compact(main));
     const splitTitle = [plainTitle.replace(/^[《〈<「]\s*|\s*[》〉>」]$/gu,""), plainTitle.match(/[《〈<「]([^》〉>」]+)[》〉>」]\s*$/u)?.[1]]
-      .map(name => String(name || "").trim().match(/^(.*[가-힣].*?)\s*[:：–—-]?\s+([A-Za-z][A-Za-z0-9'’&,.:\s-]*[A-Za-z0-9])$/u))
+      .flatMap(name => {
+        const value = String(name || "").trim();
+        return [value.match(/^(.*[가-힣].*?)\s*[:：–—-]?\s+([A-Za-z][A-Za-z0-9'’&,.:\s-]*[A-Za-z0-9])$/u),
+          value.match(/^(.*?[가-힣].*?)(?:\s+[-–—:：]\s+|\s*[:：]\s*)(.*[가-힣A-Za-z].*)$/u)];
+      })
       .filter(parts => parts && compact(parts[1]).length >= 3 && compact(parts[2]).length >= 4 && compact(page.text).includes(compact(parts[2])))
-      .map(parts => headings.find(heading => compact(heading) === compact(parts[1]))).find(Boolean);
+      .map(parts => headings.find(heading => sameLine(heading, parts[1]))).find(Boolean);
     const foundTitle = headings.find(isHeading) || headings.find(equivalent) || splitTitle ||
       (namesExhibition(page.socialCaption || "") ? title : "");
     const matchesVenue = value => venueNames.some(parts => parts.every(part => part.length >= 2 && compact(value).includes(part)));
