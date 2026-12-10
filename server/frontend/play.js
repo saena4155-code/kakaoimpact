@@ -310,7 +310,7 @@ const visitFrom = (v) => [v.groupName || (P.home.groups?.length === 1 ? P.home.g
 function visitedList() {
   const visited = visitedPlaces();
   // 다녀온 곳이 없으면 지원자 '지난 방문 기록'과 같은 두 손 모은 캐릭터 + 안내. 하나라도 생기면 아래 목록만
-  if (!visited.length) return `<div class="pl-went-empty"><img src="/icons/goruda-pray.png" width="125" height="205" alt=""><h2>아직 다녀온 곳이 없어요.</h2></div>`;
+  if (!visited.length) return `<div class="pl-went-empty"><img src="/icons/goruda-pray.webp" width="125" height="205" alt=""><h2>아직 다녀온 곳이 없어요.</h2></div>`;
   const months = new Map();
   for (const item of visited) {
     const key = item.date.slice(0, 7);
