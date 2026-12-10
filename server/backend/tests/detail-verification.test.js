@@ -47,6 +47,22 @@ test("Naver blog posts are read from the mobile page but saved as the desktop ad
   }
 });
 
+test("a hidden board password popup is not a login wall, and text outside an empty <main> is read", async () => {
+  const board = `<main><article><div class="bbs-area"></div></article></main>
+    <div id="exhibition_view"><p>조촐한 지문 | Modest Fingerprints</p><p>한수임 개인전 2026.12.9 — 2027.1.3</p></div>
+    <div class="modal fade" id="delete_modal"><h4>비밀번호 입력</h4><input type="password" name="delete_wr_pw"></div>`;
+  let seen;
+  const result = await inspectDetail(oldUrl,page => { seen = page; return checks(true); },null,async () => html(oldUrl,board));
+  assert.equal(result.state,"verified");
+  assert.ok(seen.paragraphs.includes("조촐한 지문 | Modest Fingerprints"));
+  for (const hidden of ['<div hidden><input type="password"></div>','<dialog><input type="password"></dialog>',
+    '<div style="display:none"><input type="password"></div>'])
+    assert.equal((await inspectDetail(oldUrl,()=>checks(true),null,async()=>html(oldUrl,"기억의 정원"+hidden))).state,"verified");
+  // 화면에 보이는 비밀번호 칸은 여전히 로그인 요구로 본다.
+  assert.equal((await inspectDetail(oldUrl,()=>checks(true),null,
+    async()=>html(oldUrl,'기억의 정원<form><input type="password"></form>'))).state,"authentication_required");
+});
+
 test("checks content, final redirect URL, image failure and block pages independently", async () => {
   const read = async url => url.endsWith(".jpg") ? {type:"text/html",raw:Buffer.from("bad")} :
     html(newUrl,"기억의 정원",'<meta property="og:image" content="/poster.jpg">');

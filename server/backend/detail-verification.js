@@ -82,7 +82,10 @@ async function inspectDetail(url, compare, image, request = network.request) {
   const $ = cheerio.load(html);
   $("script,style,template").remove();
   const text = $("body").text().trim();
-  const reason = classifyPage(response.url,200,$("title").text(),text,$("input[type=password]").length > 0);
+  // 게시판 글의 '삭제·댓글 비밀번호' 팝업처럼 처음엔 숨겨진 창 안의 비밀번호 칸은 로그인 요구로 보지 않는다.
+  const password = $("input[type=password]").filter((_,el) => !$(el).closest(
+    '.modal,[hidden],[aria-hidden="true"],dialog:not([open]),[style*="display:none"],[style*="display: none"]').length).length > 0;
+  const reason = classifyPage(response.url,200,$("title").text(),text,password);
   if (reason) return {...outcome,state:reason,code:reason.toUpperCase()};
   if (!text || /^(?:(?:서비스|시스템)\s*오류|잘못된\s*요청|오류가 발생했습니다|Service unavailable|Internal server error)[.!\s]*$/iu.test(text))
     return {...outcome,state:"empty_page",code:"EMPTY_OR_ERROR_PAGE"};

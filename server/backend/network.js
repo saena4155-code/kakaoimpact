@@ -405,7 +405,10 @@ function contentParagraphs($) {
     if (normalize(element.text()).length < bodyLength * 0.5) element.remove();
   });
   const blockSelector = "h1,h2,h3,h4,h5,h6,p,div";
-  const blocks = body.find("main,article").find(blockSelector);
+  // <main>·<article> 틀은 비워 두고 글을 그 바깥에 넣는 사이트도 있다(예: 마리나갤러리 게시판).
+  // 그 안에 글이 거의 없으면 페이지 전체에서 읽는다.
+  const scoped = body.find("main,article");
+  const blocks = normalize(scoped.text()).length >= 50 ? scoped.find(blockSelector) : $();
   return (blocks.length ? blocks : body.find(blockSelector)).toArray()
     .filter((node) => node.name !== "div" || !$(node).find(blockSelector).length)
     .filter((node) => {
